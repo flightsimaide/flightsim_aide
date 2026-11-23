@@ -2,7 +2,7 @@
 // simulator. Used by the contract runner, by device tests (3.12, 3.13) and as
 // a stand-in for X-Plane when developing the app.
 //
-//   core_test_server [--port N] [--bind ADDR] [--scenario default|no_checklist|oversize]
+//   core_test_server [--port N] [--bind ADDR] [--scenario default|no_checklist|oversize|choice]
 //                    [--synthetic HZ] [--fixtures DIR] [--exit-on-stdin-close]
 //
 // Prints "PORT=<n>" once it is listening, then runs until Ctrl+C. Test
@@ -99,6 +99,15 @@ class ScriptedSource : public ValueSource {
   int64_t counter_ = 0;
 };
 
+class FakeChoice : public flightsim_aide::ChecklistChoice {
+ public:
+  Listing list() override { return Listing{{"alpha", "beta"}, "Test Plane"}; }
+  Outcome choose(const std::optional<std::string>& checklist) override {
+    if (checklist && *checklist != "alpha" && *checklist != "beta") return Outcome::unknownChecklist;
+    return Outcome::ok;
+  }
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -125,11 +134,11 @@ int main(int argc, char** argv) {
       syntheticHz = std::atoi(argv[++i]);
     } else {
       std::cerr << "usage: core_test_server [--port N] [--bind ADDR] "
-                   "[--scenario default|no_checklist|oversize] [--synthetic HZ] [--fixtures DIR]\n";
+                   "[--scenario default|no_checklist|oversize|choice] [--synthetic HZ] [--fixtures DIR]\n";
       return 2;
     }
   }
-  if (scenario != "default" && scenario != "no_checklist" && scenario != "oversize") {
+  if (scenario != "default" && scenario != "no_checklist" && scenario != "oversize" && scenario != "choice") {
     std::cerr << "unknown scenario " << scenario << "\n";
     return 2;
   }
@@ -180,12 +189,16 @@ int main(int argc, char** argv) {
   const auto gen = source.signals.find(kGenerationSignal);
   cache.setGeneration(gen != source.signals.end() ? static_cast<int64_t>(gen->second) : 12);
 
+  // The `choice` scenario answers like the Microsoft Flight Simulator companion
+  // (PROTOCOL.md section 11): two checklists and a loaded title.
+  FakeChoice choice;
   ServerConfig config;
   config.bindAddress = bind;
   config.port = port;
   config.simVersion = "core_test_server";
+  if (scenario == "choice") config.choice = &choice;
   config.os = flightsim_aide::hostOsName();
-  config.pluginVersion = "0.3.0";
+  config.pluginVersion = "0.4.0";
   config.runId = flightsim_aide::makeRunId();
   // Same start path as the plugin shell. An explicit --port is the only port
   // tried; without one the OS picks (tests, device runs).

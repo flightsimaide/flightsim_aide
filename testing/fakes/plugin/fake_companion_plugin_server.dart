@@ -95,6 +95,23 @@ class FakeCompanionPluginServer {
   String? runId = 'a1b2c3d4e5f60718';
   late int _generation;
 
+  /// The Microsoft Flight Simulator companion's checklist list and pick
+  /// (`PROTOCOL.md` section 11). Off, the two paths are 404 as on X-Plane;
+  /// the `choice` scenario turns it on.
+  bool choiceEnabled = false;
+
+  /// The checklist names `GET /v1/checklists` lists.
+  List<String> choiceChecklists = ['alpha', 'beta'];
+
+  /// The loaded aircraft's title `GET /v1/checklists` reports.
+  String choiceTitle = 'Test Plane';
+
+  /// Whether `/v1/aircraft` says `choiceNeeded`.
+  bool choiceNeeded = false;
+
+  /// The picks received, in order (null is a pick taken back).
+  final List<String?> picks = [];
+
   /// Incremented on every aircraft load. Setting it also updates the
   /// `flightsim_aide/aircraft_generation` stream signal.
   int get generation => _generation;
@@ -124,11 +141,16 @@ class FakeCompanionPluginServer {
   /// section 8: `default`, `no_checklist` or `oversize`.
   void useScenario(String name) {
     switch (name) {
+      case 'choice':
+        checklistBytes = File('$protocolFixtureDir/checklist_sample.txt')
+            .readAsBytesSync();
+        choiceEnabled = true;
       case 'default':
         checklistBytes = File('$protocolFixtureDir/checklist_sample.txt')
             .readAsBytesSync();
       case 'no_checklist':
         checklistBytes = null;
+        choiceEnabled = false;
       case 'oversize':
         checklistBytes = Uint8List(3 * 1024 * 1024);
       default:
@@ -237,9 +259,30 @@ class FakeCompanionPluginServer {
     final res = request.response;
     final path = request.uri.hasAuthority ? null : request.uri.path;
     final head = request.method == 'HEAD';
-    const served = {'/v1/hello', '/v1/aircraft', '/v1/checklist', '/v1/stream'};
+    final served = {
+      '/v1/hello',
+      '/v1/aircraft',
+      '/v1/checklist',
+      '/v1/stream',
+      if (choiceEnabled) ...{'/v1/checklists', '/v1/checklist-choice'},
+    };
     if (path == null || !served.contains(path)) {
       await _error(res, 404, 'not_found', 'No such path.', head: head);
+      return;
+    }
+    if (path == '/v1/checklist-choice') {
+      if (request.method != 'POST') {
+        res.headers.set('allow', 'POST');
+        await _error(
+          res,
+          405,
+          'method_not_allowed',
+          'Only POST is allowed.',
+          head: head,
+        );
+        return;
+      }
+      await _choose(request);
       return;
     }
     if (request.method != 'GET' && !head) {
@@ -260,9 +303,51 @@ class FakeCompanionPluginServer {
         await _aircraft(request, head);
       case '/v1/checklist':
         await _checklist(request, head);
+      case '/v1/checklists':
+        await _json(res, 200, {
+          'checklists': choiceChecklists,
+          'title': choiceTitle,
+        }, head: head);
       default:
         await _streamRequest(request, head);
     }
+  }
+
+  /// `POST /v1/checklist-choice`.
+  Future<void> _choose(HttpRequest request) async {
+    final res = request.response;
+    final raw = await request.fold<List<int>>([], (a, b) => a..addAll(b));
+    if (raw.length > 1024) {
+      await _error(res, 413, 'too_large', 'Body over 1 KB.', head: false);
+      return;
+    }
+    Object? json;
+    try {
+      json = jsonDecode(utf8.decode(raw));
+    } on FormatException {
+      json = null;
+    }
+    if (json is! Map<String, Object?> || !json.containsKey('checklist')) {
+      await _error(res, 400, 'bad_request', 'Not understood.', head: false);
+      return;
+    }
+    final name = json['checklist'];
+    if (name != null && name is! String) {
+      await _error(res, 400, 'bad_request', 'Not understood.', head: false);
+      return;
+    }
+    if (name != null && !choiceChecklists.contains(name)) {
+      await _error(
+        res,
+        404,
+        'unknown_checklist',
+        'No checklist has that name.',
+        head: false,
+      );
+      return;
+    }
+    picks.add(name as String?);
+    await _json(res, 200, {'ok': true}, head: false);
   }
 
   Future<void> _streamRequest(HttpRequest request, bool head) async {
@@ -341,6 +426,7 @@ class FakeCompanionPluginServer {
         'checklistModified': mtime,
         'checklistSize': bytes.length,
       },
+      if (choiceNeeded) 'choiceNeeded': true,
     };
   }
 

@@ -54,6 +54,7 @@ class ConnectionMessage {
     this.offersCancel = false,
     this.cancelLabel = 'Cancel',
     this.offersReload = false,
+    this.offersChoose = false,
     this.spinning = false,
     this.showIcon = true,
     this.tone = MessageTone.neutral,
@@ -85,6 +86,10 @@ class ConnectionMessage {
 
   /// Whether Reload fits.
   final bool offersReload;
+
+  /// Whether Choose checklist fits: no checklist matched the aircraft and some
+  /// exist to pick from (Microsoft Flight Simulator).
+  final bool offersChoose;
 
   /// Whether the turning hourglass replaces the state's icon.
   final bool spinning;
@@ -214,6 +219,7 @@ ConnectionMessage messageFor(ConnectionViewState state) => switch (state) {
     headline: noChecklistHeadline,
     tone: MessageTone.caution,
     detail: aircraftLine(aircraft, state.computer),
+    offersChoose: aircraft.choiceNeeded,
     offersReload: true,
     offersManualIp: true,
   ),

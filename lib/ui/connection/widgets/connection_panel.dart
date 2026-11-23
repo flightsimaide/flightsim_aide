@@ -8,6 +8,7 @@ import '../../core/themes/status_colors.dart';
 import '../cubit/connection_cubit.dart';
 import '../cubit/connection_state.dart';
 import 'cancel_connecting_flow.dart';
+import 'checklist_choice_dialog.dart';
 import 'connection_messages.dart';
 import 'manual_ip_dialog.dart';
 import 'sim_chooser.dart';
@@ -241,6 +242,12 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                             ? cubit.dropManualIp()
                             : showCancelConnectingFlow(context),
                         child: Text(message.cancelLabel),
+                      ),
+                    if (message.offersChoose)
+                      FilledButton(
+                        onPressed: () =>
+                            unawaited(showChecklistChoiceDialog(context)),
+                        child: const Text('Choose checklist'),
                       ),
                     if (message.offersReload)
                       OutlinedButton(

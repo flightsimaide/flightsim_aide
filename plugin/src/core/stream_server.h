@@ -9,6 +9,7 @@
 #include <thread>
 
 #include "cache.h"
+#include "checklist_choice.h"
 #include "http_types.h"
 #include "stream_hub.h"
 
@@ -37,6 +38,10 @@ struct ServerConfig {
   int workerThreads = 8;
   /// How often each client's writer looks for something to send.
   std::chrono::milliseconds senderInterval{10};
+  /// The Microsoft Flight Simulator companion's checklist list and pick
+  /// (`/v1/checklists`, `/v1/checklist-choice`). Null for X-Plane. Not owned;
+  /// it must outlive the server.
+  ChecklistChoice* choice = nullptr;
 };
 
 /// The HTTP and WebSocket server (plugin/PROTOCOL.md sections 3 to 7) on top

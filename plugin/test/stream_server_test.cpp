@@ -420,3 +420,74 @@ TEST_CASE("a quiet but responsive client is not closed") {
   c->send("{\"op\":\"ping\"}");
   CHECK(c->waitForText("pong"));
 }
+
+namespace {
+
+HttpResult httpPost(int port, const std::string& path, const std::string& body) {
+  HttpResult r;
+  char err[256] = "";
+  mg_connection* c = mg_download("127.0.0.1", port, 0, err, sizeof err,
+                                 "POST %s HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                                 "Content-Length: %d\r\nConnection: close\r\n\r\n%s",
+                                 path.c_str(), static_cast<int>(body.size()), body.c_str());
+  if (c == nullptr) {
+    r.error = err;
+    return r;
+  }
+  r.status = mg_get_response_info(c)->status_code;
+  char buf[4096];
+  int n;
+  while ((n = mg_read(c, buf, sizeof buf)) > 0) r.body.append(buf, static_cast<size_t>(n));
+  mg_close_connection(c);
+  return r;
+}
+
+class RecordingChoice : public ChecklistChoice {
+ public:
+  Listing list() override { return Listing{{"alpha", "beta"}, "Plane X"}; }
+  Outcome choose(const std::optional<std::string>& checklist) override {
+    std::lock_guard<std::mutex> lock(mutex);
+    picks.push_back(checklist ? *checklist : std::string("(none)"));
+    return checklist && *checklist != "alpha" && *checklist != "beta" ? Outcome::unknownChecklist : Outcome::ok;
+  }
+  std::mutex mutex;
+  std::vector<std::string> picks;
+};
+
+}  // namespace
+
+TEST_CASE("the checklist list and pick work over a real socket when a ChecklistChoice is given") {
+  Cache cache;
+  cache.update(cessna());
+  RecordingChoice choice;
+  ServerConfig config;
+  config.bindAddress = "127.0.0.1";
+  config.choice = &choice;
+  std::string error;
+  std::unique_ptr<Server> server = Server::start(config, cache, &error);
+  REQUIRE_MESSAGE(server != nullptr, error);
+
+  const HttpResult list = httpGet(server->port(), "/v1/checklists");
+  CHECK(list.status == 200);
+  CHECK(list.body == "{\"checklists\":[\"alpha\",\"beta\"],\"title\":\"Plane X\"}");
+
+  const HttpResult ok = httpPost(server->port(), "/v1/checklist-choice", "{\"checklist\":\"beta\"}");
+  CHECK(ok.status == 200);
+  CHECK(ok.body == "{\"ok\":true}");
+  CHECK(httpPost(server->port(), "/v1/checklist-choice", "{\"checklist\":null}").status == 200);
+  CHECK(httpPost(server->port(), "/v1/checklist-choice", "{\"checklist\":\"nope\"}").status == 404);
+  CHECK(httpPost(server->port(), "/v1/checklist-choice", "not json").status == 400);
+  CHECK(httpPost(server->port(), "/v1/checklist-choice", std::string(2000, 'x')).status == 413);
+  CHECK(httpGet(server->port(), "/v1/checklist-choice").status == 405);
+  {
+    std::lock_guard<std::mutex> lock(choice.mutex);
+    CHECK(choice.picks == std::vector<std::string>{"beta", "(none)", "nope"});
+  }
+  server->stop();
+}
+
+TEST_CASE("without a ChecklistChoice the two extra paths are 404 over a real socket") {
+  Rig r;
+  CHECK(httpGet(r.port(), "/v1/checklists").status == 404);
+  CHECK(httpPost(r.port(), "/v1/checklist-choice", "{\"checklist\":\"a\"}").status == 404);
+}

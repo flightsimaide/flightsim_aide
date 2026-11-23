@@ -52,7 +52,17 @@ std::string aircraftJson(const AircraftInfo& a) {
            ",\"checklistModified\":" + std::to_string(a.checklistModified) +
            ",\"checklistSize\":" + std::to_string(a.checklistSize);
   }
+  if (a.choiceNeeded) out += ",\"choiceNeeded\":true";
   return out + "}";
+}
+
+std::string checklistsJson(const std::vector<std::string>& checklists, const std::string& title) {
+  std::string out = "{\"checklists\":[";
+  for (size_t i = 0; i < checklists.size(); ++i) {
+    if (i > 0) out += ",";
+    out += jsonString(checklists[i]);
+  }
+  return out + "],\"title\":" + jsonString(title) + "}";
 }
 
 std::string errorJson(const std::string& code, const std::string& message) {

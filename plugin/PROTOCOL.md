@@ -2,7 +2,7 @@
 
 This is the wire contract between the FlightSim Aide app and a simulator companion (the X-Plane plugin in this folder, or any other implementation). The Dart fake (`testing/fakes/plugin/`), the plugin core and the real plugin must all answer the shared cases in `testing/fixtures/protocol/` identically (`tools/protocol_contract.dart`). If this file and the plan disagree, this file is corrected from the fixtures and the plan follows (`Documentation/Plan/PLAN.md` section 5).
 
-Everything is plain `http://` and `ws://` on one TCP port, read-only, on a trusted LAN. There is no authentication and no TLS.
+Everything is plain `http://` and `ws://` on one TCP port, on a trusted LAN. The simulator is read-only. The one write is the Microsoft Flight Simulator companion's own lookup file (`POST /v1/checklist-choice`, section 11); the X-Plane plugin has no write request. There is no authentication and no TLS.
 
 ## 1. Compatibility
 
@@ -36,8 +36,8 @@ The app learns the sim's IP from X-Plane's multicast beacon (or a manual entry),
 
 ## 3. HTTP rules (all endpoints)
 
-- Served paths: `/v1/hello`, `/v1/aircraft`, `/v1/checklist` and the WebSocket `/v1/stream`. Query strings are ignored. No request value ever selects a file; the only file the plugin opens is the current aircraft's checklist, chosen by the plugin.
-- A served path accepts `GET` and `HEAD`; any other method on it gives `405` with `Allow: GET, HEAD`. Any other path gives `404`, whatever the method (this includes `//v1/aircraft`, `/v1/checklist/..%2f..` and `/`).
+- Served paths: `/v1/hello`, `/v1/aircraft`, `/v1/checklist` and the WebSocket `/v1/stream`; the Microsoft Flight Simulator companion also serves `/v1/checklists` and `/v1/checklist-choice` (section 11). Query strings are ignored. No request value is a path or selects an arbitrary file; the only file the plugin opens for a client is the current aircraft's checklist, chosen by the plugin. The one request that names a checklist (section 11) must name one the plugin listed.
+- A served path accepts `GET` and `HEAD`; any other method on it gives `405` with `Allow: GET, HEAD` (`/v1/checklist-choice` accepts `POST` only and gives `405` with `Allow: POST`). Any other path gives `404`, whatever the method (this includes `//v1/aircraft`, `/v1/checklist/..%2f..` and `/`).
 - `HEAD` returns the headers of the matching `GET` (including `Content-Length`) and no body.
 - Errors are small JSON bodies `{"error":"<code>","message":"<text>"}` with the right status. Codes used: `not_found` (404), `method_not_allowed` (405), `upgrade_required` (400, plain `GET` on the stream path), `no_checklist` (404 on `/v1/checklist`), `too_large` (413), `limit` (503, see section 7).
 - The LAN-only rule: the plugin admits only private-range and loopback source addresses (10/8, 172.16/12, 192.168/16, 169.254/16, 127/8). Others are refused at the connection.
@@ -62,6 +62,7 @@ The app learns the sim's IP from X-Plane's multicast beacon (or a manual entry),
 | `checklistPath` | string | when a checklist exists | Path of the file the plugin used (`<acf name>_clist.txt` first, then `clist.txt`, next to the `.acf`) |
 | `checklistModified` | integer | when a checklist exists | Last-write time, epoch **milliseconds** UTC |
 | `checklistSize` | integer | when a checklist exists | Size in bytes |
+| `choiceNeeded` | boolean | no | Microsoft Flight Simulator only (section 11): `true` when no checklist matched the loaded aircraft and the person can pick one. Left out otherwise |
 
 An aircraft without a checklist file omits `checklistPath`, `checklistModified` and `checklistSize` (golden: `aircraft_no_checklist.json`).
 
@@ -183,11 +184,44 @@ Golden cases: `testing/fixtures/protocol/stream_cases.json` (the `array range` a
 
 ## 11. Microsoft Flight Simulator companion
 
-`protocolVersion` **stays 1**: nothing above changes meaning. The companion (`plugin/src/msfs/`, built by `plugin\build_msfs.ps1`, D-87, D-88) serves the same endpoints, with these differences.
+`protocolVersion` **stays 1**: nothing above changes meaning (the two new requests and `choiceNeeded` are additions). The companion (`plugin/src/msfs/`, built by `plugin\build_msfs.ps1`, D-87, D-88) serves the same endpoints, with these differences.
 
 **Hello.** `sim.kind` is `msfs`. `sim.version` is the simulator's version when it was known at start, else empty. `port` is one of 18086 to 18093 as before; on a PC that also runs X-Plane the two take different ports and the app finds both.
 
-**Aircraft.** `icao` is the aircraft key: the `ATC MODEL` value, and for a default aircraft that reports `ATCCOM.AC_MODEL C152.0.text` the model in it (`C152`). `description` is `TITLE` (the livery). `aircraftPath` is `msfs/<key>`, opaque: two liveries of one aircraft share it, and so the checklist. Before any flight is loaded the aircraft is `No aircraft loaded` with the path `msfs/none` and no checklist. `generation` rises once per load, after the new aircraft's values can be trusted (below). The checklist file is `<key>_clist.txt`, then `clist.txt`, in the `checklists` folder next to the companion's own folder (`<package>\checklists`).
+**Aircraft.** `description` is `TITLE` (the livery). `icao` is empty: there is no aircraft key any more (D-90). The loaded aircraft's checklist is found by its title, below. `aircraftPath` is `msfs/<checklist name>` once a checklist matched, so every livery that uses one checklist shares it, and `msfs/unmatched` before that. Before any flight is loaded the aircraft is `No aircraft loaded` with the path `msfs/none` and no checklist. `generation` rises once per load, after the new aircraft's values can be trusted (below), and again after a pick (`POST /v1/checklist-choice`).
+
+**Which checklist (D-90).** A checklist is the file `<name>_clist.txt` in the `checklists` folder next to the companion's own folder (`<package>\checklists`), where `<name>` is the name of the package folder it is for, in Community or Official (`a2a-aircraft-legacy_clist.txt` for `Community\a2a-aircraft-legacy`). The companion keeps `aircraft_titles.txt` in the same folder: for each checklist, the titles of the aircraft that use it. It is local to that PC and sim install, can be deleted (the companion writes it again; only the user lines are lost), and is written whole.
+
+```
+[a2a-aircraft-legacy]
+system: Legacy 2024 White
+user: Legacy Custom Paint
+```
+
+A `system:` line is a title the companion found in the package folder (every `Title=` of a `[FLTSIM.n]` section in each `aircraft.cfg` under `Community\<name>\SimObjects\Airplanes`, at any depth: MSFS 2024 packages keep them in `common\config`, `presets\<vendor>\<name>\config` and `liveries\<name>`). A `user:` line is a title the person picked in the app. Lines starting with `#`, blank lines and anything else are ignored; titles compare without case and without surrounding blanks. For the loaded `TITLE` the companion looks, in order:
+
+1. the lookup file (a user title beats a system title; the checklist file must exist);
+2. after a miss, a scan of the Community folder for every existing checklist: titles found are added as system titles, system titles no longer in their package are removed, user titles are never removed, and the entry of a checklist whose file is gone is dropped; then the lookup file again;
+3. no match: `/v1/aircraft` has no checklist fields and `"choiceNeeded":true` when at least one checklist exists. The app lists them (`GET /v1/checklists`); the person picks one or none; a pick is sent with `POST /v1/checklist-choice` and stored as a user title.
+
+An Official package is packed (`minimal.fsarchive` and `simobjects/*.fsarchive`): there is no readable `aircraft.cfg`, so its checklist has no system titles and is matched only through a pick. There is no `ATC MODEL` file name and no generic `clist.txt` for Microsoft Flight Simulator.
+
+**`GET /v1/checklists`** (this companion only; elsewhere 404). `200`, `application/json; charset=utf-8`, `Cache-Control: no-store`:
+
+```json
+{"checklists":["a2a-aircraft-legacy","sws-aircraft-pc12"],"title":"Legacy 2024 White"}
+```
+
+`checklists` are the names above, sorted without case; `title` is the loaded aircraft's `TITLE`, empty when none is loaded. `HEAD` works as for any `GET`.
+
+**`POST /v1/checklist-choice`** (this companion only; elsewhere 404; any other method is `405` with `Allow: POST`). The body is a JSON object of at most 1024 bytes (`413 too_large` above that) with one field:
+
+| `checklist` | Meaning |
+|---|---|
+| a text | One of the names `GET /v1/checklists` returned. The loaded title becomes a user title of that checklist (and leaves any other checklist's user titles) |
+| `null` | Takes the person's pick for the loaded title back; the title is then matched by the scan again |
+
+Answers: `200` `{"ok":true}`, after which `generation` has risen and `/v1/aircraft` shows the new checklist; `400 bad_request` (not an object, no `checklist`, or a value that is neither text nor `null`); `404 unknown_checklist` (a name that was not listed: the request never selects a path); `409 no_aircraft` (nothing is loaded). The companion's only write is `aircraft_titles.txt`; the simulator stays read-only.
 
 **Names.** `A:`, `L:`, `Z:` and `B:` (section 6). Answers to a subscribe:
 - an A-variable the sim refuses, or a wrong unit, is `unknown_name` (SimConnect exception `NAME_UNRECOGNIZED`); the answer waits up to 0.4 s for the sim;

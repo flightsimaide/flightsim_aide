@@ -13,6 +13,7 @@ class AircraftIdentity extends Equatable {
     this.checklistSize,
     this.checklistPath,
     this.generation,
+    this.choiceNeeded = false,
   });
 
   /// ICAO type code; may be empty.
@@ -36,6 +37,10 @@ class AircraftIdentity extends Equatable {
   /// Counter that rises on every aircraft load (not on file edits).
   final int? generation;
 
+  /// Microsoft Flight Simulator: no checklist matched this aircraft and the
+  /// person can pick one from the checklists that exist.
+  final bool choiceNeeded;
+
   @override
   List<Object?> get props => [
     icao,
@@ -45,5 +50,6 @@ class AircraftIdentity extends Equatable {
     checklistSize,
     checklistPath,
     generation,
+    choiceNeeded,
   ];
 }

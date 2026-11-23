@@ -390,6 +390,8 @@ Future<void> _httpCase(
   ((c['headers'] as Map<String, Object?>?) ?? {}).forEach(
     (k, v) => req.headers.set(k, v! as String),
   );
+  final requestBody = c['body'] as String?;
+  if (requestBody != null) req.write(requestBody);
   final res = await req.close();
   final body = await res.fold<List<int>>([], (a, b) => a..addAll(b));
 

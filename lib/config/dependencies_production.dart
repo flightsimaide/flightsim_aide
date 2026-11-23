@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../data/repositories/checklist/checklist_choice_repository.dart';
 import '../data/repositories/checklist/checklist_progress_repository_impl.dart';
 import '../data/repositories/flight_sim/flight_sim_repository.dart';
 import '../data/repositories/settings/settings_repository.dart';
@@ -37,6 +38,9 @@ List<RepositoryProvider<dynamic>> productionProviders({
       value: link.flightSimRepository,
     ),
     RepositoryProvider<SettingsRepository>.value(value: link.settings),
+    RepositoryProvider<ChecklistChoiceRepository>.value(
+      value: link.checklistChoices,
+    ),
     RepositoryProvider<VoiceRepository>(
       create: (_) => VoiceRepositoryImpl(
         output: FlutterTtsSpeechOutputService(),

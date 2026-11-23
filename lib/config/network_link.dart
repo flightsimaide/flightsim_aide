@@ -1,5 +1,6 @@
 import 'package:http/http.dart' as http;
 
+import '../data/repositories/checklist/checklist_choice_repository.dart';
 import '../data/repositories/flight_sim/flight_sim_repository_remote.dart';
 import '../data/repositories/settings/settings_repository.dart';
 import '../data/repositories/settings/settings_repository_impl.dart';
@@ -52,6 +53,10 @@ class NetworkLink {
               ),
             ]),
     );
+    checklistChoices = ChecklistChoiceRepositoryRemote(
+      sessions: sessions,
+      companion: _http,
+    );
     source = NetworkChecklistSourceService(
       sessions: sessions,
       companion: _http,
@@ -85,6 +90,9 @@ class NetworkLink {
 
   /// What the UI reads the connection from.
   late final FlightSimRepositoryRemote flightSimRepository;
+
+  /// The list of checklists and the pick, when none matched the aircraft.
+  late final ChecklistChoiceRepositoryRemote checklistChoices;
 
   /// The checklist source the repository reads from.
   late final NetworkChecklistSourceService source;

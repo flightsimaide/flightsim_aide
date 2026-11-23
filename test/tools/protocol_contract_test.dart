@@ -56,6 +56,20 @@ void main() {
       expect(_failures(results), isEmpty);
     });
 
+    test(
+      'choice scenario passes (the Microsoft Flight Simulator paths)',
+      () async {
+        server.useScenario('choice');
+        final results = await _run(server, scenario: 'choice');
+        expect(_failures(results), isEmpty);
+        expect(
+          results.map((r) => r.name),
+          containsAll(['checklists 200', 'checklist choice 200']),
+        );
+        expect(server.picks, ['beta', null]);
+      },
+    );
+
     test('no_checklist scenario passes', () async {
       server.useScenario('no_checklist');
       final results = await _run(server, scenario: 'no_checklist');

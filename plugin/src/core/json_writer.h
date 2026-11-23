@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace flightsim_aide {
 
@@ -28,6 +29,9 @@ struct AircraftInfo {
   std::string checklistPath;
   int64_t checklistModified = 0;  // epoch milliseconds UTC
   int64_t checklistSize = 0;
+  /// Microsoft Flight Simulator only: no checklist matched the loaded aircraft
+  /// and the person can pick one (section 11). Written only when true.
+  bool choiceNeeded = false;
 };
 
 /// A JSON string literal with quotes. Escapes `"`, `\` and C0 control
@@ -36,6 +40,9 @@ std::string jsonString(const std::string& s);
 
 std::string helloJson(const HelloInfo& h);
 std::string aircraftJson(const AircraftInfo& a);
+
+/// `{"checklists":["a","b"],"title":"<loaded title>"}` (section 11).
+std::string checklistsJson(const std::vector<std::string>& checklists, const std::string& title);
 
 /// `{"error":"<code>","message":"<text>"}`.
 std::string errorJson(const std::string& code, const std::string& message);

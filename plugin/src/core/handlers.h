@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cache.h"
+#include "checklist_choice.h"
 #include "http_types.h"
 
 namespace flightsim_aide {
@@ -13,6 +14,15 @@ Response handleAircraft(const Request& request, const CacheData& cache);
 
 /// `GET /v1/checklist` and `HEAD`: 200, 304, 404 or 413.
 Response handleChecklist(const Request& request, const CacheData& cache);
+
+/// `GET /v1/checklists` and `HEAD` (Microsoft Flight Simulator only, section 11).
+Response handleChecklists(const Request& request, ChecklistChoice& choice);
+
+/// `POST /v1/checklist-choice`: 200, 400, 404 (`unknown_checklist`), 409
+/// (`no_aircraft`) or 413. The body is `{"checklist":"<name>"}`, or
+/// `{"checklist":null}` to take an earlier pick back. Never selects a path:
+/// the name must be one [ChecklistChoice::list] returned.
+Response handleChecklistChoice(const Request& request, ChecklistChoice& choice);
 
 /// Files larger than this are refused with 413 (2 MB).
 constexpr int64_t kMaxChecklistBytes = 2097152;

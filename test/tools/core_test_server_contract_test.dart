@@ -57,7 +57,7 @@ void main() {
       ? 'plugin/build/core_test_server is not built'
       : null;
 
-  for (final scenario in ['default', 'no_checklist', 'oversize']) {
+  for (final scenario in ['default', 'no_checklist', 'oversize', 'choice']) {
     test(
       'core_test_server passes every $scenario case',
       () async {

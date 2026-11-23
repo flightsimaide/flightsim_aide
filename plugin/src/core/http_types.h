@@ -8,11 +8,16 @@
 
 namespace flightsim_aide {
 
+/// The longest request body the server reads (only `POST /v1/checklist-choice`
+/// has one); a longer one is refused with 413.
+constexpr size_t kMaxRequestBody = 1024;
+
 /// What the handlers need to know about a request. No file path is ever built
 /// from any of it.
 struct Request {
   std::string method;  // "GET", "HEAD", ...
   std::string path;    // the URI path; a query string, if present, is ignored
+  std::string body;    // a POST body, at most kMaxRequestBody bytes; empty otherwise
   std::vector<std::pair<std::string, std::string>> headers;
 
   /// Case-insensitive header lookup; empty when absent.

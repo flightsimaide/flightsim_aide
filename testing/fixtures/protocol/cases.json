@@ -49,6 +49,67 @@
     }
   },
   {
+    "name": "checklists 200",
+    "scenario": "choice",
+    "method": "GET",
+    "path": "/v1/checklists",
+    "expect": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store"
+      },
+      "jsonSubset": {"checklists": ["alpha", "beta"], "title": "Test Plane"}
+    }
+  },
+  {
+    "name": "checklist choice 200",
+    "scenario": "choice",
+    "method": "POST",
+    "path": "/v1/checklist-choice",
+    "headers": {"Content-Type": "application/json"},
+    "body": "{\"checklist\":\"beta\"}",
+    "expect": {"status": 200, "jsonSubset": {"ok": true}}
+  },
+  {
+    "name": "checklist choice null takes a pick back",
+    "scenario": "choice",
+    "method": "POST",
+    "path": "/v1/checklist-choice",
+    "headers": {"Content-Type": "application/json"},
+    "body": "{\"checklist\":null}",
+    "expect": {"status": 200, "jsonSubset": {"ok": true}}
+  },
+  {
+    "name": "checklist choice unknown name 404",
+    "scenario": "choice",
+    "method": "POST",
+    "path": "/v1/checklist-choice",
+    "headers": {"Content-Type": "application/json"},
+    "body": "{\"checklist\":\"../alpha\"}",
+    "expect": {"status": 404, "jsonSubset": {"error": "unknown_checklist"}}
+  },
+  {
+    "name": "checklist choice bad body 400",
+    "scenario": "choice",
+    "method": "POST",
+    "path": "/v1/checklist-choice",
+    "headers": {"Content-Type": "application/json"},
+    "body": "not json",
+    "expect": {"status": 400, "jsonSubset": {"error": "bad_request"}}
+  },
+  {
+    "name": "checklist choice needs POST",
+    "scenario": "choice",
+    "method": "GET",
+    "path": "/v1/checklist-choice",
+    "expect": {
+      "status": 405,
+      "headers": {"Allow": "POST"},
+      "jsonSubset": {"error": "method_not_allowed"}
+    }
+  },
+  {
     "name": "checklist 200",
     "needsFixtureAircraft": true,
     "method": "GET",

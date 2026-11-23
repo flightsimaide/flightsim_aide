@@ -466,9 +466,14 @@ Result: NOT RUN | 2026-11-17 | Needs the owner with a phone (or the PC) and the 
 7. Reload the same aircraft: the app shows it again after the load, not before.
 8. Return to the main menu: MSFS sends no event for it and keeps the last flight's values, so the app keeps showing the last aircraft with frozen values (a known limit, D-89 (7)); starting a flight updates it. Quit the simulator: the companion ends by itself within about ten seconds.
 
-Pass line: all eight hold.
+9. Checklist by title (D-90): the checklists folder holds `<package folder>_clist.txt` files (for example `sws-aircraft-pc12_clist.txt` and `a2a-aircraft-legacy_clist.txt`). Load an aircraft of a Community package that has one: the app opens its checklist with no question, and `aircraft_titles.txt` in the folder lists the package's titles as `system:` lines. Load an aircraft whose package has no checklist: the app says "Aircraft has no Checklist" with a Choose checklist button, the dialog lists the checklists, and a pick opens that checklist; the next load of the same aircraft needs no question and the file shows a `user:` line. Delete `aircraft_titles.txt`: the system lines come back, the user line does not.
+10. Official package: load an aircraft of a Marketplace package (Official folder): there is nothing to scan, so the app asks once, and the pick is remembered.
+
+Pass line: all ten hold.
 
 Result: PARTIAL | 2026-11-18 | MSFS 2024, Steam, PC-12, companion 0.2.1. Steps 1 to 5 PASS: found by beacon, checklist and auto-check work, pause is fine, a livery change shows no wrong value and auto-check keeps ticking (an earlier 0.2.0 run did not tick an unchanged value until the checklist was reopened; fixed in 0.2.1). Step 6 (the C152) was seen to load with no checklist and no ticking, but the return to the PC-12, step 7, step 8, MSFS 2020 and the Microsoft Store versions have not been run.
+
+Result (step 9, companion 0.4.0) | PARTIAL | 2026-11-23 | MSFS 2024, Steam, companion run by hand. With the A2A Legacy loaded the companion matched its title through the package's nested `aircraft.cfg` files (`common/config`, `presets/*/config`), served the checklist (14 628 bytes) and wrote `aircraft_titles.txt` with both packages' titles. A pick (`POST /v1/checklist-choice`) moved the aircraft to another checklist and raised `generation`, taking it back restored the first, and an unknown name, a bad body and a GET gave 404, 400 and 405. Not run: the Choose checklist dialog in the app against the real companion, step 10 (an Official package; its `aircraft.cfg` is packed, measured), MSFS 2020 and the Store versions.
 
 ## AC-69
 

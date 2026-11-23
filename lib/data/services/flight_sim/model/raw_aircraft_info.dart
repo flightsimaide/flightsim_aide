@@ -12,6 +12,7 @@ class RawAircraftInfo extends Equatable {
     this.checklistPath,
     this.checklistModified,
     this.checklistSize,
+    this.choiceNeeded = false,
   });
 
   /// The protocol version the plugin speaks.
@@ -38,6 +39,10 @@ class RawAircraftInfo extends Equatable {
   /// Size of the checklist file in bytes.
   final int? checklistSize;
 
+  /// Microsoft Flight Simulator only: no checklist matched the loaded aircraft
+  /// and the person can pick one (`choiceNeeded` in section 11 of the protocol).
+  final bool choiceNeeded;
+
   @override
   List<Object?> get props => [
     protocolVersion,
@@ -48,5 +53,6 @@ class RawAircraftInfo extends Equatable {
     checklistPath,
     checklistModified,
     checklistSize,
+    choiceNeeded,
   ];
 }

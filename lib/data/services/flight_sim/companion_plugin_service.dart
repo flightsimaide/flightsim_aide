@@ -8,6 +8,7 @@ import '../../../utils/app_exception.dart';
 import '../../../utils/result.dart';
 import 'model/plugin_endpoint.dart';
 import 'model/raw_aircraft_info.dart';
+import 'model/raw_checklist_choices.dart';
 import 'model/raw_checklist_response.dart';
 import 'model/raw_hello.dart';
 
@@ -31,6 +32,17 @@ abstract class CompanionPluginService {
     PluginEndpoint endpoint, {
     String? ifNoneMatch,
   });
+
+  /// `GET /v1/checklists` (Microsoft Flight Simulator only; another simulator
+  /// answers 404, which is a [ProtocolError]).
+  Future<Result<RawChecklistChoices>> getChecklists(PluginEndpoint endpoint);
+
+  /// `POST /v1/checklist-choice`: [checklist] is one of the listed names, or
+  /// null to take the earlier pick for the loaded aircraft back.
+  Future<Result<void>> chooseChecklist(
+    PluginEndpoint endpoint,
+    String? checklist,
+  );
 }
 
 /// [CompanionPluginService] over `package:http`.
@@ -83,6 +95,58 @@ class HttpCompanionPluginService implements CompanionPluginService {
       Error(:final error) => Error(error),
       Ok(:final value) => _checklist(value),
     };
+  }
+
+  @override
+  Future<Result<RawChecklistChoices>> getChecklists(
+    PluginEndpoint endpoint,
+  ) async {
+    final response = await _get(
+      endpoint.baseUri.replace(path: '/v1/checklists'),
+    );
+    return switch (response) {
+      Error(:final error) => Error(error),
+      Ok(:final value) => _parse(value, _checklists),
+    };
+  }
+
+  @override
+  Future<Result<void>> chooseChecklist(
+    PluginEndpoint endpoint,
+    String? checklist,
+  ) async {
+    try {
+      final response = await client
+          .post(
+            endpoint.baseUri.replace(path: '/v1/checklist-choice'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'checklist': checklist}),
+          )
+          .timeout(timeout);
+      if (response.statusCode == 200) return const Ok(null);
+      return Error(ProtocolError(_refusal(response)));
+    } on TimeoutException {
+      return Error(PluginUnreachable());
+    } on SocketException catch (e) {
+      return Error(PluginUnreachable(noRouteToHost: _isNoRoute(e)));
+    } on http.ClientException catch (e) {
+      return Error(PluginUnreachable(noRouteToHost: _isNoRoute(e)));
+    } on HttpException {
+      return Error(PluginUnreachable());
+    }
+  }
+
+  /// "HTTP 404 unknown_checklist" from an error answer.
+  static String _refusal(http.Response response) {
+    try {
+      final json = jsonDecode(utf8.decode(response.bodyBytes));
+      if (json is Map<String, Object?> && json['error'] is String) {
+        return 'HTTP ${response.statusCode} ${json['error']}';
+      }
+    } on FormatException {
+      // fall through to the plain status
+    }
+    return 'HTTP ${response.statusCode}';
   }
 
   Future<Result<http.Response>> _get(
@@ -154,6 +218,17 @@ class HttpCompanionPluginService implements CompanionPluginService {
     );
   }
 
+  RawChecklistChoices _checklists(Map<String, Object?> json) {
+    final names = json['checklists'];
+    if (names is! List || names.any((n) => n is! String)) {
+      throw ProtocolError('"checklists" is missing or not a list of texts');
+    }
+    return RawChecklistChoices(
+      checklists: List<String>.unmodifiable(names.cast<String>()),
+      title: _optString(json['title']) ?? '',
+    );
+  }
+
   RawAircraftInfo _aircraft(Map<String, Object?> json) {
     final version = _int(json, 'protocolVersion');
     if (version != requiredProtocolVersion) {
@@ -171,6 +246,7 @@ class HttpCompanionPluginService implements CompanionPluginService {
       checklistPath: _optString(json['checklistPath']),
       checklistModified: _optInt(json['checklistModified']),
       checklistSize: _optInt(json['checklistSize']),
+      choiceNeeded: json['choiceNeeded'] == true,
     );
   }
 

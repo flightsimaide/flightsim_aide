@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include "etag.h"
+#include "json_parser.h"
 #include "json_writer.h"
 #include "version.h"
 
@@ -49,7 +50,43 @@ Response handleAircraft(const Request& request, const CacheData& cache) {
   a.checklistPath = cache.checklistPath;
   a.checklistModified = cache.checklistModified;
   a.checklistSize = cache.checklistSize;
+  a.choiceNeeded = cache.choiceNeeded;
   return jsonResponse(request, 200, aircraftJson(a));
+}
+
+Response handleChecklists(const Request& request, ChecklistChoice& choice) {
+  const ChecklistChoice::Listing listing = choice.list();
+  return jsonResponse(request, 200, checklistsJson(listing.checklists, listing.title));
+}
+
+Response handleChecklistChoice(const Request& request, ChecklistChoice& choice) {
+  if (request.body.size() > kMaxRequestBody) {
+    return jsonResponse(request, 413, errorJson("too_large", "The request body is larger than 1 KB."));
+  }
+  JsonValue json;
+  std::string error;
+  if (!parseJson(request.body, json, error) || json.kind != JsonValue::Kind::object) {
+    return jsonResponse(request, 400, errorJson("bad_request", "The body must be a JSON object."));
+  }
+  const JsonValue* name = json.find("checklist");
+  std::optional<std::string> checklist;
+  if (name == nullptr) {
+    return jsonResponse(request, 400, errorJson("bad_request", "The field \"checklist\" is missing."));
+  }
+  if (name->kind == JsonValue::Kind::string) {
+    checklist = name->text;
+  } else if (name->kind != JsonValue::Kind::null) {
+    return jsonResponse(request, 400, errorJson("bad_request", "\"checklist\" must be a text or null."));
+  }
+  switch (choice.choose(checklist)) {
+    case ChecklistChoice::Outcome::ok:
+      return jsonResponse(request, 200, "{\"ok\":true}");
+    case ChecklistChoice::Outcome::unknownChecklist:
+      return jsonResponse(request, 404, errorJson("unknown_checklist", "No checklist has that name."));
+    case ChecklistChoice::Outcome::noAircraft:
+      return jsonResponse(request, 409, errorJson("no_aircraft", "No aircraft is loaded."));
+  }
+  return jsonResponse(request, 400, errorJson("bad_request", "Not understood."));
 }
 
 Response handleChecklist(const Request& request, const CacheData& cache) {

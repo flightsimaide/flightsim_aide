@@ -34,6 +34,7 @@ const char* statusText(int status) {
     case 400: return "Bad Request";
     case 404: return "Not Found";
     case 405: return "Method Not Allowed";
+    case 409: return "Conflict";
     case 413: return "Payload Too Large";
     case 503: return "Service Unavailable";
     default: return "Error";
@@ -73,6 +74,46 @@ struct Server::Impl {
       request.headers.emplace_back(info->http_headers[i].name, info->http_headers[i].value);
     }
 
+    const std::string bodyPath = request.path.substr(0, request.path.find('?'));
+    if (request.method == "POST" && bodyPath == "/v1/checklist-choice" && self->owner->config_.choice != nullptr) {
+      // The one request with a body: read it, but never more than the limit.
+      if (info->content_length > static_cast<long long>(kMaxRequestBody)) {
+        Response r;
+        r.status = 413;
+        const std::string body = errorJson("too_large", "The request body is larger than 1 KB.");
+        r.headers = {{"Content-Type", "application/json; charset=utf-8"},
+                     {"Cache-Control", "no-store"},
+                     {"Content-Length", std::to_string(body.size())}};
+        r.body = body;
+        self->send(conn, r);
+        return r.status;
+      }
+      // A body of known length, or a chunked one (content_length is -1): read until
+      // it ends, never more than the limit. mg_read may return less than asked for.
+      if (info->content_length != 0) {
+        char buf[kMaxRequestBody + 1];
+        size_t got = 0;
+        const size_t want = info->content_length > 0 ? static_cast<size_t>(info->content_length) : kMaxRequestBody + 1;
+        while (got < want) {
+          const int n = mg_read(conn, buf + got, want - got);
+          if (n <= 0) break;
+          got += static_cast<size_t>(n);
+        }
+        if (got > kMaxRequestBody) {
+          Response r;
+          r.status = 413;
+          const std::string body = errorJson("too_large", "The request body is larger than 1 KB.");
+          r.headers = {{"Content-Type", "application/json; charset=utf-8"},
+                       {"Cache-Control", "no-store"},
+                       {"Content-Length", std::to_string(body.size())}};
+          r.body = body;
+          self->send(conn, r);
+          return r.status;
+        }
+        request.body.assign(buf, got);
+      }
+    }
+
     ServerInfo serverInfo;
     serverInfo.port = self->boundPort;
     serverInfo.simKind = self->owner->config_.simKind;
@@ -85,7 +126,7 @@ struct Server::Impl {
     // re-check the file now instead of waiting for its next scheduled look.
     if (request.path == "/v1/aircraft") self->owner->cache_.requestRefresh(kRefreshWait);
 
-    const Response response = route(request, self->owner->cache_.snapshot(), serverInfo);
+    const Response response = route(request, self->owner->cache_.snapshot(), serverInfo, self->owner->config_.choice);
     self->send(conn, response);
     return response.status;
   }

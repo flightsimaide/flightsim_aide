@@ -29,13 +29,17 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 
-#include "aircraft_key.h"
 #include "aircraft_tracker.h"
 #include "beacon_sender.h"
 #include "cache.h"
+#include "checklist_choice.h"
+#include "checklist_selector.h"
 #include "checklist_watcher.h"
+#include "folder_selector_files.h"
 #include "file_info.h"
 #include "server_lifecycle.h"
 #include "simconnect_source.h"
@@ -145,15 +149,19 @@ struct Options {
   int serveOnlySeconds = 0;
   bool parentWatch = true;
   std::wstring checklists;
+  std::wstring community;
 };
 
 // SimConnect event ids and request ids of main (the names' ids are in simconnect_source.cpp).
 enum EventId : DWORD { EV_SIMSTART = 1, EV_SIMSTOP, EV_AIRCRAFT_LOADED };
 enum { DEF_IDENTITY = 10, REQ_IDENTITY_PERIODIC = 11, REQ_IDENTITY_ONCE = 12 };
 
-class Companion {
+class Companion : public ChecklistChoice {
  public:
-  explicit Companion(Options options) : options_(std::move(options)) {}
+  explicit Companion(Options options)
+      : options_(std::move(options)),
+        files_(toUtf8(options_.checklists), toUtf8(options_.community)),
+        selector_(files_) {}
 
   int run();
 
@@ -164,9 +172,17 @@ class Companion {
   void dispatchAll();
   void dispatch(SIMCONNECT_RECV* r);
   void publish();
-  std::string findChecklist(const std::string& key) const;
+  void publishSelection(const Selection& selection);
+  std::string findChecklist(const std::string& name) const;
+
+  // ChecklistChoice: called on server threads.
+  Listing list() override;
+  Outcome choose(const std::optional<std::string>& checklist) override;
 
   Options options_;
+  FolderSelectorFiles files_;
+  ChecklistSelector selector_;
+  std::mutex publishMutex_;  // one writer of the aircraft data at a time (sim thread or server thread)
   Cache cache_;
   ChecklistWatcher watcher_{cache_, nowMs};
   std::unique_ptr<ServerLifecycle> server_;
@@ -184,12 +200,12 @@ class Companion {
   int64_t lastHousekeepingMs_ = 0;
 };
 
-std::string Companion::findChecklist(const std::string& key) const {
-  const std::string folder = toUtf8(options_.checklists);
-  for (const std::string& candidate : checklistCandidatesIn(folder, key)) {
-    if (statFile(candidate)) return candidate;
-  }
-  return std::string();
+std::string Companion::findChecklist(const std::string& name) const {
+  if (name.empty()) return std::string();
+  std::string folder = toUtf8(options_.checklists);
+  if (!folder.empty() && folder.back() != '/' && folder.back() != '\\') folder += "\\";
+  const std::string path = folder + name + "_clist.txt";
+  return statFile(path) ? path : std::string();
 }
 
 bool Companion::startServer() {
@@ -199,6 +215,7 @@ bool Companion::startServer() {
   config.os = hostOsName();
   config.pluginVersion = pluginVersion();
   config.runId = runId_;
+  config.choice = this;
   server_ = std::make_unique<ServerLifecycle>(cache_, config);
   if (!server_->start()) {
     logLine(server_->failureReason());
@@ -218,7 +235,8 @@ class NullSource : public ValueSource {
 };
 
 // What the app sees before a flight is loaded.
-void publishNoAircraft(Cache& cache) {
+void publishNoAircraft(Cache& cache, ChecklistSelector& selector) {
+  selector.setNoAircraft();
   flightsim_aide::CacheData data;
   data.description = "No aircraft loaded";
   data.aircraftPath = "msfs/none";
@@ -227,16 +245,46 @@ void publishNoAircraft(Cache& cache) {
 
 void Companion::publish() {
   const AircraftTracker::Identity& id = tracker_.identity();
-  const std::string key = msfsAircraftKey(id.model);
-  flightsim_aide::CacheData data;
-  data.icao = key;
-  data.description = id.title.empty() ? id.model : id.title;
-  // Opaque to the app, which only uses it to tell aircraft apart; the checklist
-  // depends on the key alone, so two liveries share one entry.
-  data.aircraftPath = "msfs/" + (key.empty() ? std::string("unknown") : key);
-  data.checklistPath = findChecklist(key);
-  cache_.update(data);
+  const std::string description = id.title.empty() ? id.model : id.title;
+  std::lock_guard<std::mutex> lock(publishMutex_);
+  publishSelection(selector_.resolve(id.title, description));
   watcher_.refresh();
+}
+
+// Puts the loaded aircraft and its checklist into the cache; [publishMutex_] is held.
+void Companion::publishSelection(const Selection& selection) {
+  flightsim_aide::CacheData data;
+  data.description = selector_.description();
+  // Opaque to the app, which only uses it to tell aircraft apart: the checklist
+  // decides it, so every livery of one package shares one entry (D-90).
+  data.aircraftPath = "msfs/" + (selection.checklist.empty() ? std::string("unmatched") : selection.checklist);
+  data.checklistPath = findChecklist(selection.checklist);
+  data.choiceNeeded = selection.needsChoice;
+  cache_.update(data);
+}
+
+ChecklistChoice::Listing Companion::list() {
+  Listing listing;
+  listing.checklists = selector_.names();
+  if (selector_.aircraftLoaded()) listing.title = selector_.title();
+  return listing;
+}
+
+ChecklistChoice::Outcome Companion::choose(const std::optional<std::string>& checklist) {
+  std::lock_guard<std::mutex> lock(publishMutex_);
+  switch (selector_.choose(checklist)) {
+    case ChecklistSelector::Choice::noAircraft:
+      return Outcome::noAircraft;
+    case ChecklistSelector::Choice::unknownChecklist:
+      return Outcome::unknownChecklist;
+    case ChecklistSelector::Choice::ok:
+      break;
+  }
+  publishSelection(selector_.current());
+  watcher_.refresh();
+  cache_.bumpGeneration();
+  logLine("checklist choice for \"" + selector_.title() + "\": " + (checklist ? *checklist : std::string("(taken back)")));
+  return Outcome::ok;
 }
 
 bool Companion::tryConnect() {
@@ -336,7 +384,7 @@ void Companion::dispatch(SIMCONNECT_RECV* r) {
 int Companion::run() {
   logLine(std::string("started, version ") + pluginVersion() + ", checklists " + toUtf8(options_.checklists));
   if (options_.parentWatch) watchParent();
-  publishNoAircraft(cache_);
+  publishNoAircraft(cache_, selector_);
   if (!startServer()) return 3;
 
   const int64_t startedMs = nowMs();
@@ -386,13 +434,14 @@ int Companion::run() {
       if (update.bump) cache_.bumpGeneration();
       source_->requestInputEventList();
       source_->setAvailable(true);
-      logLine("aircraft " + id.model + " \"" + id.title + "\" key " + msfsAircraftKey(id.model) + ", generation " +
+      logLine("aircraft " + id.model + " \"" + id.title + "\", generation " +
               std::to_string(cache_.generation()) + ", checklist " +
               (cache_.snapshot().checklistPath.empty() ? std::string("none") : cache_.snapshot().checklistPath));
     }
     source_->poll(now);
     if (now - lastHousekeepingMs_ >= 1000) {
       lastHousekeepingMs_ = now;
+      std::lock_guard<std::mutex> lock(publishMutex_);
       if (watcher_.poll()) logLine("checklist file changed on disk, reread (generation unchanged)");
     }
     // A client asked for the aircraft: look at the checklist file now.
@@ -425,10 +474,14 @@ int main(int argc, char** argv) {
       options.run = true;
     } else if (a == "--checklists" && i + 1 < argc) {
       options.checklists = fromUtf8(argv[++i]);
+    } else if (a == "--community" && i + 1 < argc) {
+      options.community = fromUtf8(argv[++i]);
     } else if (a == "--no-parent-watch") {
       options.parentWatch = false;
     }
   }
+  // <Community><package>ecklists, so the Community folder is two levels up.
+  if (options.community.empty()) options.community = parentFolder(parentFolder(options.checklists));
   if (!options.run) {
     MessageBoxW(nullptr,
                 L"This is the FlightSim Aide program for Microsoft Flight Simulator.\n\n"

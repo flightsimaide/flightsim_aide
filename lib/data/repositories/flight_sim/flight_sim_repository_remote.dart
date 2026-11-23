@@ -683,6 +683,7 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
       checklistSize: a.checklistSize,
       checklistPath: a.checklistPath,
       generation: a.generation,
+      choiceNeeded: a.choiceNeeded,
     );
   }
 

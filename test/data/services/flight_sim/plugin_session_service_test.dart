@@ -5,6 +5,7 @@ import 'package:flightsim_aide/data/services/flight_sim/flight_sim_connection_se
 import 'package:flightsim_aide/data/services/flight_sim/model/plugin_endpoint.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/plugin_session.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_aircraft_info.dart';
+import 'package:flightsim_aide/data/services/flight_sim/model/raw_checklist_choices.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_checklist_response.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_hello.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/sim_endpoint.dart';
@@ -50,6 +51,16 @@ class _CountingCompanion implements CompanionPluginService {
     PluginEndpoint endpoint, {
     String? ifNoneMatch,
   }) => inner.getChecklist(endpoint, ifNoneMatch: ifNoneMatch);
+
+  @override
+  Future<Result<RawChecklistChoices>> getChecklists(PluginEndpoint endpoint) =>
+      inner.getChecklists(endpoint);
+
+  @override
+  Future<Result<void>> chooseChecklist(
+    PluginEndpoint endpoint,
+    String? checklist,
+  ) => inner.chooseChecklist(endpoint, checklist);
 }
 
 void main() {
