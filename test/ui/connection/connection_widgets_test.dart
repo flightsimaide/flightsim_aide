@@ -254,11 +254,14 @@ void main() {
         ),
       );
       await tester.pump();
-      final title = tester.widget<Text>(find.text(noChecklistHeadline));
-      expect(title.style?.color, StatusColors.light.caution);
+      expect(find.text('Connected to X-Plane'), findsOneWidget);
+      final line = tester.widget<Text>(
+        find.byKey(const Key('panel-checklist')),
+      );
+      expect(line.style?.color, StatusColors.light.caution);
       final icon = tester.widget<Icon>(find.byIcon(Icons.warning));
       expect(icon.color, StatusColors.light.caution);
-      expect(find.text('X-Plane Piper Archer'), findsOneWidget);
+      expect(find.text('Piper Archer (PA28)'), findsOneWidget);
       expect(find.textContaining('then reload'), findsNothing);
       expect(find.text('Reload'), findsOneWidget);
     });
@@ -364,20 +367,26 @@ void main() {
       expect(sim.manualIp, '10.0.0.5');
     });
 
-    testWidgets('every state that is not connected has the three buttons', (
+    testWidgets('local network denied has the three buttons', (tester) async {
+      await pumpPanel(tester);
+      sim.setStatus(const ConnectionLocalNetworkDenied());
+      await settle(tester);
+      for (final label in ['Retry', 'Enter IP address', 'Details']) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+    });
+
+    testWidgets('a plugin too old has Retry and Details, no Enter IP address', (
       tester,
     ) async {
       await pumpPanel(tester);
-      for (final status in <ConnectionStatus>[
-        const ConnectionLocalNetworkDenied(),
+      sim.setStatus(
         const ConnectionPluginVersionMismatch(found: 2, required: 1),
-      ]) {
-        sim.setStatus(status);
-        await settle(tester);
-        for (final label in ['Retry', 'Enter IP address', 'Details']) {
-          expect(find.text(label), findsOneWidget, reason: '$status $label');
-        }
-      }
+      );
+      await settle(tester);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Details'), findsOneWidget);
+      expect(find.text('Enter IP address'), findsNothing);
     });
 
     testWidgets('X-Plane is not responding has Retry and Enter IP address '
@@ -476,7 +485,7 @@ void main() {
       await tester.pump();
       expect(find.byType(SimChooser), findsOneWidget);
       expect(find.text('Retry'), findsNothing);
-      expect(find.text('Enter IP address'), findsOneWidget);
+      expect(find.text('Enter IP address'), findsNothing, reason: 'found sims');
       expect(find.text('Details'), findsOneWidget);
     });
 

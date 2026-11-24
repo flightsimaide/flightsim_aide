@@ -49,7 +49,11 @@ class ChecklistChoiceRepositoryRemote implements ChecklistChoiceRepository {
     return switch (result) {
       Error(:final error) => Error(error),
       Ok(:final value) => Ok(
-        ChecklistChoices(names: value.checklists, title: value.title),
+        ChecklistChoices(
+          names: value.checklists,
+          title: value.title,
+          folder: value.folder,
+        ),
       ),
     };
   }

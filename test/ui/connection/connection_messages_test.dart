@@ -2,6 +2,7 @@ import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/discovered_sim.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/simulator.dart';
 import 'package:flightsim_aide/ui/connection/cubit/connection_state.dart';
+import 'package:flightsim_aide/ui/connection/widgets/checklist_sections.dart';
 import 'package:flightsim_aide/ui/connection/widgets/connection_messages.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -61,8 +62,8 @@ void main() {
       'Microsoft Flight Simulator is not responding. Retrying...',
     );
     expect(
-      messageFor(const LinkNoChecklist(_cessna, computer: msfs)).detail,
-      'Microsoft Flight Simulator Cessna 172',
+      messageFor(const LinkNoChecklist(_cessna, computer: msfs)).headline,
+      'Connected to Microsoft Flight Simulator on FLIGHT-PC',
     );
     expect(
       messageFor(const LinkConnecting(hint: true, computer: msfs)).note,
@@ -164,18 +165,20 @@ void main() {
     },
   );
 
-  test('every other state that is not connected offers all three buttons', () {
-    for (final state in [
-      const LinkLocalNetworkDenied(),
-      const LinkVersionMismatch(found: 2, required: 1),
-    ]) {
-      final m = messageFor(state);
-      expect(
-        [m.offersRetry, m.offersManualIp, m.offersDetails],
-        everyElement(isTrue),
-        reason: '$state',
-      );
-    }
+  test('local network denied offers all three buttons', () {
+    final m = messageFor(const LinkLocalNetworkDenied());
+    expect([
+      m.offersRetry,
+      m.offersManualIp,
+      m.offersDetails,
+    ], everyElement(isTrue));
+  });
+
+  test('a plugin that is too old is found, so no Enter IP address', () {
+    final m = messageFor(const LinkVersionMismatch(found: 2, required: 1));
+    expect(m.offersRetry, isTrue);
+    expect(m.offersDetails, isTrue);
+    expect(m.offersManualIp, isFalse);
   });
 
   test('X-Plane is not responding offers Retry and Enter IP, no Details', () {
@@ -236,29 +239,64 @@ void main() {
     expect(m.detail, allOf(contains('version 2'), contains('version 1')));
   });
 
-  test('no checklist message names the aircraft', () {
-    final m = messageFor(const LinkNoChecklist(_bare));
-    expect(m.headline, 'Aircraft has no Checklist');
-    expect(m.detail, 'X-Plane Piper Archer');
-    expect(m.tone, MessageTone.caution);
-  });
-
-  test('aircraft changed names the new aircraft, as a caution', () {
-    for (final live in [_bare, _cessna]) {
-      final m = messageFor(LinkAircraftChanged(loaded: _cessna, live: live));
-      expect(m.headline, 'Aircraft changed');
-      expect(m.detail, 'X-Plane ${live.description}');
-      expect(m.tone, MessageTone.caution);
-      expect(m.offersManualIp, isTrue, reason: 'never a card with no button');
-      expect(m.offersReload, isTrue);
+  test('connected, no checklist and aircraft changed share one headline', () {
+    final states = <ConnectionViewState>[
+      const LinkConnected(_cessna),
+      const LinkNoChecklist(_bare),
+      const LinkAircraftChanged(loaded: _cessna, live: _bare),
+    ];
+    for (final state in states) {
+      final m = messageFor(state);
+      expect(m.headline, 'Connected to X-Plane', reason: '$state');
+      expect(m.tone, MessageTone.good, reason: '$state');
+      expect(m.offersReload, isTrue, reason: '$state');
+      expect(m.offersManualIp, isFalse, reason: 'a sim is found');
     }
   });
 
-  test('connected names the aircraft and offers reload', () {
-    final m = messageFor(const LinkConnected(_cessna));
-    expect(m.headline, 'Connected to X-Plane');
-    expect(m.detail, contains('Cessna 172'));
-    expect(m.offersReload, isTrue);
+  group('the aircraft and checklist sections', () {
+    test('connected names the aircraft and the checklist file', () {
+      const cessna = AircraftIdentity(
+        icao: 'C172',
+        description: 'Cessna 172',
+        aircraftPath: 'a.acf',
+        checklistPath: r'C:\Sim\Cessna_172SP_clist.txt',
+      );
+      final t = ChecklistSectionsText.of(const LinkConnected(cessna));
+      expect(t.aircraft, 'Cessna 172 (C172)');
+      expect(t.checklist, 'Cessna_172SP_clist.txt');
+      expect(t.caution, isFalse);
+      expect(t.note, isNull);
+    });
+
+    test('no checklist says so, as a caution', () {
+      final t = ChecklistSectionsText.of(const LinkNoChecklist(_bare));
+      expect(t.aircraft, 'Piper Archer (PA28)');
+      expect(t.checklist, ChecklistSectionsText.noChecklistHere);
+      expect(t.caution, isTrue);
+    });
+
+    test('aircraft changed keeps the open checklist, as a caution', () {
+      const open = AircraftIdentity(
+        icao: 'C172',
+        description: 'Cessna 172',
+        aircraftPath: 'a.acf',
+        checklistPath: '/x/Cessna_172SP_clist.txt',
+      );
+      final t = ChecklistSectionsText.of(
+        const LinkAircraftChanged(loaded: open, live: _bare),
+      );
+      expect(t.aircraft, 'Piper Archer (PA28)');
+      expect(t.checklist, 'Cessna_172SP_clist.txt');
+      expect(t.note, 'Still open from the Cessna 172.');
+      expect(t.caution, isTrue);
+    });
+
+    test('a file name is the part after the last separator', () {
+      expect(fileNameOf(r'C:\a\b_clist.txt'), 'b_clist.txt');
+      expect(fileNameOf('/a/b_clist.txt'), 'b_clist.txt');
+      expect(fileNameOf('b_clist.txt'), 'b_clist.txt');
+    });
   });
 
   test('connected names the computer', () {
@@ -269,8 +307,6 @@ void main() {
       ),
     );
     expect(m.headline, 'Connected to X-Plane on WIN');
-    expect(m.detail, 'Cessna 172 (C172)');
-    expect(m.detailGap, lessThan(32));
   });
 
   test('connected to a typed address names the address', () {
@@ -280,9 +316,9 @@ void main() {
     expect(m.headline, 'Connected to X-Plane on 10.0.0.7');
   });
 
-  test('connected and no-checklist offer the IP address so it can be changed or cleared', () {
-    expect(messageFor(const LinkConnected(_cessna)).offersManualIp, isTrue);
-    expect(messageFor(const LinkNoChecklist(_cessna)).offersManualIp, isTrue);
+  test('Enter IP address is only for when no sim is found', () {
+    expect(messageFor(const LinkConnected(_cessna)).offersManualIp, isFalse);
+    expect(messageFor(const LinkNoChecklist(_cessna)).offersManualIp, isFalse);
   });
 
   test('lost-connection messages say progress is kept', () {

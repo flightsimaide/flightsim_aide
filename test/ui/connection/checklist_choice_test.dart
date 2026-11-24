@@ -1,11 +1,8 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flightsim_aide/data/repositories/checklist/checklist_choice_repository.dart';
-import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/aircraft/checklist_choices.dart';
 import 'package:flightsim_aide/ui/connection/cubit/checklist_choice_cubit.dart';
-import 'package:flightsim_aide/ui/connection/cubit/connection_state.dart';
 import 'package:flightsim_aide/ui/connection/widgets/checklist_choice_dialog.dart';
-import 'package:flightsim_aide/ui/connection/widgets/connection_messages.dart';
 import 'package:flightsim_aide/utils/app_exception.dart';
 import 'package:flightsim_aide/utils/result.dart';
 import 'package:flutter/material.dart';
@@ -16,13 +13,6 @@ import 'package:mocktail/mocktail.dart';
 class _Repository extends Mock implements ChecklistChoiceRepository {}
 
 const _choices = ChecklistChoices(names: ['alpha', 'beta'], title: 'Plane X');
-
-const _unmatched = AircraftIdentity(
-  icao: '',
-  description: 'Plane X',
-  aircraftPath: 'msfs/unmatched',
-  choiceNeeded: true,
-);
 
 void main() {
   late _Repository repository;
@@ -110,21 +100,6 @@ void main() {
     );
   });
 
-  group('the no-checklist message', () {
-    test('offers Choose checklist only when the plugin asked for a choice', () {
-      expect(
-        messageFor(const LinkNoChecklist(_unmatched)).offersChoose,
-        isTrue,
-      );
-      const plain = AircraftIdentity(
-        icao: '',
-        description: 'Plane X',
-        aircraftPath: 'msfs/none',
-      );
-      expect(messageFor(const LinkNoChecklist(plain)).offersChoose, isFalse);
-    });
-  });
-
   group('ChecklistChoiceDialog', () {
     Future<void> open(WidgetTester tester) async {
       await tester.pumpWidget(
@@ -155,19 +130,89 @@ void main() {
           .thenAnswer((_) async => const Ok(null));
       await open(tester);
       expect(find.text(checklistChoiceTitle), findsOneWidget);
-      expect(find.text('Which checklist is for Plane X?'), findsOneWidget);
+      expect(
+        find.text(
+          'No checklist match for Plane X.\n'
+          'Available checklists in flightsimaide-checklists:',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('alpha'), findsOneWidget);
       await tester.tap(find.byKey(const Key('choice-beta')));
+      await tester.pumpAndSettle();
+      // A warning comes first; nothing is saved until Continue.
+      expect(find.text(checklistChoiceWarningTitle), findsOneWidget);
+      expect(find.text(checklistChoiceWarning), findsOneWidget);
+      verifyNever(() => repository.choose(any()));
+      await tester.tap(find.text(checklistChoiceContinue));
       await tester.pumpAndSettle();
       verify(() => repository.choose('beta')).called(1);
       expect(find.text(checklistChoiceTitle), findsNothing);
     });
 
-    testWidgets('Not now closes it without a pick', (tester) async {
+    testWidgets('Cancel in the warning saves nothing and keeps the list', (
+      tester,
+    ) async {
       when(() => repository.choices())
           .thenAnswer((_) async => const Ok(_choices));
       await open(tester);
-      await tester.tap(find.text(checklistChoiceSkip));
+      await tester.tap(find.byKey(const Key('choice-beta')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog).last,
+          matching: find.text(checklistChoiceCancel),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(checklistChoiceWarningTitle), findsNothing);
+      expect(find.text(checklistChoiceTitle), findsOneWidget);
+      verifyNever(() => repository.choose(any()));
+    });
+
+    testWidgets('the title is centred, the list is boxes with a chevron', (
+      tester,
+    ) async {
+      when(() => repository.choices())
+          .thenAnswer((_) async => const Ok(_choices));
+      await open(tester);
+      final title = tester.widget<Text>(find.text(checklistChoiceTitle));
+      expect(title.textAlign, TextAlign.center);
+      expect(title.style?.fontWeight, FontWeight.bold);
+      expect(find.byIcon(Icons.chevron_right), findsNWidgets(2));
+    });
+
+    testWidgets('the folder is shown when the companion names it', (
+      tester,
+    ) async {
+      when(() => repository.choices()).thenAnswer(
+        (_) async => const Ok(
+          ChecklistChoices(
+            names: ['alpha'],
+            title: 'Plane X',
+            folder: r'C:\Sim\flightsimaide-checklists\checklists',
+          ),
+        ),
+      );
+      await open(tester);
+      expect(
+        find.text(
+          'No checklist match for Plane X.\n'
+          r'Available checklists in C:\Sim\flightsimaide-checklists\checklists:',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Cancel closes it without a pick', (tester) async {
+      when(() => repository.choices())
+          .thenAnswer((_) async => const Ok(_choices));
+      await open(tester);
+      expect(
+        find.widgetWithText(OutlinedButton, checklistChoiceCancel),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(checklistChoiceCancel));
       await tester.pumpAndSettle();
       expect(find.text(checklistChoiceTitle), findsNothing);
       verifyNever(() => repository.choose(any()));

@@ -226,6 +226,7 @@ class HttpCompanionPluginService implements CompanionPluginService {
     return RawChecklistChoices(
       checklists: List<String>.unmodifiable(names.cast<String>()),
       title: _optString(json['title']) ?? '',
+      folder: _optString(json['folder']) ?? '',
     );
   }
 

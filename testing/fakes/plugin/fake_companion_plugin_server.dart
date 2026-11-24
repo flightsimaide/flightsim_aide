@@ -106,6 +106,9 @@ class FakeCompanionPluginServer {
   /// The loaded aircraft's title `GET /v1/checklists` reports.
   String choiceTitle = 'Test Plane';
 
+  /// The folder `/v1/checklists` names; empty leaves the field out.
+  String choiceFolder = '<Community>/flightsimaide-checklists/checklists';
+
   /// Whether `/v1/aircraft` says `choiceNeeded`.
   bool choiceNeeded = false;
 
@@ -307,6 +310,7 @@ class FakeCompanionPluginServer {
         await _json(res, 200, {
           'checklists': choiceChecklists,
           'title': choiceTitle,
+          if (choiceFolder.isNotEmpty) 'folder': choiceFolder,
         }, head: head);
       default:
         await _streamRequest(request, head);

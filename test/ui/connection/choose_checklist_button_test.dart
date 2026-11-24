@@ -6,6 +6,7 @@ import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
 import 'package:flightsim_aide/ui/connection/cubit/connection_cubit.dart';
 import 'package:flightsim_aide/ui/connection/widgets/checklist_choice_dialog.dart';
 import 'package:flightsim_aide/ui/connection/widgets/connection_panel.dart';
+import 'package:flightsim_aide/utils/app_exception.dart';
 import 'package:flightsim_aide/utils/result.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -16,6 +17,22 @@ import '../../../testing/fakes/repositories/fake_settings_repository.dart';
 import '../../../testing/fakes/services/manual_clock.dart';
 
 class _Repository extends Mock implements ChecklistChoiceRepository {}
+
+const _matched = AircraftIdentity(
+  icao: '',
+  description: 'Plane X',
+  aircraftPath: 'msfs/alpha',
+  checklistPath: r'C:\Sim\alpha_clist.txt',
+);
+const _unmatched = AircraftIdentity(
+  icao: '',
+  description: 'Plane X',
+  aircraftPath: 'msfs/unmatched',
+  choiceNeeded: true,
+);
+
+ChecklistChoices _choices(List<String> names) =>
+    ChecklistChoices(names: names, title: 'Plane X');
 
 void main() {
   late FlightSimRepositoryLocal sim;
@@ -30,66 +47,141 @@ void main() {
       clock: ManualClock(),
     );
     repository = _Repository();
-    when(() => repository.choices()).thenAnswer(
-      (_) async =>
-          const Ok(ChecklistChoices(names: ['alpha'], title: 'Plane X')),
-    );
+    when(() => repository.choices())
+        .thenAnswer((_) async => Ok(_choices(['alpha'])));
   });
   tearDown(() async {
     await cubit.close();
     await sim.dispose();
   });
 
-  Future<void> pumpPanel(WidgetTester tester) => tester.pumpWidget(
-    RepositoryProvider<ChecklistChoiceRepository>.value(
-      value: repository,
-      child: MaterialApp(
-        home: Scaffold(
-          body: BlocProvider.value(
-            value: cubit,
-            child: const SingleChildScrollView(child: ConnectionPanel()),
+  Future<void> pumpPanel(WidgetTester tester) async {
+    await tester.pumpWidget(
+      RepositoryProvider<ChecklistChoiceRepository>.value(
+        value: repository,
+        child: MaterialApp(
+          home: Scaffold(
+            body: BlocProvider.value(
+              value: cubit,
+              child: const SingleChildScrollView(child: ConnectionPanel()),
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+    await tester.pump();
+    await tester.pump();
+  }
 
-  testWidgets('an aircraft that needs a choice shows the Choose button', (
+  Finder select() => find.ancestor(
+    of: find.text(selectChecklistLabel),
+    matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+  );
+  bool enabled(WidgetTester tester) =>
+      tester.widget<ButtonStyleButton>(select()).onPressed != null;
+
+  testWidgets('connected: both buttons are always there', (tester) async {
+    sim.setAircraft(_matched);
+    sim.setStatus(const ConnectionConnected());
+    await pumpPanel(tester);
+    expect(select(), findsOneWidget);
+    expect(find.text('Reload'), findsOneWidget);
+    expect(find.text('Connected to X-Plane'), findsOneWidget);
+    expect(find.text('alpha_clist.txt'), findsOneWidget);
+  });
+
+  testWidgets('connected with several checklists: Select is enabled and '
+      'opens the list', (tester) async {
+    when(() => repository.choices())
+        .thenAnswer((_) async => Ok(_choices(['alpha', 'beta'])));
+    sim.setAircraft(_matched);
+    sim.setStatus(const ConnectionConnected());
+    await pumpPanel(tester);
+    expect(enabled(tester), isTrue);
+    await tester.tap(select());
+    await tester.pumpAndSettle();
+    expect(find.text(checklistChoiceTitle), findsOneWidget);
+    expect(
+      find.textContaining('Select the checklist for Plane X.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('connected with one checklist: Select is greyed out', (
     tester,
   ) async {
+    sim.setAircraft(_matched);
+    sim.setStatus(const ConnectionConnected());
+    await pumpPanel(tester);
+    expect(select(), findsOneWidget);
+    expect(enabled(tester), isFalse);
+  });
+
+  testWidgets('a plugin that cannot list checklists: Select is greyed out', (
+    tester,
+  ) async {
+    when(() => repository.choices())
+        .thenAnswer((_) async => Error(PluginUnreachable()));
+    sim.setAircraft(_matched);
+    sim.setStatus(const ConnectionConnected());
+    await pumpPanel(tester);
+    expect(enabled(tester), isFalse);
+  });
+
+  testWidgets('no match: Select is enabled even with one checklist and '
+      'opens the no-match dialog', (tester) async {
+    sim.setAircraft(_unmatched);
+    sim.setStatus(const ConnectionConnected());
+    await pumpPanel(tester);
+    expect(find.text('Connected to X-Plane'), findsOneWidget);
+    expect(find.text('None found for this aircraft'), findsOneWidget);
+    expect(find.text('Reload'), findsOneWidget);
+    expect(enabled(tester), isTrue);
+    expect(
+      tester.widget<ButtonStyleButton>(select()),
+      isA<FilledButton>(),
+      reason: 'the way forward is the filled button',
+    );
+    await tester.tap(select());
+    await tester.pumpAndSettle();
+    expect(find.text(checklistChoiceTitle), findsOneWidget);
+    expect(
+      find.textContaining('No checklist match for Plane X.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('no match and nothing to pick: Select is greyed out', (
+    tester,
+  ) async {
+    when(() => repository.choices())
+        .thenAnswer((_) async => Ok(_choices(const [])));
     sim.setAircraft(
       const AircraftIdentity(
-        icao: '',
-        description: 'Plane X',
-        aircraftPath: 'msfs/unmatched',
-        choiceNeeded: true,
+        icao: 'PA28',
+        description: 'Piper Archer',
+        aircraftPath: 'c.acf',
       ),
     );
     sim.setStatus(const ConnectionConnected());
     await pumpPanel(tester);
-    await tester.pump();
-    expect(find.text('Aircraft has no Checklist'), findsOneWidget);
-    await tester.tap(find.text('Choose checklist'));
-    await tester.pumpAndSettle();
-    expect(find.text(checklistChoiceTitle), findsOneWidget);
-    expect(find.text('alpha'), findsOneWidget);
+    expect(find.text('None found for this aircraft'), findsOneWidget);
+    expect(enabled(tester), isFalse);
   });
 
-  testWidgets(
-    'an aircraft with no checklist and nothing to pick has no button',
-    (tester) async {
-      sim.setAircraft(
-        const AircraftIdentity(
-          icao: '',
-          description: 'Plane X',
-          aircraftPath: 'msfs/unmatched',
-        ),
-      );
-      sim.setStatus(const ConnectionConnected());
-      await pumpPanel(tester);
-      await tester.pump();
-      expect(find.text('Aircraft has no Checklist'), findsOneWidget);
-      expect(find.text('Choose checklist'), findsNothing);
-    },
-  );
+  testWidgets('the count is asked again on Reload', (tester) async {
+    var several = false;
+    when(() => repository.choices()).thenAnswer(
+      (_) async => Ok(_choices(several ? ['alpha', 'beta'] : ['alpha'])),
+    );
+    sim.setAircraft(_matched);
+    sim.setStatus(const ConnectionConnected());
+    await pumpPanel(tester);
+    expect(enabled(tester), isFalse);
+    several = true;
+    await tester.tap(find.text('Reload'));
+    await tester.pump();
+    await tester.pump();
+    expect(enabled(tester), isTrue);
+  });
 }

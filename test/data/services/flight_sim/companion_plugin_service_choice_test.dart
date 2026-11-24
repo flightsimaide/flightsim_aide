@@ -73,6 +73,16 @@ void main() {
       expect(client.last?.url.path, '/v1/checklists');
     });
 
+    test('the folder is read when the companion names it', () async {
+      final result = await HttpCompanionPluginService(
+        client: _Client(
+          200,
+          '{"checklists":["alpha"],"title":"T","folder":"C:\\\\Sim"}',
+        ),
+      ).getChecklists(_endpoint);
+      expect(result.valueOrNull?.folder, r'C:\Sim');
+    });
+
     test('a missing title is empty', () async {
       final result = await HttpCompanionPluginService(
         client: _Client(200, '{"checklists":[]}'),

@@ -314,7 +314,9 @@ class _AircraftChangedDialog extends StatelessWidget {
                   else
                     _ChoiceTile(
                       key: const Key('aircraft-no-checklist'),
-                      title: '$line has no checklist',
+                      title: live.choiceNeeded
+                          ? 'No checklist match for ${live.description}'
+                          : '$line has no checklist',
                       info: true,
                     ),
                   _ChoiceTile(

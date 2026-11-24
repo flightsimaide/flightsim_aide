@@ -81,7 +81,15 @@ void main() {
           for (final button in tester.widgetList<ButtonStyleButton>(
             find.byWidgetPredicate((w) => w is ButtonStyleButton),
           )) {
-            expect(button.onPressed, isNotNull);
+            // Select checklist is greyed out until the plugin says there is
+            // something to pick.
+            final selectCandidate = find.descendant(
+              of: find.byWidget(button),
+              matching: find.text('Select checklist'),
+            );
+            if (selectCandidate.evaluate().isEmpty) {
+              expect(button.onPressed, isNotNull);
+            }
           }
           for (final element in find.byType(TextButton).evaluate()) {
             final size = tester.getSize(find.byWidget(element.widget));

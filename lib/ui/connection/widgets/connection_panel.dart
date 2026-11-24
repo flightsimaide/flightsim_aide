@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../data/repositories/checklist/checklist_choice_repository.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
+import '../../../utils/result.dart';
 import '../../core/themes/status_colors.dart';
 import '../cubit/connection_cubit.dart';
 import '../cubit/connection_state.dart';
 import 'cancel_connecting_flow.dart';
 import 'checklist_choice_dialog.dart';
+import 'checklist_sections.dart';
 import 'connection_messages.dart';
 import 'manual_ip_dialog.dart';
 import 'sim_chooser.dart';
@@ -19,8 +22,8 @@ import 'spinning_hourglass.dart';
 IconData connectionIcon(ConnectionViewState state) => switch (state) {
   LinkSearching() || LinkConnecting() => Icons.hourglass_top,
   LinkConnected() => Icons.check_circle,
-  LinkNoChecklist() => Icons.warning,
-  LinkAircraftChanged() => Icons.warning,
+  LinkNoChecklist() => Icons.check_circle,
+  LinkAircraftChanged() => Icons.check_circle,
   LinkNoNetwork() => Icons.error,
   LinkLocalNetworkDenied() => Icons.lan,
   LinkSimUnreachable() => Icons.cloud_off,
@@ -75,9 +78,38 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
   /// Whether the hidden Details section is open.
   bool _details = false;
 
+  /// How many checklists the simulator offers for the loaded aircraft; null
+  /// until the plugin has answered (or when it does not know the question).
+  /// Asked when the panel is entered, when a simulator connects, on Reload and
+  /// after a pick.
+  int? _checklistCount;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_countChecklists());
+  }
+
+  Future<void> _countChecklists() async {
+    ChecklistChoiceRepository repository;
+    try {
+      repository = context.read<ChecklistChoiceRepository>();
+    } on ProviderNotFoundException {
+      return;
+    }
+    final result = await repository.choices();
+    if (!mounted) return;
+    final count = switch (result) {
+      Ok(:final value) => value.names.length,
+      Error() => null,
+    };
+    if (count != _checklistCount) setState(() => _checklistCount = count);
+  }
+
   /// Reloads, then tells the user for a few seconds that it is done.
   Future<void> _reload(ConnectionCubit cubit) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
+    unawaited(_countChecklists());
     final worked = await cubit.reload();
     if (!worked || messenger == null) return;
     messenger
@@ -90,9 +122,30 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
       );
   }
 
+  /// Select checklist: always there while connected. It works when there is
+  /// something to pick: more than one checklist, or one when none is open.
+  Widget _selectButton(BuildContext context, ConnectionViewState state) {
+    final count = _checklistCount ?? 0;
+    final noChecklist = state is LinkNoChecklist;
+    final enabled = count > 1 || (noChecklist && count > 0);
+    Future<void> open() async {
+      await showChecklistChoiceDialog(context, noMatch: noChecklist);
+      if (mounted) unawaited(_countChecklists());
+    }
+
+    final onPressed = enabled ? () => unawaited(open()) : null;
+    const label = Text(selectChecklistLabel);
+    return noChecklist
+        ? FilledButton(onPressed: onPressed, child: label)
+        : OutlinedButton(onPressed: onPressed, child: label);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<ConnectionCubit, ConnectionViewState>(
+    return BlocConsumer<ConnectionCubit, ConnectionViewState>(
+      listenWhen: (before, after) =>
+          !_isConnected(before) && _isConnected(after),
+      listener: (context, state) => unawaited(_countChecklists()),
       builder: (context, state) {
         if (widget.connectedOnly &&
             state is! LinkConnected &&
@@ -197,6 +250,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                     ),
                   ),
                 ],
+                if (_isConnected(state)) ChecklistSections(state: state),
                 if (message.detail.isNotEmpty) ...[
                   SizedBox(height: message.detailGap),
                   Text(
@@ -243,12 +297,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                             : showCancelConnectingFlow(context),
                         child: Text(message.cancelLabel),
                       ),
-                    if (message.offersChoose)
-                      FilledButton(
-                        onPressed: () =>
-                            unawaited(showChecklistChoiceDialog(context)),
-                        child: const Text('Choose checklist'),
-                      ),
+                    if (_isConnected(state)) _selectButton(context, state),
                     if (message.offersReload)
                       OutlinedButton(
                         onPressed: () => unawaited(_reload(cubit)),

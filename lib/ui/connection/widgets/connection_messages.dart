@@ -54,7 +54,6 @@ class ConnectionMessage {
     this.offersCancel = false,
     this.cancelLabel = 'Cancel',
     this.offersReload = false,
-    this.offersChoose = false,
     this.spinning = false,
     this.showIcon = true,
     this.tone = MessageTone.neutral,
@@ -86,10 +85,6 @@ class ConnectionMessage {
 
   /// Whether Reload fits.
   final bool offersReload;
-
-  /// Whether Choose checklist fits: no checklist matched the aircraft and some
-  /// exist to pick from (Microsoft Flight Simulator).
-  final bool offersChoose;
 
   /// Whether the turning hourglass replaces the state's icon.
   final bool spinning;
@@ -169,9 +164,6 @@ const aircraftChangedHeadline = 'Aircraft changed';
 String aircraftLine(AircraftIdentity aircraft, [DiscoveredSim? computer]) =>
     '${_simulatorOf(computer).displayName} ${aircraft.description}';
 
-/// The title when the loaded aircraft has no checklist file.
-const noChecklistHeadline = 'Aircraft has no Checklist';
-
 /// The title while more than one computer answered and the user picks one.
 const selectConnectionHeadline = 'Select Connection';
 
@@ -189,7 +181,6 @@ ConnectionMessage messageFor(ConnectionViewState state) => switch (state) {
     headline: selectConnectionHeadline,
     detail: noActivityText,
     showIcon: false,
-    offersManualIp: true,
     offersDetails: true,
   ),
   LinkSearching() => ConnectionMessage(
@@ -205,32 +196,14 @@ ConnectionMessage messageFor(ConnectionViewState state) => switch (state) {
     offersCancel: true,
     note: hint ? waitingHintFor(state.computer) : null,
   ),
-  LinkConnected(:final aircraft, :final computer) => ConnectionMessage(
+  // The three connected states share one card (the sections under the
+  // headline say which aircraft and which checklist, and what is wrong).
+  LinkConnected(:final computer) ||
+  LinkNoChecklist(:final computer) ||
+  LinkAircraftChanged(:final computer) => ConnectionMessage(
     headline: connectedHeadline(computer),
     tone: MessageTone.good,
-    detail: aircraft.icao.isEmpty
-        ? aircraft.description
-        : '${aircraft.description} (${aircraft.icao})',
-    detailGap: 8,
     offersReload: true,
-    offersManualIp: true,
-  ),
-  LinkNoChecklist(:final aircraft) => ConnectionMessage(
-    headline: noChecklistHeadline,
-    tone: MessageTone.caution,
-    detail: aircraftLine(aircraft, state.computer),
-    offersChoose: aircraft.choiceNeeded,
-    offersReload: true,
-    offersManualIp: true,
-  ),
-  LinkAircraftChanged(:final live) => ConnectionMessage(
-    headline: aircraftChangedHeadline,
-    tone: MessageTone.caution,
-    detail: aircraftLine(live, state.computer),
-    // After Continue with current checklist the dialog is gone; the card must
-    // still lead somewhere (found on the tablet, task 0.16).
-    offersReload: true,
-    offersManualIp: true,
   ),
   LinkNoNetwork() => const ConnectionMessage(
     headline: 'Network is off',
@@ -271,7 +244,6 @@ ConnectionMessage messageFor(ConnectionViewState state) => switch (state) {
         'The plugin speaks version $found; this app needs version $required. '
         'Your progress is kept.',
     offersRetry: true,
-    offersManualIp: true,
     offersDetails: true,
   ),
 };

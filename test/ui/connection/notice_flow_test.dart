@@ -16,7 +16,6 @@ import 'package:flightsim_aide/ui/checklist_detail/widgets/checklist_detail_scre
 import 'package:flightsim_aide/ui/checklist_list/widgets/checklist_list_screen.dart';
 import 'package:flightsim_aide/ui/connection/cubit/connection_cubit.dart';
 import 'package:flightsim_aide/ui/connection/widgets/connection_dialog_host.dart';
-import 'package:flightsim_aide/ui/connection/widgets/connection_messages.dart';
 import 'package:flightsim_aide/ui/connection/widgets/connection_panel.dart';
 import 'package:flightsim_aide/ui/home/cubit/home_cubit.dart';
 import 'package:flightsim_aide/ui/home/widgets/home_screen.dart';
@@ -72,6 +71,10 @@ void main() {
     WidgetTester tester, {
     List<Result<ChecklistDocument>>? results,
   }) async {
+    // Tall enough for the connection card and the cards under it.
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     sim = FlightSimRepositoryLocal();
     checklists = FakeChecklistRepository(
       loadResults: results ?? [Ok(_doc('a.txt'))],
@@ -115,6 +118,8 @@ void main() {
   /// Connects, loads, and opens the list with the Checklists card.
   Future<void> connectAndLoad(WidgetTester tester) async {
     await connectAndStay(tester);
+    await tester.ensureVisible(find.byKey(const Key('home-card-checklists')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('home-card-checklists')));
     await tester.pumpAndSettle();
   }
@@ -536,7 +541,7 @@ void main() {
         router.go('/');
         await tester.pumpAndSettle();
         expect(_banner, findsNothing);
-        expect(find.text(noChecklistHeadline), findsOneWidget);
+        expect(find.text('None found for this aircraft'), findsOneWidget);
         await finish(tester);
       },
     );
@@ -596,6 +601,28 @@ void main() {
       expect(_banner, findsOneWidget, reason: 'tapping it does nothing');
       expect(find.textContaining('Open checklist for'), findsNothing);
       expect(find.text('Continue with current checklist'), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('an aircraft the companion could not match says so by title', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await connectAndLoad(tester);
+      await changeTo(
+        tester,
+        const AircraftIdentity(
+          icao: '',
+          description: 'Douglas DC-3 WORLD TRAVEL',
+          aircraftPath: 'msfs/unmatched',
+          choiceNeeded: true,
+          generation: 4,
+        ),
+      );
+      expect(
+        find.text('No checklist match for Douglas DC-3 WORLD TRAVEL'),
+        findsOneWidget,
+      );
       await finish(tester);
     });
 
