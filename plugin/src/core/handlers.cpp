@@ -56,7 +56,7 @@ Response handleAircraft(const Request& request, const CacheData& cache) {
 
 Response handleChecklists(const Request& request, ChecklistChoice& choice) {
   const ChecklistChoice::Listing listing = choice.list();
-  return jsonResponse(request, 200, checklistsJson(listing.checklists, listing.title));
+  return jsonResponse(request, 200, checklistsJson(listing.checklists, listing.title, listing.folder));
 }
 
 Response handleChecklistChoice(const Request& request, ChecklistChoice& choice) {

@@ -11,6 +11,7 @@
 #include "XPLMPlugin.h"
 #include "XPLMProcessing.h"
 #include "XPLMUtilities.h"
+#include "aircraft_checklists.h"
 #include "aircraft_info.h"
 #include "cache.h"
 #include "checklist_watcher.h"
@@ -36,6 +37,7 @@ constexpr int64_t kHousekeepingMs = 1000;
 Cache gCache;
 std::unique_ptr<flightsim_aide::ServerLifecycle> gServer;
 std::unique_ptr<flightsim_aide::ChecklistWatcher> gWatcher;
+std::unique_ptr<flightsim_aide::AircraftChecklists> gChecklists;
 flightsim_aide::ValueSourceXplm gSource;
 flightsim_aide::LoopTimer gLoopTimer;  // one log line a minute: the cost of the flight loop
 XPLMFlightLoopID gLoop = nullptr;
@@ -63,7 +65,8 @@ void rebuildCache() {
   data.icao = info.icao;
   data.description = info.description;
   data.aircraftPath = info.acfPath;
-  data.checklistPath = flightsim_aide::findChecklistFile(info.acfPath);
+  data.checklistPath =
+      gChecklists ? gChecklists->resolve(info.acfPath) : flightsim_aide::findChecklistFile(info.acfPath);
   gCache.update(data);
   if (gWatcher) gWatcher->refresh();
   if (gBumpPending) {
@@ -123,6 +126,18 @@ XCL_API int XPluginStart(char* name, char* sig, char* desc) {
   gRunId = flightsim_aide::makeRunId();
 
   gWatcher = std::make_unique<flightsim_aide::ChecklistWatcher>(gCache, nowMs);
+  {
+    // The pick of a checklist file is kept next to X-Plane's own preferences.
+    char prefs[1024] = {0};
+    XPLMGetPrefsPath(prefs);
+    std::string book(prefs);
+    const size_t cut = book.find_last_of("/\\");
+    if (cut != std::string::npos) {
+      book.resize(cut + 1);
+      book += flightsim_aide::AircraftChecklists::bookFileName();
+      gChecklists = std::make_unique<flightsim_aide::AircraftChecklists>(gCache, book, logLine);
+    }
+  }
   XPLMCreateFlightLoop_t fl = {};
   fl.structSize = sizeof(fl);
   fl.phase = xplm_FlightLoop_Phase_AfterFlightModel;
@@ -138,6 +153,7 @@ XCL_API void XPluginStop(void) {
     gLoop = nullptr;
   }
   gServer.reset();
+  gChecklists.reset();
   gWatcher.reset();
   logLine("stopped");
 }
@@ -153,6 +169,7 @@ XCL_API int XPluginEnable(void) {
   config.os = flightsim_aide::hostOsName();
   config.pluginVersion = flightsim_aide::pluginVersion();
   config.runId = gRunId;
+  config.choice = gChecklists.get();
   gCache.enableRefreshRequests();  // the flight loop serves them every frame
   gServer = std::make_unique<flightsim_aide::ServerLifecycle>(gCache, config);
   if (gServer->start()) {

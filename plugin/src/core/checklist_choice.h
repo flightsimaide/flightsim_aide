@@ -6,22 +6,27 @@
 
 namespace flightsim_aide {
 
-/// What the Microsoft Flight Simulator companion adds to the protocol
-/// (plugin/PROTOCOL.md section 11): the list of checklists and the person's pick
-/// for the loaded aircraft. The X-Plane plugin has none, so for it
-/// `/v1/checklists` and `/v1/checklist-choice` do not exist (404).
+/// The list of checklists and the person's pick for the loaded aircraft
+/// (plugin/PROTOCOL.md section 11). Microsoft Flight Simulator: the checklists
+/// of the checklists folder (D-90). X-Plane: the checklist files in the aircraft's
+/// folder (D-91). Without an implementation `/v1/checklists` and
+/// `/v1/checklist-choice` do not exist (404).
 ///
 /// Called from HTTP server threads. An implementation must be safe for that.
 class ChecklistChoice {
  public:
   virtual ~ChecklistChoice() = default;
 
-  /// The checklist names (`<name>` of `<name>_clist.txt`) and the loaded
-  /// aircraft's title, for `GET /v1/checklists`. [title] is empty when no
-  /// aircraft is loaded.
+  /// The checklist names (MSFS: the `<name>` of `<name>_clist.txt`; X-Plane: the
+  /// file names) and the loaded
+  /// aircraft's title and the folder, for `GET /v1/checklists`. [title] is empty
+  /// when no aircraft is loaded.
   struct Listing {
     std::vector<std::string> checklists;
     std::string title;
+    /// The folder the checklist files are in, as the sim's PC has it; empty when
+    /// not known. Shown to the person, never opened by the app.
+    std::string folder;
   };
   virtual Listing list() = 0;
 

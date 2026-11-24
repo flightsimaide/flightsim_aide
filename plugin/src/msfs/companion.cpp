@@ -267,6 +267,7 @@ ChecklistChoice::Listing Companion::list() {
   Listing listing;
   listing.checklists = selector_.names();
   if (selector_.aircraftLoaded()) listing.title = selector_.title();
+  listing.folder = toUtf8(options_.checklists);
   return listing;
 }
 

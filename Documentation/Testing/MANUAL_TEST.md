@@ -595,3 +595,18 @@ Device: iPhone 16, release build, PC 192.168.1.10, X-Plane 12 with the real plug
 - Background for one minute: PASS. Lock and unlock: PASS. Wi-Fi off and on: PASS. Each reconnected by itself with the two ticks kept.
 - Server stop/start: the script's step used `core_test_server`, but the plugin in X-Plane already held 18086 and the app stayed connected to it, so the script recorded FAIL (did not disconnect). That is correct behaviour for one app and two servers, not a bug. Redone by disabling the plugin in X-Plane for 15 s and enabling it again: PASS (the app showed disconnected, reconnected by itself, ticks kept).
 - Note for testing: with two servers on one network the app connects to only one; use Plugin Administration to simulate a sim restart (`Documentation/TODO.md` section 3).
+
+## AC-70
+
+**Steps (X-Plane checklist files).** X-Plane 12 with the plugin (0.6.0) and the app on the same network. A copy of the stock C172 under `Aircraft/XChecklist Test/` with two files in its folder (for example `Cessna_172SP_clist.txt` and `Cessna_172SP_short_clist.txt`, the second with fewer items); a second copy with only one file.
+1. Load the aircraft with two files. The home page says Connected to X-Plane, shows the aircraft, and the CHECKLIST line `Cessna_172SP_clist.txt`. Select checklist and Reload are both there and Select checklist is enabled.
+2. Open the checklist and tick two items. Go back and press Select checklist: the dialog lists both files and the aircraft's folder. Press Cancel: nothing changes.
+3. Press Select checklist, tap the short file: a Warning says the selected checklist becomes the default for this aircraft. Press Cancel: nothing changes. Tap the file again and press Continue: the CHECKLIST line shows the short file and its items open, the marks of items that exist in both stay.
+4. Quit X-Plane and start it again with the same aircraft: the short file is still open.
+5. Press Select checklist and pick `Cessna_172SP_clist.txt`: the first file is back.
+6. Load the aircraft with one file: Select checklist is there but greyed out.
+7. Delete the short file while it is the pick (X-Plane stopped): the aircraft falls back to the default file.
+
+Pass line: all seven hold.
+
+Result: NOT RUN

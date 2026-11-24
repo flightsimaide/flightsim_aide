@@ -39,7 +39,7 @@ struct ServerConfig {
   /// How often each client's writer looks for something to send.
   std::chrono::milliseconds senderInterval{10};
   /// The Microsoft Flight Simulator companion's checklist list and pick
-  /// (`/v1/checklists`, `/v1/checklist-choice`). Null for X-Plane. Not owned;
+  /// (`/v1/checklists`, `/v1/checklist-choice`). Null when there is nothing to pick from. Not owned;
   /// it must outlive the server.
   ChecklistChoice* choice = nullptr;
 };

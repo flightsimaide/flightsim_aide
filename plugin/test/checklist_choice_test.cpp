@@ -57,6 +57,13 @@ TEST_CASE("GET /v1/checklists lists the names and the loaded title") {
   CHECK(head.header("Content-Length") == std::to_string(r.body.size()));
 }
 
+TEST_CASE("the list names the folder when it is known") {
+  FakeChoice choice;
+  choice.listing = {{"alpha"}, "Plane X", "C:\\Sim\\checklists"};
+  CHECK(go(&choice, "GET", "/v1/checklists").body ==
+        "{\"checklists\":[\"alpha\"],\"title\":\"Plane X\",\"folder\":\"C:\\\\Sim\\\\checklists\"}");
+}
+
 TEST_CASE("the list escapes its text") {
   FakeChoice choice;
   choice.listing = {{"a\"b"}, "T\\1"};

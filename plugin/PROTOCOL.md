@@ -2,7 +2,7 @@
 
 This is the wire contract between the FlightSim Aide app and a simulator companion (the X-Plane plugin in this folder, or any other implementation). The Dart fake (`testing/fakes/plugin/`), the plugin core and the real plugin must all answer the shared cases in `testing/fixtures/protocol/` identically (`tools/protocol_contract.dart`). If this file and the plan disagree, this file is corrected from the fixtures and the plan follows (`Documentation/Plan/PLAN.md` section 5).
 
-Everything is plain `http://` and `ws://` on one TCP port, on a trusted LAN. The simulator is read-only. The one write is the Microsoft Flight Simulator companion's own lookup file (`POST /v1/checklist-choice`, section 11); the X-Plane plugin has no write request. There is no authentication and no TLS.
+Everything is plain `http://` and `ws://` on one TCP port, on a trusted LAN. The simulator is read-only. The only writes are a plugin's own small file of picks (`POST /v1/checklist-choice`, section 11): the Microsoft Flight Simulator companion's lookup file and, for X-Plane, the file that remembers which checklist file an aircraft uses. There is no authentication and no TLS.
 
 ## 1. Compatibility
 
@@ -206,15 +206,15 @@ A `system:` line is a title the companion found in the package folder (every `Ti
 
 An Official package is packed (`minimal.fsarchive` and `simobjects/*.fsarchive`): there is no readable `aircraft.cfg`, so its checklist has no system titles and is matched only through a pick. There is no `ATC MODEL` file name and no generic `clist.txt` for Microsoft Flight Simulator.
 
-**`GET /v1/checklists`** (this companion only; elsewhere 404). `200`, `application/json; charset=utf-8`, `Cache-Control: no-store`:
+**`GET /v1/checklists`** (Microsoft Flight Simulator, and X-Plane since 0.6.0, see below; a plugin without it answers 404). `200`, `application/json; charset=utf-8`, `Cache-Control: no-store`:
 
 ```json
-{"checklists":["a2a-aircraft-legacy","sws-aircraft-pc12"],"title":"Legacy 2024 White"}
+{"checklists":["a2a-aircraft-legacy","sws-aircraft-pc12"],"title":"Legacy 2024 White","folder":"<Community>\flightsimaide-checklists\checklists"}
 ```
 
-`checklists` are the names above, sorted without case; `title` is the loaded aircraft's `TITLE`, empty when none is loaded. `HEAD` works as for any `GET`.
+`checklists` are the names above, sorted without case; `title` is the loaded aircraft's `TITLE`, empty when none is loaded. `folder` (optional, since 0.5.0) is the folder the checklist files are in on the sim's PC; the app shows it and never opens it. `HEAD` works as for any `GET`.
 
-**`POST /v1/checklist-choice`** (this companion only; elsewhere 404; any other method is `405` with `Allow: POST`). The body is a JSON object of at most 1024 bytes (`413 too_large` above that) with one field:
+**`POST /v1/checklist-choice`** (same; a plugin without it answers 404; any other method is `405` with `Allow: POST`). The body is a JSON object of at most 1024 bytes (`413 too_large` above that) with one field:
 
 | `checklist` | Meaning |
 |---|---|
@@ -246,3 +246,12 @@ Answers: `200` `{"ok":true}`, after which `generation` has risen and `/v1/aircra
 | `port` | The TCP port the companion listens on |
 
 The address is the datagram's source address. The app joins the group on each adapter, takes the host and name, then probes the ports as for X-Plane. It does not trust `port`: the hello answers decide.
+
+### X-Plane checklist files (D-91, plugin 0.6.0)
+
+The X-Plane plugin answers the same two requests for the files in the loaded aircraft's folder:
+
+- `GET /v1/checklists`: `checklists` are the file names that end in `_clist.txt` (not `_clist.txt` alone) and `clist.txt`, in the aircraft's folder, sorted without case; `title` is the aircraft's description; `folder` is the aircraft's folder (native separators). With no aircraft loaded the list is empty.
+- `POST /v1/checklist-choice` with `{"checklist":"<a listed file name>"}` makes that file the aircraft's checklist; `null` takes the pick back. `404 unknown_checklist` for a name that is not listed, `409 no_aircraft` with no aircraft. The pick is kept per `.acf` path in `flightsim_aide_checklists.txt` next to X-Plane's preferences; a pick whose file is gone falls back to the default (`<acf name>_clist.txt`, then `clist.txt`).
+- `aircraftPath` does not change with a pick (it stays the `.acf` path). `generation` rises, and `checklistPath`, `checklistModified` and `checklistSize` describe the picked file.
+- `choiceNeeded` is never sent by X-Plane.

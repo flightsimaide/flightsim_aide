@@ -41,8 +41,10 @@ std::string jsonString(const std::string& s);
 std::string helloJson(const HelloInfo& h);
 std::string aircraftJson(const AircraftInfo& a);
 
-/// `{"checklists":["a","b"],"title":"<loaded title>"}` (section 11).
-std::string checklistsJson(const std::vector<std::string>& checklists, const std::string& title);
+/// `{"checklists":["a","b"],"title":"<loaded title>","folder":"<path>"}` (section 11);
+/// `folder` is left out when empty.
+std::string checklistsJson(const std::vector<std::string>& checklists, const std::string& title,
+                           const std::string& folder = "");
 
 /// `{"error":"<code>","message":"<text>"}`.
 std::string errorJson(const std::string& code, const std::string& message);
