@@ -232,6 +232,25 @@ Answers: `200` `{"ok":true}`, after which `generation` has risen and `/v1/aircra
 
 **Values.** A value is `null` while the aircraft is loading and for a variable the sim cannot read now. The measured load (D-88) is `SimStop`, `FlightLoaded`, `SimStart`, then `AircraftLoaded` 2 to 3 s later; values read in that window are wrong (altitude 53819.6, parking brake 0). So after a load starts the companion reports `null` until the sim runs again, `AircraftLoaded` was seen, the aircraft was read again and 2 s passed, and only then publishes the new aircraft and raises `generation`. A change of `TITLE` (a livery) with no load event is treated as a load. Pausing the sim changes nothing: values keep arriving. A `B:` value is read at 4 Hz from the sim and so can lag a switch by up to 0.25 s.
 
+**Loading behaviour (measured 2026-11-24, MSFS 2024 on Steam, companion 0.5.0).** What the companion sees, from its log; `t` is seconds from the first event of a load.
+
+| Step | Event | `t` | What the companion does |
+|---|---|---|---|
+| 1 | `SimStop` | 0 | Reports `null` values; the aircraft is not trusted |
+| 2 | `SimStart` | 0 to 1 | Still `null` |
+| 3 | `AircraftLoaded` | 2 to 6 | Carries the path of the `aircraft.cfg`, even for a packed Official package; the companion reads `TITLE` again and starts the 2 s settle |
+| 4 | publish | 4 to 8 | New aircraft and checklist are served and `generation` rises by one |
+
+A whole load takes 4 to 8 s; the two measured at a flight start took 6 s (same aircraft) and 8 s (start-up).
+
+- **Start-up.** Before any flight is chosen, MSFS loads an aircraft by itself, the one used last (the Legacy in these runs), and the companion publishes it as generation 1. The aircraft the app shows on the main menu is that one, not the flight's.
+- **Menus send nothing.** Main menu, Free Flight, destination and aircraft screens, and the Ready to Fly button each produced no event. A flight that has not been started keeps its last values.
+- **Choosing an aircraft loads it.** Selecting an aircraft on the aircraft screen runs a full load in the background (three loads in 35 s as the Legacy, the Icon A5 and the DC-3 were selected), so `generation` rises for each aircraft looked at, not only the one flown.
+- **Fly reloads, even the same aircraft.** Pressing Fly runs a load again and raises `generation` by one. The app treats it as the same aircraft because `aircraftPath` is unchanged, so it shows no "Aircraft changed" question.
+- **Leaving a flight sends nothing** (D-89 (7)): the app keeps showing the last aircraft with frozen values until the next load.
+- **Titles seen.** A2A Legacy: `ATC MODEL` `$$:Legacy`, `TITLE` "A2A Lancair Legacy". Icon A5: `ATCCOM.AC_MODEL A5.0.text`, "Icon A5". DC-3: `Douglas DC3`, "Douglas DC-3 WORLD TRAVEL". Only `TITLE` is used to find the checklist (D-90).
+- **Not measured.** MSFS 2020 and the Microsoft Store versions; a livery change inside a flight with companion 0.5.0; how long values stay wrong after `AircraftLoaded` (the 2 s settle is kept).
+
 **Beacon.** The sim has no beacon of its own, so the companion sends one: a UDP datagram to the multicast group `239.255.18.86`, port `18094`, once a second from every IPv4 adapter that is up (TTL 1). The text is one compact JSON object, the golden file `testing/fixtures/protocol/companion_beacon_msfs.json`:
 
 ```json
