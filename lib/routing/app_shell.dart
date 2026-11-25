@@ -75,6 +75,7 @@ class AppShell extends StatelessWidget {
             create: (context) => AaoWarningCubit(
               connection: context.read<ConnectionCubit>(),
               repository: aao,
+              enabled: () => settings.options.aaoWarning,
             ),
           ),
       ],

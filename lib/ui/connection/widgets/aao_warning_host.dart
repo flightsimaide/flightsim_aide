@@ -87,8 +87,10 @@ class _AaoWarningDialog extends StatelessWidget {
                 : starting
                 ? 'Windows is asking for permission on the simulator’s PC. '
                       'Approve it there.'
-                : 'The Stream Deck keys need Axis and Ohs (AAO). Start it now? '
-                      'Windows asks for permission on the simulator’s PC.',
+                : 'FlightSim Aide works without it, but your Stream Deck keys '
+                      'need Axis and Ohs (AAO). Start it now? Windows asks for '
+                      'permission on the simulator’s PC. You can turn this '
+                      'warning off in Settings.',
             key: const Key('aao-message'),
           ),
           actions: [

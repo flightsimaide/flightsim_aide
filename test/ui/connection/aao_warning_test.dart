@@ -143,6 +143,25 @@ void main() {
       },
     );
 
+    test('with the warning turned off nothing is asked, and turning it on asks the next time the aircraft is reported', () async {
+      var enabled = false;
+      final cubit = AaoWarningCubit(
+        connection: connection,
+        repository: repository,
+        clock: clock,
+        enabled: () => enabled,
+      );
+      addTearDown(cubit.close);
+      connect('msfs/a');
+      await pumpEventQueue();
+      expect(cubit.state, const AaoQuiet());
+      verifyNever(() => repository.isRunning());
+      enabled = true;
+      connect('msfs/a', generation: 2);
+      await pumpEventQueue();
+      expect(cubit.state, const AaoMissing());
+    });
+
     test('the pre-flight "no aircraft" path is not asked about', () async {
       final cubit = build();
       addTearDown(cubit.close);

@@ -43,8 +43,8 @@ final class AaoStarting extends AaoWarningState {
   const AaoStarting();
 }
 
-/// Tells the person, once per session, that AAO is not running (task: AAO
-/// warning). A session starts when the app does and again each time the
+/// Tells the person, once per session, that AAO is not running. The app does
+/// not need AAO; the Stream Deck keys do. The setting `aaoWarning` turns it off. A session starts when the app does and again each time the
 /// simulator loads a different aircraft (a different `aircraftPath`); loading
 /// the same aircraft again is not a new session. The plugin only answers when
 /// asked, so the app decides when to ask.
@@ -58,6 +58,7 @@ class AaoWarningCubit extends Cubit<AaoWarningState> {
     required ConnectionCubit connection,
     required this._repository,
     this._clock = const SystemClock(),
+    this._enabled = _always,
   }) : super(const AaoQuiet()) {
     _subscription = connection.stream.listen(_onConnection);
     _onConnection(connection.state);
@@ -72,6 +73,10 @@ class AaoWarningCubit extends Cubit<AaoWarningState> {
 
   final AaoRepository _repository;
   final Clock _clock;
+
+  /// Whether the person wants the warning (a setting); asked at each check.
+  final bool Function() _enabled;
+  static bool _always() => true;
   Timer? _recheck;
   bool _checking = false;
   late final StreamSubscription<ConnectionViewState> _subscription;
@@ -88,6 +93,9 @@ class AaoWarningCubit extends Cubit<AaoWarningState> {
   Future<void> _onConnection(ConnectionViewState state) async {
     final path = _path(state);
     if (path == null || path == noAircraftPath || path == _askedPath) return;
+    // Off: not asked, and not counted as asked, so turning it on asks the
+    // next time the aircraft is reported.
+    if (!_enabled()) return;
     _askedPath = path;
     final result = await _repository.isRunning();
     if (isClosed) return;
