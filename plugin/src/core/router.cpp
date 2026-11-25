@@ -19,11 +19,11 @@ Response errorResponse(int status, const std::string& code, const std::string& m
 
 }  // namespace
 
-Response route(const Request& request, const CacheData& cache, const ServerInfo& info, ChecklistChoice* choice) {
+Response route(const Request& request, const CacheData& cache, const ServerInfo& info, ChecklistChoice* choice, AaoControl* aao) {
   // The query string is ignored; the rest of the path is compared verbatim.
   const std::string path = request.path.substr(0, request.path.find('?'));
 
-  enum class Target { hello, aircraft, checklist, checklists, choice, stream, none };
+  enum class Target { hello, aircraft, checklist, checklists, choice, aao, aaoStart, stream, none };
   Target target = Target::none;
   if (path == "/v1/hello") {
     target = Target::hello;
@@ -37,18 +37,22 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
     target = Target::checklists;
   } else if (path == "/v1/checklist-choice" && choice != nullptr) {
     target = Target::choice;
+  } else if (path == "/v1/aao" && aao != nullptr) {
+    target = Target::aao;
+  } else if (path == "/v1/aao-start" && aao != nullptr) {
+    target = Target::aaoStart;
   }
 
   if (target == Target::none) {
     return errorResponse(404, "not_found", "No such path.");
   }
-  if (target == Target::choice) {
+  if (target == Target::choice || target == Target::aaoStart) {
     if (request.method != "POST") {
       Response r = errorResponse(405, "method_not_allowed", "Only POST is allowed.");
       r.headers.push_back({"Allow", "POST"});
       return r;
     }
-    return handleChecklistChoice(request, *choice);
+    return target == Target::aaoStart ? handleAaoStart(request, *aao) : handleChecklistChoice(request, *choice);
   }
   if (request.method != "GET" && request.method != "HEAD") {
     Response r = errorResponse(405, "method_not_allowed", "Only GET and HEAD are allowed.");
@@ -64,7 +68,10 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
       return handleChecklist(request, cache);
     case Target::checklists:
       return handleChecklists(request, *choice);
+    case Target::aao:
+      return handleAao(request, *aao);
     case Target::choice:
+    case Target::aaoStart:
       break;
     case Target::stream:
       return errorResponse(400, "upgrade_required", "This path needs a WebSocket upgrade.");

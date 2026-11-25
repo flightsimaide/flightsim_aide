@@ -601,7 +601,7 @@ Device: iPhone 16, release build, PC 192.168.1.10, X-Plane 12 with the real plug
 **Steps (X-Plane checklist files).** X-Plane 12 with the plugin (0.6.0) and the app on the same network. A copy of the stock C172 under `Aircraft/XChecklist Test/` with two files in its folder (for example `Cessna_172SP_clist.txt` and `Cessna_172SP_short_clist.txt`, the second with fewer items); a second copy with only one file.
 1. Load the aircraft with two files. The home page says Connected to X-Plane, shows the aircraft, and the CHECKLIST line `Cessna_172SP_clist.txt`. Select checklist and Reload are both there and Select checklist is enabled.
 2. Open the checklist and tick two items. Go back and press Select checklist: the dialog lists both files and the aircraft's folder. Press Cancel: nothing changes.
-3. Press Select checklist, tap the short file: a Warning says the selected checklist becomes the default for this aircraft. Press Cancel: nothing changes. Tap the file again and press Continue: the CHECKLIST line shows the short file and its items open, the marks of items that exist in both stay.
+3. (D-93) Press Select checklist: the file in use is not on the list. Tap the short file: a Warning says the selected checklist becomes the default for this aircraft. Press Cancel: nothing changes. Tap the file again and press Continue: the CHECKLIST line shows the short file and its items open, the marks of items that exist in both stay.
 4. Quit X-Plane and start it again with the same aircraft: the short file is still open.
 5. Press Select checklist and pick `Cessna_172SP_clist.txt`: the first file is back.
 6. Load the aircraft with one file: Select checklist is there but greyed out.

@@ -31,8 +31,16 @@ const _unmatched = AircraftIdentity(
   choiceNeeded: true,
 );
 
-ChecklistChoices _choices(List<String> names) =>
-    ChecklistChoices(names: names, title: 'Plane X');
+ChecklistChoices _choices(
+  List<String> names, {
+  String current = '',
+  String system = '',
+}) => ChecklistChoices(
+  names: names,
+  title: 'Plane X',
+  current: current,
+  system: system,
+);
 
 void main() {
   late FlightSimRepositoryLocal sim;
@@ -48,7 +56,7 @@ void main() {
     );
     repository = _Repository();
     when(() => repository.choices())
-        .thenAnswer((_) async => Ok(_choices(['alpha'])));
+        .thenAnswer((_) async => Ok(_choices(['alpha'], current: 'alpha')));
   });
   tearDown(() async {
     await cubit.close();
@@ -92,8 +100,9 @@ void main() {
 
   testWidgets('connected with several checklists: Select is enabled and '
       'opens the list', (tester) async {
-    when(() => repository.choices())
-        .thenAnswer((_) async => Ok(_choices(['alpha', 'beta'])));
+    when(() => repository.choices()).thenAnswer(
+      (_) async => Ok(_choices(['alpha', 'beta'], current: 'alpha')),
+    );
     sim.setAircraft(_matched);
     sim.setStatus(const ConnectionConnected());
     await pumpPanel(tester);
@@ -130,6 +139,8 @@ void main() {
 
   testWidgets('no match: Select is enabled even with one checklist and '
       'opens the no-match dialog', (tester) async {
+    when(() => repository.choices())
+        .thenAnswer((_) async => Ok(_choices(['alpha'])));
     sim.setAircraft(_unmatched);
     sim.setStatus(const ConnectionConnected());
     await pumpPanel(tester);
@@ -172,7 +183,9 @@ void main() {
   testWidgets('the count is asked again on Reload', (tester) async {
     var several = false;
     when(() => repository.choices()).thenAnswer(
-      (_) async => Ok(_choices(several ? ['alpha', 'beta'] : ['alpha'])),
+      (_) async => Ok(
+        _choices(several ? ['alpha', 'beta'] : ['alpha'], current: 'alpha'),
+      ),
     );
     sim.setAircraft(_matched);
     sim.setStatus(const ConnectionConnected());
@@ -183,5 +196,89 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(enabled(tester), isTrue);
+  });
+
+  testWidgets('the checklist in use is not on the list, and a pick for it is '
+      'asked about first, then remembered', (tester) async {
+    when(() => repository.choices()).thenAnswer(
+      (_) async => Ok(_choices(['alpha', 'beta'], current: 'alpha')),
+    );
+    when(() => repository.choose('beta'))
+        .thenAnswer((_) async => const Ok(null));
+    sim.setAircraft(_matched);
+    sim.setStatus(const ConnectionConnected());
+    await pumpPanel(tester);
+    await tester.tap(select());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('choice-alpha')), findsNothing);
+    expect(find.byKey(const Key('choice-beta')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('choice-beta')));
+    await tester.pumpAndSettle();
+    expect(find.text(checklistChoiceWarningTitle), findsOneWidget);
+    await tester.tap(find.text(checklistChoiceContinue));
+    await tester.pumpAndSettle();
+    verify(() => repository.choose('beta')).called(1);
+    expect(find.text(checklistChoiceTitle), findsNothing);
+  });
+
+  testWidgets('when nothing matched, a pick is confirmed and remembered', (
+    tester,
+  ) async {
+    when(() => repository.choices())
+        .thenAnswer((_) async => Ok(_choices(['alpha', 'beta'])));
+    when(() => repository.choose('beta'))
+        .thenAnswer((_) async => const Ok(null));
+    sim.setAircraft(_unmatched);
+    sim.setStatus(const ConnectionConnected());
+    await pumpPanel(tester);
+    await tester.tap(select());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('choice-beta')));
+    await tester.pumpAndSettle();
+    expect(find.text(checklistChoiceWarningTitle), findsOneWidget);
+    verifyNever(
+      () => repository.choose(any(), remember: any(named: 'remember')),
+    );
+    await tester.tap(find.text(checklistChoiceContinue));
+    await tester.pumpAndSettle();
+    verify(() => repository.choose('beta')).called(1);
+  });
+
+  testWidgets('a confirmed pick makes the new checklist open without an '
+      'aircraft changed question', (tester) async {
+    when(() => repository.choices()).thenAnswer(
+      (_) async => Ok(_choices(['alpha', 'beta'], current: 'alpha')),
+    );
+    when(() => repository.choose('beta'))
+        .thenAnswer((_) async => const Ok(null));
+    sim.setAircraft(_matched);
+    sim.setStatus(const ConnectionConnected());
+    await pumpPanel(tester);
+    expect(cubit.switchedByUser, isFalse);
+    await tester.tap(select());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('choice-beta')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(checklistChoiceContinue));
+    await tester.pumpAndSettle();
+    expect(cubit.switchedByUser, isTrue);
+  });
+
+  testWidgets('picking the checklist the simulator itself gives needs no '
+      'question and takes the earlier pick back', (tester) async {
+    when(() => repository.choices()).thenAnswer(
+      (_) async =>
+          Ok(_choices(['alpha', 'beta'], current: 'beta', system: 'alpha')),
+    );
+    when(() => repository.choose(null)).thenAnswer((_) async => const Ok(null));
+    sim.setAircraft(_matched);
+    sim.setStatus(const ConnectionConnected());
+    await pumpPanel(tester);
+    await tester.tap(select());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('choice-alpha')));
+    await tester.pumpAndSettle();
+    expect(find.text(checklistChoiceWarningTitle), findsNothing);
+    verify(() => repository.choose(null)).called(1);
   });
 }

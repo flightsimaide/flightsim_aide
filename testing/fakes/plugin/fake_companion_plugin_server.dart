@@ -106,6 +106,12 @@ class FakeCompanionPluginServer {
   /// The loaded aircraft's title `GET /v1/checklists` reports.
   String choiceTitle = 'Test Plane';
 
+  /// The listed name of the checklist in use; empty leaves the field out.
+  String choiceCurrent = '';
+
+  /// What the `system` field of the list says, empty to leave it out.
+  String choiceSystem = '';
+
   /// The folder `/v1/checklists` names; empty leaves the field out.
   String choiceFolder = '<Community>/flightsimaide-checklists/checklists';
 
@@ -114,6 +120,9 @@ class FakeCompanionPluginServer {
 
   /// The picks received, in order (null is a pick taken back).
   final List<String?> picks = [];
+
+  /// The picks received with `remember` false, in order.
+  final List<String?> temporaryPicks = [];
 
   /// Incremented on every aircraft load. Setting it also updates the
   /// `flightsim_aide/aircraft_generation` stream signal.
@@ -310,6 +319,8 @@ class FakeCompanionPluginServer {
         await _json(res, 200, {
           'checklists': choiceChecklists,
           'title': choiceTitle,
+          if (choiceCurrent.isNotEmpty) 'current': choiceCurrent,
+          if (choiceSystem.isNotEmpty) 'system': choiceSystem,
           if (choiceFolder.isNotEmpty) 'folder': choiceFolder,
         }, head: head);
       default:
@@ -350,7 +361,16 @@ class FakeCompanionPluginServer {
       );
       return;
     }
-    picks.add(name as String?);
+    final remember = json['remember'];
+    if (remember != null && remember is! bool) {
+      await _error(res, 400, 'bad_request', 'Not understood.', head: false);
+      return;
+    }
+    if (remember == false) {
+      temporaryPicks.add(name as String?);
+    } else {
+      picks.add(name as String?);
+    }
     await _json(res, 200, {'ok': true}, head: false);
   }
 

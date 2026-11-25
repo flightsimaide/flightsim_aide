@@ -57,13 +57,16 @@ std::string aircraftJson(const AircraftInfo& a) {
 }
 
 std::string checklistsJson(const std::vector<std::string>& checklists, const std::string& title,
-                           const std::string& folder) {
+                           const std::string& folder, const std::string& current,
+                           const std::string& system) {
   std::string out = "{\"checklists\":[";
   for (size_t i = 0; i < checklists.size(); ++i) {
     if (i > 0) out += ",";
     out += jsonString(checklists[i]);
   }
   out += "],\"title\":" + jsonString(title);
+  if (!current.empty()) out += ",\"current\":" + jsonString(current);
+  if (!system.empty()) out += ",\"system\":" + jsonString(system);
   if (!folder.empty()) out += ",\"folder\":" + jsonString(folder);
   return out + "}";
 }

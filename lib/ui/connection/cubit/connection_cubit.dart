@@ -88,6 +88,11 @@ class ConnectionCubit extends Cubit<ConnectionViewState> {
   /// before it had no checklist of its own.
   bool get takeOverNewChecklist => switchedByUser || _cameFromNoChecklist;
 
+  /// The user picked a checklist for the loaded aircraft: the aircraft's new
+  /// checklist replaces the one on screen without a question, as after
+  /// choosing a computer.
+  void markChecklistChosen() => _chosenAt = _clock.now();
+
   /// The checklist of the chosen computer has been taken over.
   void clearSwitchedByUser() => _chosenAt = null;
 

@@ -445,7 +445,7 @@ HttpResult httpPost(int port, const std::string& path, const std::string& body) 
 class RecordingChoice : public ChecklistChoice {
  public:
   Listing list() override { return Listing{{"alpha", "beta"}, "Plane X"}; }
-  Outcome choose(const std::optional<std::string>& checklist) override {
+  Outcome choose(const std::optional<std::string>& checklist, bool) override {
     std::lock_guard<std::mutex> lock(mutex);
     picks.push_back(checklist ? *checklist : std::string("(none)"));
     return checklist && *checklist != "alpha" && *checklist != "beta" ? Outcome::unknownChecklist : Outcome::ok;
@@ -490,4 +490,45 @@ TEST_CASE("without a ChecklistChoice the two extra paths are 404 over a real soc
   Rig r;
   CHECK(httpGet(r.port(), "/v1/checklists").status == 404);
   CHECK(httpPost(r.port(), "/v1/checklist-choice", "{\"checklist\":\"a\"}").status == 404);
+}
+
+namespace {
+
+class RecordingAao : public AaoControl {
+ public:
+  bool running() override { return up; }
+  bool start(std::string*) override {
+    ++starts;
+    return true;
+  }
+  std::atomic<bool> up{false};
+  std::atomic<int> starts{0};
+};
+
+}  // namespace
+
+TEST_CASE("AAO is checked and started over a real socket when an AaoControl is given") {
+  Cache cache;
+  cache.update(cessna());
+  RecordingAao aao;
+  ServerConfig config;
+  config.bindAddress = "127.0.0.1";
+  config.aao = &aao;
+  std::string error;
+  std::unique_ptr<Server> server = Server::start(config, cache, &error);
+  REQUIRE_MESSAGE(server != nullptr, error);
+
+  CHECK(httpGet(server->port(), "/v1/aao").body == "{\"running\":false}");
+  aao.up = true;
+  CHECK(httpGet(server->port(), "/v1/aao").body == "{\"running\":true}");
+  CHECK(httpPost(server->port(), "/v1/aao-start", "").status == 200);
+  CHECK(aao.starts == 1);
+  CHECK(httpGet(server->port(), "/v1/aao-start").status == 405);
+  server->stop();
+}
+
+TEST_CASE("without an AaoControl the AAO paths are 404 over a real socket") {
+  Rig r;
+  CHECK(httpGet(r.port(), "/v1/aao").status == 404);
+  CHECK(httpPost(r.port(), "/v1/aao-start", "").status == 404);
 }

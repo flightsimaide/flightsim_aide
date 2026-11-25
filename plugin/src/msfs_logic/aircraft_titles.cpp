@@ -148,6 +148,14 @@ std::optional<std::string> TitleBook::find(const std::string& title) const {
   return std::nullopt;
 }
 
+std::optional<std::string> TitleBook::findSystem(const std::string& title) const {
+  if (normalizeTitle(title).empty()) return std::nullopt;
+  for (const Entry& e : entries_) {
+    if (containsTitle(e.system, title)) return e.name;
+  }
+  return std::nullopt;
+}
+
 bool TitleBook::hasChecklist(const std::string& name) const { return entry(name) != nullptr; }
 
 std::vector<std::string> TitleBook::checklists() const {

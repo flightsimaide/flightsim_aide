@@ -78,7 +78,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
   /// Whether the hidden Details section is open.
   bool _details = false;
 
-  /// How many checklists the simulator offers for the loaded aircraft; null
+  /// How many checklists other than the one in use the simulator offers; null
   /// until the plugin has answered (or when it does not know the question).
   /// Asked when the panel is entered, when a simulator connects, on Reload and
   /// after a pick.
@@ -100,7 +100,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
     final result = await repository.choices();
     if (!mounted) return;
     final count = switch (result) {
-      Ok(:final value) => value.names.length,
+      Ok(:final value) => value.selectable.length,
       Error() => null,
     };
     if (count != _checklistCount) setState(() => _checklistCount = count);
@@ -123,11 +123,11 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
   }
 
   /// Select checklist: always there while connected. It works when there is
-  /// something to pick: more than one checklist, or one when none is open.
+  /// something to pick: a checklist other than the one in use.
   Widget _selectButton(BuildContext context, ConnectionViewState state) {
     final count = _checklistCount ?? 0;
     final noChecklist = state is LinkNoChecklist;
-    final enabled = count > 1 || (noChecklist && count > 0);
+    final enabled = count > 0;
     Future<void> open() async {
       await showChecklistChoiceDialog(context, noMatch: noChecklist);
       if (mounted) unawaited(_countChecklists());

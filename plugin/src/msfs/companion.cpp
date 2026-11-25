@@ -33,6 +33,7 @@
 #include <optional>
 #include <string>
 
+#include "aao_windows.h"
 #include "aircraft_tracker.h"
 #include "beacon_sender.h"
 #include "cache.h"
@@ -161,7 +162,8 @@ class Companion : public ChecklistChoice {
   explicit Companion(Options options)
       : options_(std::move(options)),
         files_(toUtf8(options_.checklists), toUtf8(options_.community)),
-        selector_(files_) {}
+        selector_(files_),
+        aao_(parentFolder(exePath()) + L"\\start_aao.ps1") {}
 
   int run();
 
@@ -177,11 +179,12 @@ class Companion : public ChecklistChoice {
 
   // ChecklistChoice: called on server threads.
   Listing list() override;
-  Outcome choose(const std::optional<std::string>& checklist) override;
+  Outcome choose(const std::optional<std::string>& checklist, bool remember = true) override;
 
   Options options_;
   FolderSelectorFiles files_;
   ChecklistSelector selector_;
+  WindowsAao aao_;
   std::mutex publishMutex_;  // one writer of the aircraft data at a time (sim thread or server thread)
   Cache cache_;
   ChecklistWatcher watcher_{cache_, nowMs};
@@ -216,6 +219,7 @@ bool Companion::startServer() {
   config.pluginVersion = pluginVersion();
   config.runId = runId_;
   config.choice = this;
+  config.aao = &aao_;
   server_ = std::make_unique<ServerLifecycle>(cache_, config);
   if (!server_->start()) {
     logLine(server_->failureReason());
@@ -268,12 +272,14 @@ ChecklistChoice::Listing Companion::list() {
   listing.checklists = selector_.names();
   if (selector_.aircraftLoaded()) listing.title = selector_.title();
   listing.folder = toUtf8(options_.checklists);
+  listing.current = selector_.current().checklist;
+  listing.system = selector_.systemMatch();
   return listing;
 }
 
-ChecklistChoice::Outcome Companion::choose(const std::optional<std::string>& checklist) {
+ChecklistChoice::Outcome Companion::choose(const std::optional<std::string>& checklist, bool remember) {
   std::lock_guard<std::mutex> lock(publishMutex_);
-  switch (selector_.choose(checklist)) {
+  switch (selector_.choose(checklist, remember)) {
     case ChecklistSelector::Choice::noAircraft:
       return Outcome::noAircraft;
     case ChecklistSelector::Choice::unknownChecklist:

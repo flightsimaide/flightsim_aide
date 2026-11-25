@@ -102,7 +102,7 @@ class ScriptedSource : public ValueSource {
 class FakeChoice : public flightsim_aide::ChecklistChoice {
  public:
   Listing list() override { return Listing{{"alpha", "beta"}, "Test Plane", "<Community>/flightsimaide-checklists/checklists"}; }
-  Outcome choose(const std::optional<std::string>& checklist) override {
+  Outcome choose(const std::optional<std::string>& checklist, bool) override {
     if (checklist && *checklist != "alpha" && *checklist != "beta") return Outcome::unknownChecklist;
     return Outcome::ok;
   }
@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
   config.simVersion = "core_test_server";
   if (scenario == "choice") config.choice = &choice;
   config.os = flightsim_aide::hostOsName();
-  config.pluginVersion = "0.6.0";
+  config.pluginVersion = "0.9.0";
   config.runId = flightsim_aide::makeRunId();
   // Same start path as the plugin shell. An explicit --port is the only port
   // tried; without one the OS picks (tests, device runs).

@@ -59,8 +59,9 @@ class _CountingCompanion implements CompanionPluginService {
   @override
   Future<Result<void>> chooseChecklist(
     PluginEndpoint endpoint,
-    String? checklist,
-  ) => inner.chooseChecklist(endpoint, checklist);
+    String? checklist, {
+    bool remember = true,
+  }) => inner.chooseChecklist(endpoint, checklist, remember: remember);
 }
 
 void main() {

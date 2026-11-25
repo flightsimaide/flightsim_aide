@@ -19,6 +19,11 @@ void ChecklistSelector::saveIfChanged(const TitleBook& book, bool changed) {
 Selection ChecklistSelector::resolveLocked(const std::string& title, bool scan) {
   Selection out;
   const std::vector<std::string> names = files_.checklistNames();
+  // 0. A pick that was not remembered, for this load only.
+  if (override_ && contains(names, *override_)) {
+    out.checklist = *override_;
+    return out;
+  }
   TitleBook book = TitleBook::parse(files_.readBook());
 
   // 1. The lookup file, as it is.
@@ -54,12 +59,14 @@ Selection ChecklistSelector::resolve(const std::string& title, const std::string
   loaded_ = true;
   title_ = title;
   description_ = description;
+  override_.reset();  // a new load forgets a pick that was not remembered
   return resolveLocked(title, true);
 }
 
 void ChecklistSelector::setNoAircraft() {
   std::lock_guard<std::mutex> lock(mutex_);
   loaded_ = false;
+  override_.reset();
   title_.clear();
   description_.clear();
 }
@@ -84,18 +91,30 @@ std::vector<std::string> ChecklistSelector::names() {
   return files_.checklistNames();
 }
 
+std::string ChecklistSelector::systemMatch() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const TitleBook book = TitleBook::parse(files_.readBook());
+  const auto hit = book.findSystem(title_);
+  return hit && contains(files_.checklistNames(), *hit) ? *hit : std::string();
+}
+
 Selection ChecklistSelector::current() {
   std::lock_guard<std::mutex> lock(mutex_);
   return resolveLocked(title_, false);
 }
 
-ChecklistSelector::Choice ChecklistSelector::choose(const std::optional<std::string>& checklist) {
+ChecklistSelector::Choice ChecklistSelector::choose(const std::optional<std::string>& checklist, bool remember) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (!loaded_ || title_.empty()) return Choice::noAircraft;
+  if (checklist && !contains(files_.checklistNames(), *checklist)) return Choice::unknownChecklist;
+  if (checklist && !remember) {
+    override_ = *checklist;
+    return Choice::ok;
+  }
+  override_.reset();
   TitleBook book = TitleBook::parse(files_.readBook());
   bool changed = false;
   if (checklist) {
-    if (!contains(files_.checklistNames(), *checklist)) return Choice::unknownChecklist;
     changed = book.addUserTitle(*checklist, title_);
   } else {
     changed = book.removeUserTitle(title_);

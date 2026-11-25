@@ -73,6 +73,16 @@ void main() {
       expect(client.last?.url.path, '/v1/checklists');
     });
 
+    test('the checklist in use is read when the companion names it', () async {
+      final result = await HttpCompanionPluginService(
+        client: _Client(
+          200,
+          '{"checklists":["alpha","beta"],"title":"T","current":"alpha"}',
+        ),
+      ).getChecklists(_endpoint);
+      expect(result.valueOrNull?.current, 'alpha');
+    });
+
     test('the folder is read when the companion names it', () async {
       final result = await HttpCompanionPluginService(
         client: _Client(
@@ -119,6 +129,16 @@ void main() {
         contains('application/json'),
       );
       expect(jsonDecode(client.lastBody), {'checklist': 'beta'});
+    });
+
+    test('a pick that is not remembered says so', () async {
+      final client = _Client(200, '{"ok":true}');
+      await HttpCompanionPluginService(client: client)
+          .chooseChecklist(_endpoint, 'beta', remember: false);
+      expect(jsonDecode(client.lastBody), {
+        'checklist': 'beta',
+        'remember': false,
+      });
     });
 
     test('null takes a pick back', () async {

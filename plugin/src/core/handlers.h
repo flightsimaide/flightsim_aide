@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aao_control.h"
 #include "cache.h"
 #include "checklist_choice.h"
 #include "http_types.h"
@@ -23,6 +24,14 @@ Response handleChecklists(const Request& request, ChecklistChoice& choice);
 /// `{"checklist":null}` to take an earlier pick back. Never selects a path:
 /// the name must be one [ChecklistChoice::list] returned.
 Response handleChecklistChoice(const Request& request, ChecklistChoice& choice);
+
+/// `GET /v1/aao` and `HEAD` (Microsoft Flight Simulator only, section 12):
+/// `{"running":true|false}`.
+Response handleAao(const Request& request, AaoControl& aao);
+
+/// `POST /v1/aao-start`: runs the start script. 200 `{"ok":true}`, or 500
+/// `start_failed`. The request carries nothing the script uses.
+Response handleAaoStart(const Request& request, AaoControl& aao);
 
 /// Files larger than this are refused with 413 (2 MB).
 constexpr int64_t kMaxChecklistBytes = 2097152;

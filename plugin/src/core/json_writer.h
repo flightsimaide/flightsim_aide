@@ -42,9 +42,10 @@ std::string helloJson(const HelloInfo& h);
 std::string aircraftJson(const AircraftInfo& a);
 
 /// `{"checklists":["a","b"],"title":"<loaded title>","folder":"<path>"}` (section 11);
-/// `folder` is left out when empty.
+/// `folder`, `current` and `system` are left out when empty.
 std::string checklistsJson(const std::vector<std::string>& checklists, const std::string& title,
-                           const std::string& folder = "");
+                           const std::string& folder = "", const std::string& current = "",
+                           const std::string& system = "");
 
 /// `{"error":"<code>","message":"<text>"}`.
 std::string errorJson(const std::string& code, const std::string& message);

@@ -8,6 +8,8 @@ class RawChecklistChoices extends Equatable {
     required this.checklists,
     required this.title,
     this.folder = '',
+    this.current = '',
+    this.system = '',
   });
 
   /// The checklist names (`<name>` of `<name>_clist.txt`), sorted.
@@ -20,6 +22,13 @@ class RawChecklistChoices extends Equatable {
   /// the companion does not say (before 0.5.0).
   final String folder;
 
+  /// The listed name of the checklist in use, empty when none or not said.
+  final String current;
+
+  /// The listed name the simulator's own rules give for the aircraft; empty
+  /// when none or not said (before 0.8.0).
+  final String system;
+
   @override
-  List<Object?> get props => [checklists, title, folder];
+  List<Object?> get props => [checklists, title, folder, current, system];
 }

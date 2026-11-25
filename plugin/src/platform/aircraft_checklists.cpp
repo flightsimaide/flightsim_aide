@@ -34,6 +34,12 @@ std::string lower(std::string s) {
   return s;
 }
 
+// The part of a path after its last separator.
+std::string fileNameOf(const std::string& path) {
+  const size_t cut = path.find_last_of("/\\\\");
+  return cut == std::string::npos ? path : path.substr(cut + 1);
+}
+
 // A file name that holds no folder part: a pick never holds a path.
 bool plainName(const std::string& name) {
   return !name.empty() && name.find('/') == std::string::npos && name.find('\\') == std::string::npos &&
@@ -124,13 +130,18 @@ bool AircraftChecklists::saveLocked() const {
 }
 
 std::string AircraftChecklists::resolve(const std::string& acfPath) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  temporary_.erase(acfPath);  // the aircraft was loaded again
+  return resolveLocked(acfPath);
+}
+
+std::string AircraftChecklists::resolveLocked(const std::string& acfPath) {
   const std::string prefix = folderPrefix(acfPath);
   if (prefix.empty()) return {};
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    loadLocked();
-    const auto pick = picks_.find(acfPath);
-    if (pick != picks_.end() && plainName(pick->second) && statFile(prefix + pick->second)) {
+  loadLocked();
+  for (const std::map<std::string, std::string>* picks : {&temporary_, &picks_}) {
+    const auto pick = picks->find(acfPath);
+    if (pick != picks->end() && plainName(pick->second) && statFile(prefix + pick->second)) {
       return prefix + pick->second;
     }
   }
@@ -147,10 +158,20 @@ ChecklistChoice::Listing AircraftChecklists::list() {
   if (data.aircraftPath.empty()) return listing;
   listing.checklists = namesIn(data.aircraftPath);
   listing.folder = aircraftFolder(data.aircraftPath);
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    listing.current = fileNameOf(resolveLocked(data.aircraftPath));
+    for (const std::string& candidate : checklistCandidates(data.aircraftPath)) {
+      if (statFile(candidate)) {
+        listing.system = fileNameOf(candidate);
+        break;
+      }
+    }
+  }
   return listing;
 }
 
-ChecklistChoice::Outcome AircraftChecklists::choose(const std::optional<std::string>& checklist) {
+ChecklistChoice::Outcome AircraftChecklists::choose(const std::optional<std::string>& checklist, bool remember) {
   CacheData data = cache_.snapshot();
   const std::string acf = data.aircraftPath;
   if (acf.empty()) return Outcome::noAircraft;
@@ -158,20 +179,27 @@ ChecklistChoice::Outcome AircraftChecklists::choose(const std::optional<std::str
     const std::vector<std::string> names = namesIn(acf);
     if (std::find(names.begin(), names.end(), *checklist) == names.end()) return Outcome::unknownChecklist;
   }
+  std::string path;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     loadLocked();
-    if (checklist) {
-      picks_[acf] = *checklist;
+    if (checklist && !remember) {
+      temporary_[acf] = *checklist;  // until the aircraft loads again; nothing is written
     } else {
-      picks_.erase(acf);
+      temporary_.erase(acf);
+      if (checklist) {
+        picks_[acf] = *checklist;
+      } else {
+        picks_.erase(acf);
+      }
+      if (!saveLocked() && log_) log_("could not write " + bookPath_);
     }
-    if (!saveLocked() && log_) log_("could not write " + bookPath_);
+    path = resolveLocked(acf);
   }
   // The aircraft stays; its checklist file changes. The sim thread rereads the
   // file when asked, and the generation moves last so a client that sees it
   // never gets the previous file.
-  data.checklistPath = resolve(acf);
+  data.checklistPath = path;
   data.hasChecklist = false;
   data.checklistText.clear();
   data.checklistModified = 0;

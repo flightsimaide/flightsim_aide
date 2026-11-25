@@ -5,6 +5,7 @@ import '../../../data/repositories/checklist/checklist_choice_repository.dart';
 import '../../../domain/models/aircraft/checklist_choices.dart';
 import '../../core/themes/status_colors.dart';
 import '../cubit/checklist_choice_cubit.dart';
+import '../cubit/connection_cubit.dart';
 
 /// The title of the dialog.
 const checklistChoiceTitle = 'Select a checklist';
@@ -47,10 +48,17 @@ Future<void> showChecklistChoiceDialog(
   bool noMatch = true,
 }) {
   final repository = context.read<ChecklistChoiceRepository>();
+  // A pick replaces the checklist on screen without a question.
+  void Function()? onSaved;
+  try {
+    onSaved = context.read<ConnectionCubit>().markChecklistChosen;
+  } on ProviderNotFoundException {
+    onSaved = null;
+  }
   return showDialog<void>(
     context: context,
     builder: (_) => BlocProvider(
-      create: (_) => ChecklistChoiceCubit(repository)..load(),
+      create: (_) => ChecklistChoiceCubit(repository, onSaved: onSaved)..load(),
       child: ChecklistChoiceDialog(noMatch: noMatch),
     ),
   );
@@ -101,9 +109,11 @@ Future<bool> confirmChecklistChoice(BuildContext context) async {
   return answer ?? false;
 }
 
-/// Lists the checklists that exist; the person taps the one that fits the
-/// loaded aircraft, confirms, or cancels. The pick is saved for that aircraft's
-/// title, so the question is not asked again (D-90).
+/// Lists the checklists that exist, without the one in use; the person taps the
+/// one to use, or cancels. When no checklist matched the aircraft a pick is
+/// confirmed and saved for that aircraft's title, so the question is not asked
+/// again (D-90). The checklist in use is not on the list; any pick asks first and then
+/// becomes the default for the aircraft (D-93).
 class ChecklistChoiceDialog extends StatelessWidget {
   /// Creates the dialog. Needs a [ChecklistChoiceCubit] above it.
   const ChecklistChoiceDialog({this.noMatch = true, super.key});
@@ -114,6 +124,14 @@ class ChecklistChoiceDialog extends StatelessWidget {
 
   Future<void> _pick(BuildContext context, String name) async {
     final cubit = context.read<ChecklistChoiceCubit>();
+    final choices = cubit.state is ChoiceReady
+        ? (cubit.state as ChoiceReady).choices
+        : null;
+    if (choices != null && name == choices.system) {
+      // The simulator's own match: no question, the person's pick goes.
+      await cubit.choose(null);
+      return;
+    }
     final sure = await confirmChecklistChoice(context);
     if (sure) await cubit.choose(name);
   }
@@ -122,7 +140,14 @@ class ChecklistChoiceDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocConsumer<ChecklistChoiceCubit, ChecklistChoiceState>(
       listener: (context, state) {
-        if (state is ChoiceSaved) Navigator.of(context).pop();
+        if (state is ChoiceSaved) {
+          // Close this dialog's own route: another dialog (for example Aircraft
+          // changed) may have opened above it while the pick was saved.
+          final route = ModalRoute.of(context);
+          if (route != null && route.isActive) {
+            Navigator.of(context).removeRoute(route);
+          }
+        }
       },
       builder: (context, state) {
         final theme = Theme.of(context);
@@ -162,10 +187,14 @@ class ChecklistChoiceDialog extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (choices != null && choices.names.isEmpty)
-                    const Text('There are no checklists to choose from.'),
+                  if (choices != null && choices.selectable.isEmpty)
+                    Text(
+                      noMatch
+                          ? 'There are no checklists to choose from.'
+                          : 'There are no other checklists to choose from.',
+                    ),
                   if (choices != null)
-                    for (final name in choices.names)
+                    for (final name in choices.selectable)
                       _ChecklistTile(
                         name: name,
                         saving: saving == name,

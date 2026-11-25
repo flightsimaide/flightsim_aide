@@ -215,3 +215,51 @@ TEST_CASE("a lookup file that cannot be written does not stop the match") {
   ChecklistSelector selector(files);
   CHECK(selector.resolve("Plane A", "").checklist == "alpha");
 }
+
+TEST_CASE("a pick that is not remembered is used, writes nothing and ends at the next load") {
+  FakeFiles files;
+  files.checklists = {"alpha", "beta"};
+  files.book = "[alpha]\nsystem: Plane A\n";
+  ChecklistSelector selector(files);
+  REQUIRE(selector.resolve("Plane A", "Plane A").checklist == "alpha");
+  const std::string before = files.book;
+  const int writes = files.writes;
+  CHECK(selector.choose(std::string("beta"), false) == ChecklistSelector::Choice::ok);
+  CHECK(selector.current().checklist == "beta");
+  CHECK(files.book == before);
+  CHECK(files.writes == writes);
+  // The next load forgets it.
+  CHECK(selector.resolve("Plane A", "Plane A").checklist == "alpha");
+  CHECK(selector.current().checklist == "alpha");
+}
+
+TEST_CASE("a pick that is not remembered still has to name a listed checklist") {
+  FakeFiles files;
+  files.checklists = {"alpha"};
+  ChecklistSelector selector(files);
+  selector.resolve("Plane A", "");
+  CHECK(selector.choose(std::string("nope"), false) == ChecklistSelector::Choice::unknownChecklist);
+  CHECK(selector.current().needsChoice);
+}
+
+TEST_CASE("a remembered pick replaces a pick that was not remembered") {
+  FakeFiles files;
+  files.checklists = {"alpha", "beta"};
+  ChecklistSelector selector(files);
+  selector.resolve("Plane X", "");
+  REQUIRE(selector.choose(std::string("alpha"), false) == ChecklistSelector::Choice::ok);
+  REQUIRE(selector.choose(std::string("beta"), true) == ChecklistSelector::Choice::ok);
+  CHECK(selector.current().checklist == "beta");
+  CHECK(selector.resolve("Plane X", "").checklist == "beta");
+}
+
+TEST_CASE("the system match ignores a user pick") {
+  FakeFiles files;
+  files.checklists = {"alpha", "beta"};
+  files.book = "[alpha]\nsystem: Plane A\n[beta]\nuser: Plane A\n";
+  ChecklistSelector selector(files);
+  CHECK(selector.resolve("Plane A", "Plane A").checklist == "beta");
+  CHECK(selector.systemMatch() == "alpha");
+  files.book = "[alpha]\nuser: Plane A\n";
+  CHECK(selector.systemMatch().empty());
+}

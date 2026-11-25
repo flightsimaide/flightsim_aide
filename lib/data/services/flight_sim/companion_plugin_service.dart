@@ -38,11 +38,14 @@ abstract class CompanionPluginService {
   Future<Result<RawChecklistChoices>> getChecklists(PluginEndpoint endpoint);
 
   /// `POST /v1/checklist-choice`: [checklist] is one of the listed names, or
-  /// null to take the earlier pick for the loaded aircraft back.
+  /// null to take the earlier pick for the loaded aircraft back. With
+  /// [remember] false the checklist is used until the aircraft loads again and
+  /// nothing is stored on the simulator's PC.
   Future<Result<void>> chooseChecklist(
     PluginEndpoint endpoint,
-    String? checklist,
-  );
+    String? checklist, {
+    bool remember = true,
+  });
 }
 
 /// [CompanionPluginService] over `package:http`.
@@ -113,14 +116,18 @@ class HttpCompanionPluginService implements CompanionPluginService {
   @override
   Future<Result<void>> chooseChecklist(
     PluginEndpoint endpoint,
-    String? checklist,
-  ) async {
+    String? checklist, {
+    bool remember = true,
+  }) async {
     try {
       final response = await client
           .post(
             endpoint.baseUri.replace(path: '/v1/checklist-choice'),
             headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({'checklist': checklist}),
+            body: jsonEncode({
+              'checklist': checklist,
+              if (!remember) 'remember': false,
+            }),
           )
           .timeout(timeout);
       if (response.statusCode == 200) return const Ok(null);
@@ -227,6 +234,8 @@ class HttpCompanionPluginService implements CompanionPluginService {
       checklists: List<String>.unmodifiable(names.cast<String>()),
       title: _optString(json['title']) ?? '',
       folder: _optString(json['folder']) ?? '',
+      current: _optString(json['current']) ?? '',
+      system: _optString(json['system']) ?? '',
     );
   }
 

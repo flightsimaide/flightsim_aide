@@ -14,9 +14,11 @@ abstract class ChecklistChoiceRepository {
   Future<Result<ChecklistChoices>> choices();
 
   /// Saves the pick: the loaded aircraft's title now uses [name]. A null
-  /// [name] takes an earlier pick back. Afterwards the aircraft is fetched
-  /// again, so the new checklist (or the same question) shows up at once.
-  Future<Result<void>> choose(String? name);
+  /// [name] takes an earlier pick back. With [remember] false the checklist is
+  /// only used until the aircraft loads again. Afterwards the aircraft is
+  /// fetched again, so the new checklist (or the same question) shows up at
+  /// once.
+  Future<Result<void>> choose(String? name, {bool remember = true});
 }
 
 /// [ChecklistChoiceRepository] over the companion's HTTP API, at the address
@@ -53,16 +55,22 @@ class ChecklistChoiceRepositoryRemote implements ChecklistChoiceRepository {
           names: value.checklists,
           title: value.title,
           folder: value.folder,
+          current: value.current,
+          system: value.system,
         ),
       ),
     };
   }
 
   @override
-  Future<Result<void>> choose(String? name) async {
+  Future<Result<void>> choose(String? name, {bool remember = true}) async {
     final endpoint = _endpoint;
     if (endpoint == null) return Error(PluginNotDetected());
-    final result = await companion.chooseChecklist(endpoint, name);
+    final result = await companion.chooseChecklist(
+      endpoint,
+      name,
+      remember: remember,
+    );
     if (result is Error<void>) return result;
     final reloaded = await sessions.reload();
     return switch (reloaded) {

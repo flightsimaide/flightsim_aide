@@ -27,9 +27,10 @@ class AircraftChecklists : public ChecklistChoice {
   /// [bookPath] is the file the picks are kept in (UTF-8); it need not exist.
   AircraftChecklists(Cache& cache, std::string bookPath, Log log = nullptr);
 
-  /// The checklist file for [acfPath]: the picked file when it still exists,
-  /// otherwise the first default that exists, otherwise empty. Full path in
-  /// the separator style of [acfPath].
+  /// The checklist file for [acfPath] after the aircraft was loaded: the picked
+  /// file when it still exists, otherwise the first default that exists,
+  /// otherwise empty. Full path in the separator style of [acfPath]. Forgets a
+  /// pick that was not remembered.
   std::string resolve(const std::string& acfPath);
 
   /// The file names in the loaded aircraft's folder that can be picked
@@ -37,13 +38,14 @@ class AircraftChecklists : public ChecklistChoice {
   /// description; and the folder.
   Listing list() override;
 
-  Outcome choose(const std::optional<std::string>& checklist) override;
+  Outcome choose(const std::optional<std::string>& checklist, bool remember = true) override;
 
   /// The picks file's name.
   static const char* bookFileName() { return "flightsim_aide_checklists.txt"; }
 
  private:
   std::vector<std::string> namesIn(const std::string& acfPath) const;
+  std::string resolveLocked(const std::string& acfPath);
   void loadLocked();
   bool saveLocked() const;
 
@@ -53,6 +55,7 @@ class AircraftChecklists : public ChecklistChoice {
   mutable std::mutex mutex_;
   bool loaded_ = false;
   std::map<std::string, std::string> picks_;  // acf path -> file name
+  std::map<std::string, std::string> temporary_;  // picks not remembered, until the aircraft loads again
 };
 
 }  // namespace flightsim_aide

@@ -1,10 +1,12 @@
 import 'package:http/http.dart' as http;
 
 import '../data/repositories/checklist/checklist_choice_repository.dart';
+import '../data/repositories/flight_sim/aao_repository.dart';
 import '../data/repositories/flight_sim/flight_sim_repository_remote.dart';
 import '../data/repositories/settings/settings_repository.dart';
 import '../data/repositories/settings/settings_repository_impl.dart';
 import '../data/services/checklist/network_checklist_source_service.dart';
+import '../data/services/flight_sim/aao_service.dart';
 import '../data/services/flight_sim/companion_beacon_discovery.dart';
 import '../data/services/flight_sim/companion_plugin_service.dart';
 import '../data/services/flight_sim/flight_sim_connection_service.dart';
@@ -32,7 +34,8 @@ class NetworkLink {
     this.discover = false,
     this.streamRateHz = const int.fromEnvironment('STREAM_RATE_HZ'),
   }) {
-    _http = HttpCompanionPluginService(client: http.Client());
+    _client = http.Client();
+    _http = HttpCompanionPluginService(client: _client);
     flightSim = FlightSimConnectionService(companion: _http);
     sessions = PluginSessionService(flightSim: flightSim, companion: _http);
     network = PollingNetworkStatusService();
@@ -57,6 +60,10 @@ class NetworkLink {
       sessions: sessions,
       companion: _http,
     );
+    aao = AaoRepositoryRemote(
+      sessions: sessions,
+      service: HttpAaoService(client: _client),
+    );
     source = NetworkChecklistSourceService(
       sessions: sessions,
       companion: _http,
@@ -73,6 +80,8 @@ class NetworkLink {
   /// `--dart-define=STREAM_RATE_HZ=n`: sets the stream rate option at start
   /// (0, the default, leaves the stored value alone).
   final int streamRateHz;
+
+  late final http.Client _client;
 
   late final HttpCompanionPluginService _http;
 
@@ -93,6 +102,9 @@ class NetworkLink {
 
   /// The list of checklists and the pick, when none matched the aircraft.
   late final ChecklistChoiceRepositoryRemote checklistChoices;
+
+  /// Whether AAO runs on the simulator's PC, and starting it.
+  late final AaoRepositoryRemote aao;
 
   /// The checklist source the repository reads from.
   late final NetworkChecklistSourceService source;

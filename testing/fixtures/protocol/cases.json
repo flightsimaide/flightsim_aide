@@ -72,6 +72,24 @@
     "expect": {"status": 200, "jsonSubset": {"ok": true}}
   },
   {
+    "name": "checklist choice with remember false 200",
+    "scenario": "choice",
+    "method": "POST",
+    "path": "/v1/checklist-choice",
+    "headers": {"Content-Type": "application/json"},
+    "body": "{\"checklist\":\"beta\",\"remember\":false}",
+    "expect": {"status": 200, "jsonSubset": {"ok": true}}
+  },
+  {
+    "name": "checklist choice remember must be a boolean",
+    "scenario": "choice",
+    "method": "POST",
+    "path": "/v1/checklist-choice",
+    "headers": {"Content-Type": "application/json"},
+    "body": "{\"checklist\":\"beta\",\"remember\":\"no\"}",
+    "expect": {"status": 400, "jsonSubset": {"error": "bad_request"}}
+  },
+  {
     "name": "checklist choice null takes a pick back",
     "scenario": "choice",
     "method": "POST",

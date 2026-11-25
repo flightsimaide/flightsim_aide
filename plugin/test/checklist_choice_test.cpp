@@ -14,9 +14,11 @@ class FakeChoice : public ChecklistChoice {
   std::optional<std::string> last;
 
   Listing list() override { return listing; }
-  Outcome choose(const std::optional<std::string>& checklist) override {
+  bool lastRemember = true;
+  Outcome choose(const std::optional<std::string>& checklist, bool remember) override {
     ++calls;
     last = checklist;
+    lastRemember = remember;
     return outcome;
   }
 };
@@ -157,4 +159,37 @@ TEST_CASE("the aircraft answer carries choiceNeeded only when true") {
   CHECK(aircraftJson(a) ==
         "{\"protocolVersion\":1,\"generation\":3,\"icao\":\"\",\"description\":\"Plane X\","
         "\"aircraftPath\":\"msfs/unmatched\",\"choiceNeeded\":true}");
+}
+
+TEST_CASE("remember defaults to true and false is passed on") {
+  FakeChoice choice;
+  CHECK(go(&choice, "POST", "/v1/checklist-choice", "{\"checklist\":\"beta\"}").status == 200);
+  CHECK(choice.lastRemember);
+  CHECK(go(&choice, "POST", "/v1/checklist-choice", "{\"checklist\":\"beta\",\"remember\":false}").status == 200);
+  CHECK_FALSE(choice.lastRemember);
+  CHECK(go(&choice, "POST", "/v1/checklist-choice", "{\"checklist\":\"beta\",\"remember\":true}").status == 200);
+  CHECK(choice.lastRemember);
+}
+
+TEST_CASE("remember must be a boolean") {
+  FakeChoice choice;
+  const Response r = go(&choice, "POST", "/v1/checklist-choice", "{\"checklist\":\"beta\",\"remember\":\"no\"}");
+  CHECK(r.status == 400);
+  CHECK(hasError(r, "bad_request"));
+  CHECK(choice.calls == 0);
+}
+
+TEST_CASE("the list names the checklist in use when there is one") {
+  FakeChoice choice;
+  choice.listing.current = "alpha";
+  CHECK(go(&choice, "GET", "/v1/checklists").body ==
+        "{\"checklists\":[\"alpha\",\"beta\"],\"title\":\"Plane X\",\"current\":\"alpha\"}");
+}
+
+TEST_CASE("the list names the system's own match when there is one") {
+  FakeChoice choice;
+  choice.listing.current = "beta";
+  choice.listing.system = "alpha";
+  CHECK(go(&choice, "GET", "/v1/checklists").body ==
+        "{\"checklists\":[\"alpha\",\"beta\"],\"title\":\"Plane X\",\"current\":\"beta\",\"system\":\"alpha\"}");
 }

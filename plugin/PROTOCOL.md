@@ -212,7 +212,7 @@ An Official package is packed (`minimal.fsarchive` and `simobjects/*.fsarchive`)
 {"checklists":["a2a-aircraft-legacy","sws-aircraft-pc12"],"title":"Legacy 2024 White","folder":"<Community>\flightsimaide-checklists\checklists"}
 ```
 
-`checklists` are the names above, sorted without case; `title` is the loaded aircraft's `TITLE`, empty when none is loaded. `folder` (optional, since 0.5.0) is the folder the checklist files are in on the sim's PC; the app shows it and never opens it. `HEAD` works as for any `GET`.
+`checklists` are the names above, sorted without case; `title` is the loaded aircraft's `TITLE`, empty when none is loaded. `current` (optional, since 0.7.0) is the listed name of the checklist in use now, empty or left out when none; the app does not offer it. `system` (optional, since 0.8.0) is the listed name the sim's own rules give for the loaded aircraft (system titles on Microsoft Flight Simulator, the default file order on X-Plane), whatever the person picked; picking it needs no question. `folder` (optional, since 0.5.0) is the folder the checklist files are in on the sim's PC; the app shows it and never opens it. `HEAD` works as for any `GET`.
 
 **`POST /v1/checklist-choice`** (same; a plugin without it answers 404; any other method is `405` with `Allow: POST`). The body is a JSON object of at most 1024 bytes (`413 too_large` above that) with one field:
 
@@ -220,6 +220,8 @@ An Official package is packed (`minimal.fsarchive` and `simobjects/*.fsarchive`)
 |---|---|
 | a text | One of the names `GET /v1/checklists` returned. The loaded title becomes a user title of that checklist (and leaves any other checklist's user titles) |
 | `null` | Takes the person's pick for the loaded title back; the title is then matched by the scan again |
+
+A second optional field, `remember` (boolean, default `true`; any other type is `400 bad_request`; since 0.7.0), only matters with a name. With `false` the checklist is used for the loaded aircraft until it is loaded again (a new `AircraftLoaded` on Microsoft Flight Simulator; a new load or livery in X-Plane) or the plugin stops, and nothing is written (D-93). The app leaves it out (the pick is kept).
 
 Answers: `200` `{"ok":true}`, after which `generation` has risen and `/v1/aircraft` shows the new checklist; `400 bad_request` (not an object, no `checklist`, or a value that is neither text nor `null`); `404 unknown_checklist` (a name that was not listed: the request never selects a path); `409 no_aircraft` (nothing is loaded). The companion's only write is `aircraft_titles.txt`; the simulator stays read-only.
 
@@ -274,3 +276,19 @@ The X-Plane plugin answers the same two requests for the files in the loaded air
 - `POST /v1/checklist-choice` with `{"checklist":"<a listed file name>"}` makes that file the aircraft's checklist; `null` takes the pick back. `404 unknown_checklist` for a name that is not listed, `409 no_aircraft` with no aircraft. The pick is kept per `.acf` path in `flightsim_aide_checklists.txt` next to X-Plane's preferences; a pick whose file is gone falls back to the default (`<acf name>_clist.txt`, then `clist.txt`).
 - `aircraftPath` does not change with a pick (it stays the `.acf` path). `generation` rises, and `checklistPath`, `checklistModified` and `checklistSize` describe the picked file.
 - `choiceNeeded` is never sent by X-Plane.
+
+## 12. AAO (Microsoft Flight Simulator companion, since 0.9.0)
+
+The Stream Deck keys and profiles the project ships need Axis and Ohs (AAO) running on the sim's PC, and the app needs to know when it is not. A plugin without these two requests answers 404 (X-Plane has no AAO). Nothing else in the protocol changes (`protocolVersion` stays 1).
+
+**`GET /v1/aao`** (and `HEAD`). `200`, `application/json; charset=utf-8`, `Cache-Control: no-store`:
+
+```json
+{"running":true}
+```
+
+`running` is true when a TCP connection to `127.0.0.1` port 43380 (AAO's web API) is accepted within 0.3 s. The companion checks when asked; it keeps no state and polls nothing.
+
+**`POST /v1/aao-start`** (any other method is `405` with `Allow: POST`). The body is ignored. The companion always runs `start_aao.ps1`, which sits next to the companion's program, with no input from the request: the request cannot pick a program, a path or an argument. The script does nothing when AAO is already running; otherwise it starts AAO as administrator, so **Windows shows its permission question on the sim's PC** and the person at that PC has to approve it. The companion does not wait for AAO.
+
+Answers: `200` `{"ok":true}` when the script was run (not that AAO is up: ask `GET /v1/aao` again); `500 start_failed` when it could not be run (the script is missing, or PowerShell cannot start), with the reason in `message`.

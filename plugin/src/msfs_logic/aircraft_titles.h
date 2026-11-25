@@ -45,6 +45,9 @@ class TitleBook {
   /// order wins. Titles compare by [normalizeTitle].
   std::optional<std::string> find(const std::string& title) const;
 
+  /// Like [find] but looks at system titles only: what the sim's own rules say.
+  std::optional<std::string> findSystem(const std::string& title) const;
+
   bool hasChecklist(const std::string& name) const;
 
   /// The checklists in file order.

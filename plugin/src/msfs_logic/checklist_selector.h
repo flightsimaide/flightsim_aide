@@ -64,9 +64,15 @@ class ChecklistSelector {
   enum class Choice { ok, unknownChecklist, noAircraft };
 
   /// A pick for the loaded aircraft's title: a user title of [checklist]. An
-  /// empty optional removes the user title again. The name must be one of
+  /// empty optional removes the user title again. With [remember] false the
+  /// checklist is only used until the next [resolve] (the next load) and nothing
+  /// is written (D-93). The name must be one of
   /// [names]; a pick never holds a path.
-  Choice choose(const std::optional<std::string>& checklist);
+  Choice choose(const std::optional<std::string>& checklist, bool remember = true);
+
+  /// The checklist the system titles give for the loaded title, whatever the
+  /// person picked; empty when none.
+  std::string systemMatch();
 
   /// What the loaded title resolves to now, with no scan.
   Selection current();
@@ -78,6 +84,7 @@ class ChecklistSelector {
   SelectorFiles& files_;
   mutable std::mutex mutex_;
   bool loaded_ = false;
+  std::optional<std::string> override_;  // a pick that is not remembered
   std::string title_;
   std::string description_;
 };

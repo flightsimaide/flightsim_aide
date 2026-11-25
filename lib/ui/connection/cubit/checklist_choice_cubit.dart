@@ -40,8 +40,8 @@ final class ChoiceSaving extends ChecklistChoiceState {
   /// The list that was shown.
   final ChecklistChoices choices;
 
-  /// The checklist being saved.
-  final String name;
+  /// The checklist being saved; none when the person's pick is taken back.
+  final String? name;
 
   @override
   List<Object?> get props => [choices, name];
@@ -71,9 +71,14 @@ final class ChoiceFailed extends ChecklistChoiceState {
 /// Loads the checklists the person can pick from and saves the pick (D-90).
 class ChecklistChoiceCubit extends Cubit<ChecklistChoiceState> {
   /// Creates the cubit.
-  ChecklistChoiceCubit(this._repository) : super(const ChoiceLoading());
+  ChecklistChoiceCubit(this._repository, {this.onSaved})
+    : super(const ChoiceLoading());
 
   final ChecklistChoiceRepository _repository;
+
+  /// Called when a pick is sent, before the answer: the new checklist reaches
+  /// the app while the request is still open, and must count as the person's.
+  final void Function()? onSaved;
 
   /// Asks for the list.
   Future<void> load() async {
@@ -88,8 +93,9 @@ class ChecklistChoiceCubit extends Cubit<ChecklistChoiceState> {
     }
   }
 
-  /// Saves the pick of [name] for the loaded aircraft.
-  Future<void> choose(String name) async {
+  /// Saves the pick of [name] for the loaded aircraft; with [remember] false
+  /// it is only used until the aircraft loads again.
+  Future<void> choose(String? name, {bool remember = true}) async {
     final shown = switch (state) {
       ChoiceReady(:final choices) => choices,
       ChoiceFailed(:final choices) => choices,
@@ -97,7 +103,8 @@ class ChecklistChoiceCubit extends Cubit<ChecklistChoiceState> {
     };
     if (shown == null) return;
     emit(ChoiceSaving(shown, name));
-    final result = await _repository.choose(name);
+    onSaved?.call();
+    final result = await _repository.choose(name, remember: remember);
     if (isClosed) return;
     switch (result) {
       case Ok():

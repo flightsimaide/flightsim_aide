@@ -164,3 +164,47 @@ TEST_CASE("a pick that cannot be saved is reported and still used") {
   CHECK(logged.find("could not write") != std::string::npos);
   CHECK(checklists.resolve(tree.acf()) == tree.file("b_clist.txt"));
 }
+
+TEST_CASE("a pick that is not remembered is used, not written, and ends at the next load") {
+  Tree tree;
+  tree.write("plane/Cessna_172SP_clist.txt", "x");
+  tree.write("plane/other_clist.txt", "y");
+  Cache cache;
+  load(cache, tree);
+  AircraftChecklists checklists(cache, tree.book());
+  CHECK(checklists.list().current == "Cessna_172SP_clist.txt");
+  CHECK(checklists.choose(std::string("other_clist.txt"), false) == ChecklistChoice::Outcome::ok);
+  CHECK(cache.snapshot().checklistPath == tree.file("other_clist.txt"));
+  CHECK(checklists.list().current == "other_clist.txt");
+  CHECK_FALSE(fs::exists(tree.book()));
+  // The aircraft loads again: the default is back.
+  CHECK(checklists.resolve(tree.acf()) == tree.file("Cessna_172SP_clist.txt"));
+  CHECK(checklists.list().current == "Cessna_172SP_clist.txt");
+}
+
+TEST_CASE("a remembered pick wins over one that was not, and is written") {
+  Tree tree;
+  tree.write("plane/a_clist.txt", "x");
+  tree.write("plane/b_clist.txt", "y");
+  tree.write("plane/c_clist.txt", "z");
+  Cache cache;
+  load(cache, tree);
+  AircraftChecklists checklists(cache, tree.book());
+  REQUIRE(checklists.choose(std::string("b_clist.txt"), false) == ChecklistChoice::Outcome::ok);
+  REQUIRE(checklists.choose(std::string("c_clist.txt"), true) == ChecklistChoice::Outcome::ok);
+  CHECK(fs::exists(tree.book()));
+  CHECK(checklists.resolve(tree.acf()) == tree.file("c_clist.txt"));
+}
+
+TEST_CASE("the list names the default file as the system's match, whatever is picked") {
+  Tree tree;
+  tree.write("plane/Cessna_172SP_clist.txt", "x");
+  tree.write("plane/other_clist.txt", "y");
+  Cache cache;
+  load(cache, tree);
+  AircraftChecklists checklists(cache, tree.book());
+  REQUIRE(checklists.choose(std::string("other_clist.txt")) == ChecklistChoice::Outcome::ok);
+  const auto listing = checklists.list();
+  CHECK(listing.current == "other_clist.txt");
+  CHECK(listing.system == "Cessna_172SP_clist.txt");
+}

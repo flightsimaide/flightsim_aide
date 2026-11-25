@@ -126,7 +126,7 @@ struct Server::Impl {
     // re-check the file now instead of waiting for its next scheduled look.
     if (request.path == "/v1/aircraft") self->owner->cache_.requestRefresh(kRefreshWait);
 
-    const Response response = route(request, self->owner->cache_.snapshot(), serverInfo, self->owner->config_.choice);
+    const Response response = route(request, self->owner->cache_.snapshot(), serverInfo, self->owner->config_.choice, self->owner->config_.aao);
     self->send(conn, response);
     return response.status;
   }
