@@ -4,6 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../data/repositories/flight_sim/aao_repository.dart';
+import '../../../utils/clock.dart';
 import '../../../utils/result.dart';
 import 'connection_cubit.dart';
 import 'connection_state.dart';
@@ -47,17 +48,32 @@ final class AaoStarting extends AaoWarningState {
 /// simulator loads a different aircraft (a different `aircraftPath`); loading
 /// the same aircraft again is not a new session. The plugin only answers when
 /// asked, so the app decides when to ask.
+///
+/// AAO can start a minute after the simulator (it waits for the person to
+/// approve Windows' administrator question), so while the warning is up the
+/// cubit asks again every [recheckEvery] and closes the warning once AAO runs.
 class AaoWarningCubit extends Cubit<AaoWarningState> {
   /// Creates the cubit and follows [connection].
   AaoWarningCubit({
     required ConnectionCubit connection,
     required this._repository,
+    this._clock = const SystemClock(),
   }) : super(const AaoQuiet()) {
     _subscription = connection.stream.listen(_onConnection);
     _onConnection(connection.state);
   }
 
+  /// How often the warning looks again while it is up.
+  static const recheckEvery = Duration(seconds: 3);
+
+  /// The aircraft path before any flight is loaded (`plugin/PROTOCOL.md`
+  /// section 11). AAO is usually still starting then, so it is not asked about.
+  static const noAircraftPath = 'msfs/none';
+
   final AaoRepository _repository;
+  final Clock _clock;
+  Timer? _recheck;
+  bool _checking = false;
   late final StreamSubscription<ConnectionViewState> _subscription;
   String? _askedPath;
 
@@ -71,12 +87,33 @@ class AaoWarningCubit extends Cubit<AaoWarningState> {
 
   Future<void> _onConnection(ConnectionViewState state) async {
     final path = _path(state);
-    if (path == null || path == _askedPath) return;
+    if (path == null || path == noAircraftPath || path == _askedPath) return;
     _askedPath = path;
     final result = await _repository.isRunning();
     if (isClosed) return;
     // An error is no warning: the plugin of another simulator has no AAO.
     if (result case Ok(value: false)) emit(const AaoMissing());
+  }
+
+  @override
+  void onChange(Change<AaoWarningState> change) {
+    super.onChange(change);
+    if (change.nextState is AaoMissing) {
+      _recheck ??= _clock.periodic(recheckEvery, (_) => _look());
+    } else {
+      _recheck?.cancel();
+      _recheck = null;
+    }
+  }
+
+  /// One more look while the warning is up: AAO running closes it.
+  Future<void> _look() async {
+    if (_checking || state is! AaoMissing) return;
+    _checking = true;
+    final result = await _repository.isRunning();
+    _checking = false;
+    if (isClosed || state is! AaoMissing) return;
+    if (result case Ok(value: true)) emit(const AaoQuiet());
   }
 
   /// "Start AAO": asks the simulator's PC to run the start script.
@@ -95,6 +132,7 @@ class AaoWarningCubit extends Cubit<AaoWarningState> {
 
   @override
   Future<void> close() async {
+    _recheck?.cancel();
     await _subscription.cancel();
     return super.close();
   }

@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../testing/fakes/repositories/fake_settings_repository.dart';
+import '../../../testing/fakes/services/manual_clock.dart';
 
 class _Repository extends Mock implements AaoRepository {}
 
@@ -29,10 +30,12 @@ void main() {
   late FlightSimRepositoryLocal sim;
   late _Repository repository;
   late ConnectionCubit connection;
+  late ManualClock clock;
 
   setUp(() {
     sim = FlightSimRepositoryLocal();
     repository = _Repository();
+    clock = ManualClock();
     connection = ConnectionCubit(
       flightSim: sim,
       settings: FakeSettingsRepository(),
@@ -50,8 +53,11 @@ void main() {
     sim.setStatus(const ConnectionConnected());
   }
 
-  AaoWarningCubit build() =>
-      AaoWarningCubit(connection: connection, repository: repository);
+  AaoWarningCubit build() => AaoWarningCubit(
+    connection: connection,
+    repository: repository,
+    clock: clock,
+  );
 
   group('AaoWarningCubit', () {
     test('says nothing while no simulator is connected', () async {
@@ -136,6 +142,51 @@ void main() {
         verify(() => repository.isRunning()).called(1);
       },
     );
+
+    test('the pre-flight "no aircraft" path is not asked about', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      connect('msfs/none');
+      await pumpEventQueue();
+      expect(cubit.state, const AaoQuiet());
+      verifyNever(() => repository.isRunning());
+      connect('msfs/a', generation: 2);
+      await pumpEventQueue();
+      expect(cubit.state, const AaoMissing());
+    });
+
+    test(
+      'while the warning is up it looks again, and closes once AAO runs',
+      () async {
+        final cubit = build();
+        addTearDown(cubit.close);
+        connect('msfs/a');
+        await pumpEventQueue();
+        expect(cubit.state, const AaoMissing());
+        clock.advance(AaoWarningCubit.recheckEvery);
+        await pumpEventQueue();
+        expect(cubit.state, const AaoMissing());
+        when(() => repository.isRunning())
+            .thenAnswer((_) async => const Ok(true));
+        clock.advance(AaoWarningCubit.recheckEvery);
+        await pumpEventQueue();
+        expect(cubit.state, const AaoQuiet());
+        expect(clock.pendingTimers, 0);
+      },
+    );
+
+    test('it stops looking after Not now', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      connect('msfs/a');
+      await pumpEventQueue();
+      cubit.dismiss();
+      expect(clock.pendingTimers, 0);
+      clearInteractions(repository);
+      clock.advance(const Duration(minutes: 1));
+      await pumpEventQueue();
+      verifyNever(() => repository.isRunning());
+    });
 
     test('Start AAO sends the start and closes the question', () async {
       final cubit = build();
