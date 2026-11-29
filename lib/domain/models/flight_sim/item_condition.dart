@@ -42,6 +42,22 @@ final class DatarefExpr extends ValueExpr {
   List<Object?> get props => [dataref];
 }
 
+/// A variable of the checklist run, set by a capture step (`Name="dataref"`,
+/// `GRAMMAR.md` O12). It has no value until the capture has run.
+final class VariableExpr extends ValueExpr {
+  /// Creates the node.
+  const VariableExpr(this.name);
+
+  /// The name: a letter, then letters, digits and `_`.
+  final String name;
+
+  @override
+  Iterable<Dataref> get signals => const [];
+
+  @override
+  List<Object?> get props => [name];
+}
+
 /// Unary minus.
 final class NegateExpr extends ValueExpr {
   /// Creates the node.
@@ -136,6 +152,9 @@ enum ConditionFunction {
 
   /// `closer_than(a, b, eps)`: 1 when abs(a - b) < eps, else 0.
   closerThan,
+
+  /// `abs(x)`: the size of x, without its sign.
+  abs,
 }
 
 /// `name(args)`.
@@ -178,10 +197,28 @@ sealed class ItemCondition extends Equatable {
   /// since a baseline, or a crossing. Such a condition cannot be judged from
   /// one value alone.
   bool get needsMemory => switch (this) {
-    CrossingCondition() || ChangeCondition() => true,
+    CrossingCondition() ||
+    ChangeCondition() ||
+    DelayCondition() ||
+    SequenceCondition() => true,
     AndCondition(:final parts) ||
     OrCondition(:final parts) => parts.any((p) => p.needsMemory),
     CompareCondition() || RangeCondition() => false,
+  };
+
+  /// Whether the condition depends on the passing of time (`DELAY_SEC`), so it
+  /// has to be evaluated again after a while even if no value changed.
+  bool get usesTime => switch (this) {
+    DelayCondition() => true,
+    SequenceCondition(:final steps) => steps.any(
+      (s) => s is ConditionStep && s.condition.usesTime,
+    ),
+    AndCondition(:final parts) ||
+    OrCondition(:final parts) => parts.any((p) => p.usesTime),
+    CrossingCondition() ||
+    ChangeCondition() ||
+    CompareCondition() ||
+    RangeCondition() => false,
   };
 }
 
@@ -353,4 +390,77 @@ final class OrCondition extends ItemCondition {
 
   @override
   List<Object?> get props => [parts];
+}
+
+/// `DELAY_SEC(n)`: met when [seconds] have passed since the step it stands in
+/// became the active one (`GRAMMAR.md` O12). Outside a sequence the step is the
+/// whole condition, which starts at its first evaluation.
+final class DelayCondition extends ItemCondition {
+  /// Creates the node.
+  const DelayCondition(this.seconds);
+
+  /// The seconds to wait.
+  final double seconds;
+
+  @override
+  Iterable<Dataref> get allSignals => const [];
+
+  @override
+  List<Object?> get props => [seconds];
+}
+
+/// One step of a [SequenceCondition].
+sealed class SequenceStep extends Equatable {
+  /// Creates the node.
+  const SequenceStep();
+}
+
+/// `Name=expression`: stores the value of the expression, now, as the
+/// variable `Name`. It is met at once.
+final class CaptureStep extends SequenceStep {
+  /// Creates the node.
+  const CaptureStep(this.name, this.source);
+
+  /// The variable.
+  final String name;
+
+  /// What is stored.
+  final ValueExpr source;
+
+  @override
+  List<Object?> get props => [name, source];
+}
+
+/// A condition that has to hold before the next step starts.
+final class ConditionStep extends SequenceStep {
+  /// Creates the node.
+  const ConditionStep(this.condition);
+
+  /// The condition.
+  final ItemCondition condition;
+
+  @override
+  List<Object?> get props => [condition];
+}
+
+/// Steps joined by `->` (`GRAMMAR.md` O12): each starts when the one before is
+/// met, and the condition is met when the last one is. Needs memory.
+final class SequenceCondition extends ItemCondition {
+  /// Creates the node.
+  const SequenceCondition(this.steps);
+
+  /// The steps, in order.
+  final List<SequenceStep> steps;
+
+  @override
+  Iterable<Dataref> get allSignals => [
+    for (final step in steps)
+      ...switch (step) {
+        CaptureStep(:final source) => source.signals,
+        ConditionStep(:final condition) => condition.allSignals,
+      },
+  ];
+
+  @override
+  List<Object?> get props => [steps];
 }

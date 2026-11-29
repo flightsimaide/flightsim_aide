@@ -82,6 +82,85 @@ void main() {
       );
     });
 
+    test('steps joined by -> (O12)', () {
+      expect(
+        _ok(
+          'Both="L:Eng1_RPM"->"L:Eng1_Magnetos":3->1->DELAY_SEC(3.0)&&'
+          '"L:Eng1_RPM":1550|1900->Right="L:Eng1_RPM"->'
+          '"L:Eng1_Magnetos":1->3&&(Both-Right)<=150',
+        ),
+        SequenceCondition([
+          CaptureStep('Both', _d('L:Eng1_RPM')),
+          ConditionStep(CrossingCondition(_d('L:Eng1_Magnetos'), _n(3), _n(1))),
+          ConditionStep(
+            AndCondition([
+              const DelayCondition(3),
+              RangeCondition(_d('L:Eng1_RPM'), _n(1550), _n(1900)),
+            ]),
+          ),
+          CaptureStep('Right', _d('L:Eng1_RPM')),
+          ConditionStep(
+            AndCondition([
+              CrossingCondition(_d('L:Eng1_Magnetos'), _n(1), _n(3)),
+              CompareCondition(
+                const BinaryExpr(
+                  ArithmeticOp.subtract,
+                  VariableExpr('Both'),
+                  VariableExpr('Right'),
+                ),
+                CompareOp.lessOrEqual,
+                _n(150),
+              ),
+            ]),
+          ),
+        ]),
+      );
+    });
+
+    test('blanks do not count around = and ->', () {
+      expect(_ok(' A = "L:x" -> "L:x":1 -> 3 '), _ok('A="L:x"->"L:x":1->3'));
+    });
+
+    test('a number after -> still continues a chain, even with steps', () {
+      expect(
+        _ok('"L:x":1->2->3->DELAY_SEC(1)'),
+        SequenceCondition([
+          ConditionStep(CrossingCondition(_d('L:x'), _n(1), _n(2), [_n(3)])),
+          const ConditionStep(DelayCondition(1)),
+        ]),
+      );
+    });
+
+    test('a comparison of expressions is a step', () {
+      expect(
+        _ok('"L:x":1->3->ABS(A-B)<=50'),
+        SequenceCondition([
+          ConditionStep(CrossingCondition(_d('L:x'), _n(1), _n(3))),
+          ConditionStep(
+            CompareCondition(
+              const CallExpr(ConditionFunction.abs, [
+                BinaryExpr(
+                  ArithmeticOp.subtract,
+                  VariableExpr('A'),
+                  VariableExpr('B'),
+                ),
+              ]),
+              CompareOp.lessOrEqual,
+              _n(50),
+            ),
+          ),
+        ]),
+      );
+    });
+
+    test('DELAY_SEC alone, and a bad delay is named', () {
+      expect(_ok('DELAY_SEC(2.5)'), const DelayCondition(2.5));
+      expect(
+        const ConditionExpressionParser().parse('DELAY_SEC(x)').failed,
+        isTrue,
+      );
+    });
+
     test('subtraction still reads as before', () {
       expect(
         _ok('x:10-2'),

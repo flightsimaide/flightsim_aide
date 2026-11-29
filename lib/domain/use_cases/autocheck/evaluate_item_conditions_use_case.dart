@@ -46,17 +46,36 @@ class AutoCheckResult {
 /// open checklist run. Use [reset] when the checklist is opened again or reset.
 class EvaluateItemConditionsUseCase {
   /// Creates the use case.
-  EvaluateItemConditionsUseCase([this._evaluator = const ConditionEvaluator()]);
+  EvaluateItemConditionsUseCase([
+    this._evaluator = const ConditionEvaluator(),
+    double Function()? nowSeconds,
+  ]) : _nowSeconds = nowSeconds ?? _clockSeconds;
 
   final ConditionEvaluator _evaluator;
+  final double Function() _nowSeconds;
   final Map<String, ConditionState> _states = {};
 
+  /// The variables a capture step set (`GRAMMAR.md` O12), by checklist: they
+  /// last for the checklist run and are shared by its items.
+  final Map<String, Map<String, double>> _variables = {};
+
+  static double _clockSeconds() =>
+      DateTime.now().millisecondsSinceEpoch / 1000.0;
+
+  Map<String, double> _variablesOf(Checklist checklist) =>
+      _variables.putIfAbsent(checklist.name, () => {});
+
   /// Forgets every baseline and crossing, for all checklists.
-  void reset() => _states.clear();
+  void reset() {
+    _states.clear();
+    _variables.clear();
+  }
 
   /// Forgets the memory of one checklist.
-  void resetChecklist(String name) =>
-      _states.removeWhere((key, _) => key.startsWith('$name\u0000'));
+  void resetChecklist(String name) {
+    _states.removeWhere((key, _) => key.startsWith('$name\u0000'));
+    _variables.remove(name);
+  }
 
   /// Forgets the memory of the items [indexes] of checklist [name]: their
   /// baselines start again when they next become the pointer item. Used when
@@ -109,7 +128,13 @@ class EvaluateItemConditionsUseCase {
       // A manual item: auto waits for the pilot.
       if (condition == null) break;
       final state = _states.putIfAbsent(_key(checklist, i), ConditionState.new);
-      final tri = _evaluator.evaluate(condition, values, state);
+      final tri = _evaluator.evaluate(
+        condition,
+        values,
+        state,
+        variables: _variablesOf(checklist),
+        nowSeconds: _nowSeconds(),
+      );
       results[i] = tri;
       if (tri != Tri.met) break;
       toCheck.add(i);
@@ -163,7 +188,13 @@ class EvaluateItemConditionsUseCase {
       if (condition.needsMemory) return Tri.unknown;
       return _evaluator.evaluate(condition, values, ConditionState());
     }
-    return _evaluator.evaluate(condition, values, state);
+    return _evaluator.evaluate(
+      condition,
+      values,
+      state,
+      variables: _variablesOf(checklist),
+      nowSeconds: _nowSeconds(),
+    );
   }
 
   /// The first link, top to bottom, with no condition or a met one. Each

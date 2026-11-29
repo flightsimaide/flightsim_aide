@@ -272,6 +272,135 @@ void main() {
     });
   });
 
+  group('steps (O12)', () {
+    final seq = SequenceCondition([
+      CaptureStep('Start', _d('x')),
+      ConditionStep(CrossingCondition(_d('m'), _n(3), _n(1))),
+      const ConditionStep(DelayCondition(3)),
+      CaptureStep('Low', _d('x')),
+      ConditionStep(
+        AndCondition([
+          CrossingCondition(_d('m'), _n(1), _n(3)),
+          CompareCondition(
+            const BinaryExpr(
+              ArithmeticOp.subtract,
+              VariableExpr('Start'),
+              VariableExpr('Low'),
+            ),
+            CompareOp.lessOrEqual,
+            _n(150),
+          ),
+        ]),
+      ),
+    ]);
+
+    Tri at(
+      ConditionState s,
+      Map<String, double> vars,
+      double now,
+      double x,
+      double m,
+    ) => _eval.evaluate(
+      seq,
+      MapValues({'x': x, 'm': m}),
+      s,
+      variables: vars,
+      nowSeconds: now,
+    );
+
+    test('the steps run in order, a delay counts from the step before', () {
+      final s = ConditionState();
+      final vars = <String, double>{};
+      expect(at(s, vars, 0, 1800, 3), Tri.notMet); // Start captured, waits
+      expect(vars['Start'], 1800);
+      expect(at(s, vars, 1, 1800, 1), Tri.notMet); // switch to 1: delay begins
+      expect(at(s, vars, 3.5, 1750, 1), Tri.notMet); // 2.5 s: not yet
+      expect(at(s, vars, 4.5, 1720, 1), Tri.notMet); // 3.5 s: Low captured
+      expect(vars['Low'], 1720);
+      expect(at(s, vars, 6, 1720, 3), Tri.met); // back on BOTH, drop 80
+    });
+
+    test('a drop over the limit is not met', () {
+      final s = ConditionState();
+      final vars = <String, double>{};
+      at(s, vars, 0, 1800, 3);
+      at(s, vars, 1, 1800, 1);
+      at(s, vars, 4.5, 1500, 1);
+      expect(at(s, vars, 6, 1500, 3), Tri.notMet);
+    });
+
+    test('a crossing step starts with the step, not before', () {
+      final s = ConditionState();
+      final vars = <String, double>{};
+      // The switch was already at 1 before the sequence began: 3 -> 1 needs
+      // it to have been at 3 first.
+      expect(at(s, vars, 0, 1800, 1), Tri.notMet);
+      expect(at(s, vars, 5, 1800, 1), Tri.notMet);
+    });
+
+    test('without variables a sequence is unknown', () {
+      expect(
+        _eval.evaluate(
+          seq,
+          const MapValues({'x': 1, 'm': 3}),
+          ConditionState(),
+        ),
+        Tri.unknown,
+      );
+    });
+
+    test('a capture waits for a value', () {
+      final s = ConditionState();
+      final vars = <String, double>{};
+      expect(
+        _eval.evaluate(
+          seq,
+          const MapValues({'m': 3}),
+          s,
+          variables: vars,
+          nowSeconds: 0,
+        ),
+        Tri.unknown,
+      );
+    });
+
+    test('abs and a variable on the right of a comparison', () {
+      final c = CompareCondition(
+        const CallExpr(ConditionFunction.abs, [
+          BinaryExpr(
+            ArithmeticOp.subtract,
+            VariableExpr('A'),
+            VariableExpr('B'),
+          ),
+        ]),
+        CompareOp.lessOrEqual,
+        _n(50),
+      );
+      Tri run(double a, double b) => _eval.evaluate(
+        c,
+        const MapValues({}),
+        ConditionState(),
+        variables: {'A': a, 'B': b},
+      );
+      expect(run(1700, 1730), Tri.met);
+      expect(run(1730, 1700), Tri.met);
+      expect(run(1700, 1760), Tri.notMet);
+    });
+
+    test('DELAY_SEC alone counts from its first evaluation', () {
+      final s = ConditionState();
+      Tri run(double now) => _eval.evaluate(
+        const DelayCondition(2),
+        const MapValues({}),
+        s,
+        nowSeconds: now,
+      );
+      expect(run(10), Tri.notMet);
+      expect(run(11.5), Tri.notMet);
+      expect(run(12), Tri.met);
+    });
+  });
+
   group('chain a->b->c->d (O11)', () {
     CrossingCondition chain(List<double> p) => CrossingCondition(
       _d('x'),

@@ -56,6 +56,7 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   final _tickWarnings = StreamController<TickWarning>.broadcast();
   final _manualNotices = StreamController<void>.broadcast();
   final _watchSubscriptions = <StreamSubscription<Object?>>[];
+  Timer? _clock;
   DatarefWatch? _watch;
   String? _continueTo;
   bool _evaluating = false;
@@ -131,6 +132,15 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
           _refreshCalculations();
         }),
       );
+    // A `DELAY_SEC` step ends with time, not with a new value: look again
+    // twice a second while the checklist has one.
+    _clock = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      final open = _find();
+      if (open != null &&
+          open.items.any((i) => i.condition?.usesTime ?? false)) {
+        _evaluate();
+      }
+    });
     _emitState(); // the watch may already know unavailable names
     _evaluate();
   }
@@ -530,6 +540,7 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
 
   @override
   Future<void> close() async {
+    _clock?.cancel();
     for (final s in _watchSubscriptions) {
       await s.cancel();
     }

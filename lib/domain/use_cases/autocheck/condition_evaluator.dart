@@ -52,7 +52,29 @@ class ConditionState {
   final Map<int, double?> _baselines = {};
   final Map<int, _Cross> _crossings = {};
   final Map<int, int> _stages = {};
+
+  /// The step of a [SequenceCondition] being waited for, and when it began
+  /// (seconds). A plain condition begins at its first evaluation.
+  int _step = 0;
+  double? _stepStartedAt;
+
+  /// What the current call was given (see [ConditionEvaluator.evaluate]).
+  Map<String, double>? _variables;
+  double? _now;
+
+  /// Forgets the memory kept for the atoms of one step.
+  void _forgetStep(int step) {
+    final low = (step + 1) * _stepKeys;
+    bool inStep(int key) => key >= low && key < low + _stepKeys;
+    _baselines.removeWhere((key, _) => inStep(key));
+    _crossings.removeWhere((key, _) => inStep(key));
+    _stages.removeWhere((key, _) => inStep(key));
+  }
 }
+
+/// How many atoms one step of a sequence may have: the memory of the atoms of
+/// step n is kept under the numbers from (n + 1) * 1000.
+const _stepKeys = 1000;
 
 /// Evaluates conditions. Pure apart from the [ConditionState] it is given.
 class ConditionEvaluator {
@@ -65,13 +87,26 @@ class ConditionEvaluator {
   /// crossing atoms advances (`GRAMMAR.md` O9, app rule). A value that is
   /// missing makes the whole condition [Tri.unknown], even if another part
   /// would decide (N4): the condition is never partly evaluated.
+  ///
+  /// [variables] is the checklist run's variables: a capture step writes them
+  /// and an expression reads them. Without it a [SequenceCondition] is
+  /// [Tri.unknown]. [nowSeconds] is the time for `DELAY_SEC`; without it a
+  /// delay is [Tri.unknown].
   Tri evaluate(
     ItemCondition condition,
     ValueLookup values,
-    ConditionState state,
-  ) {
-    final counter = _Counter();
-    return _node(condition, values, state, counter);
+    ConditionState state, {
+    Map<String, double>? variables,
+    double? nowSeconds,
+  }) {
+    state._variables = variables;
+    state._now = nowSeconds;
+    try {
+      return _node(condition, values, state, _Counter());
+    } finally {
+      state._variables = null;
+      state._now = null;
+    }
   }
 
   Tri _node(
@@ -87,8 +122,8 @@ class ConditionEvaluator {
         return _combine(parts, values, state, counter, all: false);
       case CompareCondition(:final left, :final op, :final right):
         counter.next();
-        final a = evaluateExpr(left, values);
-        final b = evaluateExpr(right, values);
+        final a = evaluateExpr(left, values, state._variables);
+        final b = evaluateExpr(right, values, state._variables);
         if (a == null || b == null) return Tri.unknown;
         return _tri(switch (op) {
           CompareOp.equal => numbersEqual(a, b),
@@ -100,26 +135,34 @@ class ConditionEvaluator {
         });
       case RangeCondition(:final left, :final low, :final high):
         counter.next();
-        final x = evaluateExpr(left, values);
-        final lo = evaluateExpr(low, values);
-        final hi = evaluateExpr(high, values);
+        final x = evaluateExpr(left, values, state._variables);
+        final lo = evaluateExpr(low, values, state._variables);
+        final hi = evaluateExpr(high, values, state._variables);
         if (x == null || lo == null || hi == null) return Tri.unknown;
         return _tri(lo <= x && x <= hi);
       case CrossingCondition(:final left, :final from, :final to, :final more):
         final key = counter.next();
-        final x = evaluateExpr(left, values);
+        final x = evaluateExpr(left, values, state._variables);
         if (x == null) return Tri.unknown;
         final points = <double>[];
         for (final point in [from, to, ...more]) {
-          final v = evaluateExpr(point, values);
+          final v = evaluateExpr(point, values, state._variables);
           if (v == null) return Tri.unknown;
           points.add(v);
         }
         return _tri(_crossing(state, key, x, points));
+      case DelayCondition(:final seconds):
+        counter.next();
+        final now = state._now;
+        if (now == null) return Tri.unknown;
+        final began = state._stepStartedAt ??= now;
+        return _tri(now - began >= seconds);
+      case SequenceCondition(:final steps):
+        return _sequence(steps, values, state);
       case ChangeCondition(:final left, :final op, :final amount):
         final key = counter.next();
-        final x = evaluateExpr(left, values);
-        final n = evaluateExpr(amount, values);
+        final x = evaluateExpr(left, values, state._variables);
+        final n = evaluateExpr(amount, values, state._variables);
         // The baseline is the value at the first evaluation. With no value
         // then there is no baseline, for good (O6).
         if (!state._baselines.containsKey(key)) state._baselines[key] = x;
@@ -132,6 +175,44 @@ class ConditionEvaluator {
           ChangeOp.either => (x - base).abs() > n,
         });
     }
+  }
+
+  /// Runs the steps in order, from the one waited for (`GRAMMAR.md` O12). A
+  /// capture is met at once; a condition step is evaluated with its own
+  /// memory, which starts when the step does.
+  Tri _sequence(
+    List<SequenceStep> steps,
+    ValueLookup values,
+    ConditionState state,
+  ) {
+    final variables = state._variables;
+    final now = state._now;
+    if (variables == null) return Tri.unknown;
+    var at = state._step;
+    state._stepStartedAt ??= now;
+    while (at < steps.length) {
+      switch (steps[at]) {
+        case CaptureStep(:final name, :final source):
+          final v = evaluateExpr(source, values, variables);
+          if (v == null) {
+            state._step = at;
+            return Tri.unknown;
+          }
+          variables[name] = v;
+        case ConditionStep(:final condition):
+          final counter = _Counter(base: (at + 1) * _stepKeys);
+          final r = _node(condition, values, state, counter);
+          if (r != Tri.met) {
+            state._step = at;
+            return r;
+          }
+      }
+      at++;
+      state._stepStartedAt = now;
+      state._forgetStep(at);
+    }
+    state._step = at;
+    return Tri.met;
   }
 
   Tri _combine(
@@ -186,18 +267,24 @@ class ConditionEvaluator {
 
   /// The number an expression stands for, or null when a dataref it reads has
   /// no value.
-  double? evaluateExpr(ValueExpr e, ValueLookup values) {
+  double? evaluateExpr(
+    ValueExpr e,
+    ValueLookup values, [
+    Map<String, double>? variables,
+  ]) {
     switch (e) {
       case NumberExpr(:final value):
         return value;
       case DatarefExpr(:final dataref):
         return values.valueOf(dataref);
+      case VariableExpr(:final name):
+        return variables?[name];
       case NegateExpr(:final operand):
-        final v = evaluateExpr(operand, values);
+        final v = evaluateExpr(operand, values, variables);
         return v == null ? null : -v;
       case BinaryExpr(:final op, :final left, :final right):
-        final a = evaluateExpr(left, values);
-        final b = evaluateExpr(right, values);
+        final a = evaluateExpr(left, values, variables);
+        final b = evaluateExpr(right, values, variables);
         if (a == null || b == null) return null;
         return switch (op) {
           ArithmeticOp.add => a + b,
@@ -207,7 +294,7 @@ class ConditionEvaluator {
           ArithmeticOp.power => math.pow(a, b).toDouble(),
         };
       case CastExpr(:final type, :final operand):
-        final v = evaluateExpr(operand, values);
+        final v = evaluateExpr(operand, values, variables);
         if (v == null) return null;
         return switch (type) {
           CastType.integer => v.isFinite ? v.truncateToDouble() : v,
@@ -215,7 +302,7 @@ class ConditionEvaluator {
           CastType.double => v,
         };
       case CallExpr(:final function, :final args):
-        final v = [for (final a in args) evaluateExpr(a, values)];
+        final v = [for (final a in args) evaluateExpr(a, values, variables)];
         if (v.contains(null)) return null;
         return switch (function) {
           ConditionFunction.round =>
@@ -223,6 +310,7 @@ class ConditionEvaluator {
           ConditionFunction.step => v[0]! >= 0 ? 1.0 : 0.0,
           ConditionFunction.closerThan =>
             (v[0]! - v[1]!).abs() < v[2]! ? 1.0 : 0.0,
+          ConditionFunction.abs => v[0]!.abs(),
         };
     }
   }
@@ -231,6 +319,9 @@ class ConditionEvaluator {
 }
 
 class _Counter {
+  _Counter({this.base = 0});
+
+  final int base;
   int _n = 0;
-  int next() => _n++;
+  int next() => base + _n++;
 }

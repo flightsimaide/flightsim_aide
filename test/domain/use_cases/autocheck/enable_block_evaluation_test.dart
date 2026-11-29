@@ -148,3 +148,56 @@ sw_item:Two|X:a/two:+>1
     );
   });
 }
+
+  test('a variable one item captured is read by the next, until Reset', () {
+    const text = '''
+sw_checklist:A
+sw_item:One|X:Keep="a/x"->"a/x":>=0
+sw_item:Two|X:(Keep-"a/x")<=5
+''';
+    final list = const AircraftWorkflowParser().parse(text).checklists.single;
+    final progress = ChecklistProgress();
+    final first = useCase.evaluate(
+      checklist: list,
+      values: const MapValues({'a/x': 10}),
+      progress: progress,
+    );
+    expect(first.toCheck, {0, 1}); // Keep = 10, then 10 - 10 <= 5
+    useCase.resetChecklist('A');
+    // The variable went with the reset: item two has nothing to read.
+    final after = useCase.evaluate(
+      checklist: list,
+      values: const MapValues({'a/x': 10}),
+      progress: ChecklistProgress({
+        'A': {0},
+      }),
+    );
+    expect(after.toCheck, isEmpty);
+  });
+
+  test('a delay counts seconds from the clock the use case was given', () {
+    const text = '''
+sw_checklist:A
+sw_item:One|X:"a/x":>=0->DELAY_SEC(3)
+''';
+    final list = const AircraftWorkflowParser().parse(text).checklists.single;
+    var now = 100.0;
+    final timed = EvaluateItemConditionsUseCase(
+      const ConditionEvaluator(),
+      () => now,
+    );
+    const values = MapValues({'a/x': 1});
+    bool done() => timed
+        .evaluate(
+          checklist: list,
+          values: values,
+          progress: ChecklistProgress(),
+        )
+        .toCheck
+        .contains(0);
+    expect(done(), isFalse);
+    now = 102;
+    expect(done(), isFalse);
+    now = 103.5;
+    expect(done(), isTrue);
+  });

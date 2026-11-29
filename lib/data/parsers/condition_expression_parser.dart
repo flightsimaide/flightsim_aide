@@ -99,6 +99,13 @@ final _rangeAt = RegExp(r'^(.+?)\[(\d{1,6})\.\.(\d{1,6})\]$');
 const maxRangeElements = 128;
 final _wordAt = RegExp(r'[A-Za-z_][A-Za-z0-9_]*');
 
+/// `Name=` at the start of a step: a variable and the assignment sign (not
+/// `==`). Blanks do not count (`GRAMMAR.md` O12).
+final _assignAt = RegExp(r'([A-Za-z][A-Za-z0-9_]*)\s*=(?!=)');
+
+/// `DELAY_SEC(` at the start of an atom.
+final _delayAt = RegExp(r'DELAY_SEC\s*\(', caseSensitive: false);
+
 class _Scan {
   _Scan(this.s);
 
@@ -135,7 +142,7 @@ class _Scan {
       i++;
       c = parseRelationalOr();
     } else {
-      c = parseOr();
+      c = parseSteps();
     }
     skipBlanks();
     if (!atEnd) {
@@ -143,6 +150,48 @@ class _Scan {
       throw unexpected();
     }
     return c;
+  }
+
+  // ---- steps (GRAMMAR.md O12) ----
+
+  /// Steps joined by `->`. A single condition is returned as it is.
+  ItemCondition parseSteps() {
+    final steps = <SequenceStep>[];
+    while (true) {
+      steps.add(parseStep());
+      skipBlanks();
+      if (!peek('->')) break;
+      i += 2;
+      skipBlanks();
+      if (atEnd) throw _ParseError('missing step after "->"');
+    }
+    final only = steps.length == 1 ? steps.single : null;
+    if (only is ConditionStep) return only.condition;
+    return SequenceCondition(steps);
+  }
+
+  SequenceStep parseStep() {
+    skipBlanks();
+    final assign = _assignAt.matchAsPrefix(s, i);
+    if (assign != null) {
+      i = assign.end;
+      return CaptureStep(assign.group(1)!, parseExpr());
+    }
+    return ConditionStep(parseOr());
+  }
+
+  /// Whether the text after the `->` at the current position begins a new
+  /// step (a quoted name, `Name=` or `DELAY_SEC(`) and not another point of a
+  /// chain.
+  bool _stepFollows() {
+    var j = i + 2;
+    while (j < s.length && (s[j] == ' ' || s[j] == '	')) {
+      j++;
+    }
+    if (j >= s.length) return false;
+    if (s[j] == '"' || s[j] == "'") return true;
+    return _assignAt.matchAsPrefix(s, j) != null ||
+        _delayAt.matchAsPrefix(s, j) != null;
   }
 
   // ---- logic ----
@@ -172,15 +221,52 @@ class _Scan {
     skipBlanks();
     if (atEnd) throw _ParseError('missing condition');
     if (peek(')')) throw _ParseError('unexpected ")"');
-    if (peek('(')) {
-      i++;
-      final c = parseOr();
+    final start = i;
+    try {
+      if (peek('(')) {
+        i++;
+        final c = parseOr();
+        skipBlanks();
+        if (!peek(')')) throw _ParseError('unbalanced parentheses');
+        i++;
+        return c;
+      }
+      return parseAtom();
+    } on _ParseError {
+      // `DELAY_SEC(n)`, or a comparison of two expressions such as
+      // `(Both-Right)<=150` (GRAMMAR.md O12); the first error stands if the
+      // text is neither.
+      i = start;
+      final other = _expressionAtom();
+      if (other == null) rethrow;
+      return other;
+    }
+  }
+
+  ItemCondition? _expressionAtom() {
+    final start = i;
+    final delay = _delayAt.matchAsPrefix(s, i);
+    if (delay != null) {
+      i = delay.end;
+      skipBlanks();
+      final seconds = _numberAt.matchAsPrefix(s, i);
+      if (seconds == null) throw _ParseError('DELAY_SEC needs a number');
+      i = seconds.end;
       skipBlanks();
       if (!peek(')')) throw _ParseError('unbalanced parentheses');
       i++;
-      return c;
+      return DelayCondition(double.parse(seconds.group(0)!));
     }
-    return parseAtom();
+    try {
+      final left = parseExpr();
+      skipBlanks();
+      final op = parseCompareOp();
+      if (op == null) throw _ParseError('missing comparison');
+      return CompareCondition(left, op, parseExpr());
+    } on _ParseError {
+      i = start;
+      return null;
+    }
   }
 
   // ---- the relational form ":(a OP b)" ----
@@ -306,16 +392,23 @@ class _Scan {
       i++;
       return CrossingCondition(left, first, parseExpr());
     }
-    if (peek('->')) {
+    if (peek('->') && !_stepFollows()) {
       // `A->B`: the same crossing, written as an arrow (GRAMMAR.md O5).
       i += 2;
       final to = parseExpr();
       final more = <ValueExpr>[];
       skipBlanks();
-      while (peek('->')) {
+      while (peek('->') && !_stepFollows()) {
+        final arrow = i;
         i += 2;
-        more.add(parseExpr());
+        final point = parseExpr();
         skipBlanks();
+        if (peek('<') || peek('>') || peek('=') || peek('!')) {
+          // `->ABS(a-b)<=50` is the next step, not a point.
+          i = arrow;
+          break;
+        }
+        more.add(point);
       }
       return CrossingCondition(left, first, to, more);
     }
@@ -502,6 +595,11 @@ class _Scan {
       if (j < s.length && s[j] == '(') {
         return _call(name, j + 1);
       }
+      // A variable of the checklist run (GRAMMAR.md O12): a letter first.
+      if (RegExp(r'^[A-Za-z]').hasMatch(name)) {
+        i = word.end;
+        return VariableExpr(name);
+      }
       throw unexpected();
     }
     if ('&|):'.contains(c)) throw _ParseError('missing value');
@@ -509,10 +607,11 @@ class _Scan {
   }
 
   ValueExpr _call(String name, int argsStart) {
-    final (function, arity) = switch (name) {
+    final (function, arity) = switch (name.toLowerCase()) {
       'round' => (ConditionFunction.round, 1),
       'step' => (ConditionFunction.step, 1),
       'closer_than' => (ConditionFunction.closerThan, 3),
+      'abs' => (ConditionFunction.abs, 1),
       _ => throw _ParseError('unknown function "$name"'),
     };
     i = argsStart;
