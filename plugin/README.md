@@ -61,7 +61,6 @@ Which layout loads with the real plugin is still to be confirmed in the simulato
 
 - **Build.** It needs the MSFS SDK, which is **not** in this repository and is not redistributable here (its licence allows development of add-ons; whether a release binary may contain the SimConnect static library is still to be confirmed). Install the SDK, then run `plugin\build_msfs.ps1` (the folder comes from the `MSFS2024_SDK` environment variable, or `-Sdk <folder>`). The result is `plugin\build-msfs\flightsim_aide_msfs.exe`. The SimConnect library links the dynamic C++ runtime, so a PC needs the Visual C++ runtime. CI does not build it (no SDK); the logic that does not need SimConnect (`src/msfs_logic/`, `src/core/companion_beacon.*`) is built and tested with the other core tests.
 - **Install and remove.** `tools/platform/win/msfs_setup/` builds `FlightSimAide-MSFS-Setup.exe`, which puts the package `flightsimaide-checklists` into each simulator's `Community` folder and adds one marked block to its `EXE.xml`.
-- **AAO (since 0.9.0).** The companion answers `GET /v1/aao` (is AAO's web API on port 43380 up) and `POST /v1/aao-start` (runs `start_aao.ps1`, which sits next to the program and starts AAO as administrator; Windows asks on the sim's PC). Setup installs the script from `tools/platform/win/start_aao.ps1`. See `PROTOCOL.md` section 12.
 - **Run by hand** (for development): `flightsim_aide_msfs.exe --run --no-parent-watch --checklists <folder> --community <Community folder>`, with the simulator running (without the options it takes the folders next to itself). It has no window; its log is `%LOCALAPPDATA%\FlightSimAide\msfs-companion.log`. `--serve-only <seconds>` serves the hello and the beacon without the simulator.
 - **Watch it.** `dart run tools/stream_watch.dart http://127.0.0.1:18086 "L:ELECTRICAL_Switch_BATTERY_Bus_1" 2` prints the values of one name.
 
@@ -84,7 +83,7 @@ The contract script runs the same HTTP and stream cases against the Dart fake, `
 ## Install and troubleshooting (for users)
 
 1. Close X-Plane. Copy the `flightsim_aide` folder (from a release or your own build with `-DXPLANE_PLUGINS`) into `X-Plane/Resources/plugins/`, so that the file sits at `Resources/plugins/flightsim_aide/64/win.xpl` (`mac.xpl` or `lin.xpl` on macOS and Linux).
-2. Start X-Plane. In **Plugins > Plugin Admin** the entry "FlightSim Aide 0.9.0" (the name followed by the plugin version) should be enabled. `Log.txt` in the X-Plane folder has a line `flightsim_aide: listening on port 18086` (or a port up to 18093).
+2. Start X-Plane. In **Plugins > Plugin Admin** the entry "FlightSim Aide 0.10.0" (the name followed by the plugin version) should be enabled. `Log.txt` in the X-Plane folder has a line `flightsim_aide: listening on port 18086` (or a port up to 18093).
 3. Windows: when the firewall asks, allow X-Plane on **private networks**.
 4. Check from the phone or another computer on the same network: `curl http://<sim-ip>:18086/v1/hello` answers with a short JSON text that names the plugin and its port. Use the port from `Log.txt` if it is not 18086.
 

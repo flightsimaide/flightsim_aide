@@ -21,8 +21,7 @@ function Invoke-Vc([string]$line) {
 
 # The payload: what Setup writes into the package (path relative to it; keep = leave an existing file alone).
 $payload = @(
-  @{ file = $companion; path = 'companion\flightsim_aide_msfs.exe'; keep = $false },
-  @{ file = "$root\tools\platform\win\start_aao.ps1"; path = 'companion\start_aao.ps1'; keep = $false })
+  @{ file = $companion; path = 'companion\flightsim_aide_msfs.exe'; keep = $false })
 Get-ChildItem "$root\Documentation\Examples\msfs" -Filter '*_clist.txt' -ErrorAction SilentlyContinue | ForEach-Object {
   $payload += @{ file = $_.FullName; path = "checklists\$($_.Name)"; keep = $true }
 }

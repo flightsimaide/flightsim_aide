@@ -33,7 +33,6 @@
 #include <optional>
 #include <string>
 
-#include "aao_windows.h"
 #include "aircraft_tracker.h"
 #include "beacon_sender.h"
 #include "cache.h"
@@ -162,8 +161,7 @@ class Companion : public ChecklistChoice {
   explicit Companion(Options options)
       : options_(std::move(options)),
         files_(toUtf8(options_.checklists), toUtf8(options_.community)),
-        selector_(files_),
-        aao_(parentFolder(exePath()) + L"\\start_aao.ps1") {}
+        selector_(files_) {}
 
   int run();
 
@@ -184,7 +182,6 @@ class Companion : public ChecklistChoice {
   Options options_;
   FolderSelectorFiles files_;
   ChecklistSelector selector_;
-  WindowsAao aao_;
   std::mutex publishMutex_;  // one writer of the aircraft data at a time (sim thread or server thread)
   Cache cache_;
   ChecklistWatcher watcher_{cache_, nowMs};
@@ -219,7 +216,6 @@ bool Companion::startServer() {
   config.pluginVersion = pluginVersion();
   config.runId = runId_;
   config.choice = this;
-  config.aao = &aao_;
   server_ = std::make_unique<ServerLifecycle>(cache_, config);
   if (!server_->start()) {
     logLine(server_->failureReason());

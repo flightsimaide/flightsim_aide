@@ -6,13 +6,10 @@ import 'package:go_router/go_router.dart';
 
 import '../data/repositories/checklist/checklist_progress_repository.dart';
 import '../data/repositories/checklist/checklist_repository.dart';
-import '../data/repositories/flight_sim/aao_repository.dart';
 import '../data/repositories/flight_sim/flight_sim_repository.dart';
 import '../data/repositories/settings/settings_repository.dart';
-import '../ui/connection/cubit/aao_warning_cubit.dart';
 import '../ui/connection/cubit/connection_cubit.dart';
 import '../ui/connection/cubit/connection_dialog_cubit.dart';
-import '../ui/connection/widgets/aao_warning_host.dart';
 import '../ui/connection/widgets/connection_dialog_host.dart';
 import '../ui/connection/widgets/save_manual_ip_prompt.dart';
 import '../ui/core/widgets/app_navigation_bar.dart';
@@ -47,7 +44,6 @@ class AppShell extends StatelessWidget {
     final sim = _optional<FlightSimRepository>(context);
     final settings = _optional<SettingsRepository>(context);
     final connected = sim != null && settings != null;
-    final aao = _optional<AaoRepository>(context);
     return MultiBlocProvider(
       providers: [
         BlocProvider<HomeCubit>(
@@ -69,15 +65,6 @@ class AppShell extends StatelessWidget {
               runId: () => sim.runId,
             ),
           ),
-        if (connected && aao != null)
-          BlocProvider<AaoWarningCubit>(
-            lazy: false,
-            create: (context) => AaoWarningCubit(
-              connection: context.read<ConnectionCubit>(),
-              repository: aao,
-              enabled: () => settings.options.aaoWarning,
-            ),
-          ),
       ],
       child: _ShellEffects(
         child: _WithNavigationBar(
@@ -97,11 +84,7 @@ class AppShell extends StatelessWidget {
                   },
                   child: _ChecklistWatcher(
                     child: ConnectionDialogHost(
-                      child: aao == null
-                          ? SaveManualIpPrompt(child: child)
-                          : AaoWarningHost(
-                              child: SaveManualIpPrompt(child: child),
-                            ),
+                      child: SaveManualIpPrompt(child: child),
                     ),
                   ),
                 )

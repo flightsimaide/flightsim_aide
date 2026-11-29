@@ -88,18 +88,12 @@ class UserOptions extends Equatable {
   /// Whether the voice speaks for challenge rows (D-84). Off by default.
   static const voiceChallengesOption = BoolOption('voice_challenges', false);
 
-  /// Whether the app warns when Axis and Ohs (AAO) is not running on the
-  /// simulator's PC (Microsoft Flight Simulator). The app works without AAO;
-  /// the Stream Deck keys need it. On by default.
-  static const aaoWarningOption = BoolOption('aao_warning', true);
-
   /// The options the app ships.
   static const List<OptionDef<Object>> definitions = [
     streamRateHzOption,
     autoModeOption,
     voiceFlowsOption,
     voiceChallengesOption,
-    aaoWarningOption,
   ];
 
   final Map<OptionDef<Object>, Object> _values;
@@ -126,9 +120,6 @@ class UserOptions extends Equatable {
 
   /// Whether auto-check is on, as the user last chose it.
   bool get autoMode => get(autoModeOption);
-
-  /// Whether the AAO warning is on.
-  bool get aaoWarning => get(aaoWarningOption);
 
   /// Which kinds of row the voice speaks for.
   VoiceSettings get voice => VoiceSettings(

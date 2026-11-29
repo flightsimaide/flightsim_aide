@@ -9,7 +9,6 @@
 #include <thread>
 
 #include "cache.h"
-#include "aao_control.h"
 #include "checklist_choice.h"
 #include "http_types.h"
 #include "stream_hub.h"
@@ -43,9 +42,6 @@ struct ServerConfig {
   /// (`/v1/checklists`, `/v1/checklist-choice`). Null when there is nothing to pick from. Not owned;
   /// it must outlive the server.
   ChecklistChoice* choice = nullptr;
-  /// The companion's AAO check and start (`/v1/aao`, `/v1/aao-start`). Null
-  /// when there is no AAO to look after. Not owned; it must outlive the server.
-  AaoControl* aao = nullptr;
 };
 
 /// The HTTP and WebSocket server (plugin/PROTOCOL.md sections 3 to 7) on top

@@ -96,18 +96,6 @@ Response handleChecklistChoice(const Request& request, ChecklistChoice& choice) 
   return jsonResponse(request, 400, errorJson("bad_request", "Not understood."));
 }
 
-Response handleAao(const Request& request, AaoControl& aao) {
-  return jsonResponse(request, 200, aao.running() ? "{\"running\":true}" : "{\"running\":false}");
-}
-
-Response handleAaoStart(const Request& request, AaoControl& aao) {
-  std::string error;
-  if (!aao.start(&error)) {
-    return jsonResponse(request, 500, errorJson("start_failed", error.empty() ? "The start script could not be run." : error));
-  }
-  return jsonResponse(request, 200, "{\"ok\":true}");
-}
-
 Response handleChecklist(const Request& request, const CacheData& cache) {
   if (!cache.hasChecklist) {
     return jsonResponse(request, 404,
