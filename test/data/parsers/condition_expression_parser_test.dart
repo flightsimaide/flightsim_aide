@@ -57,6 +57,31 @@ void main() {
       expect(_ok('x:260:250'), CrossingCondition(_d('x'), _n(260), _n(250)));
     });
 
+    test('crossing A->B is the same as A:B', () {
+      expect(_ok('x:10->20'), _ok('x:10:20'));
+      expect(_ok('x:260 -> 250'), CrossingCondition(_d('x'), _n(260), _n(250)));
+      expect(_ok('x:-3->-5'), CrossingCondition(_d('x'), _n(-3), _n(-5)));
+      expect(_ok('"L:x":2->0.5'), CrossingCondition(_d('L:x'), _n(2), _n(0.5)));
+      expect(
+        _ok('"L:x":2->0.5&&"L:y":>50'),
+        AndCondition([
+          CrossingCondition(_d('L:x'), _n(2), _n(0.5)),
+          CompareCondition(_d('L:y'), CompareOp.greater, _n(50)),
+        ]),
+      );
+    });
+
+    test('subtraction still reads as before', () {
+      expect(
+        _ok('x:10-2'),
+        CompareCondition(
+          _d('x'),
+          CompareOp.equal,
+          BinaryExpr(ArithmeticOp.subtract, _n(10), _n(2)),
+        ),
+      );
+    });
+
     test('change operators', () {
       expect(_ok('x:+>5'), ChangeCondition(_d('x'), ChangeOp.rise, _n(5)));
       expect(_ok('x:-<5'), ChangeCondition(_d('x'), ChangeOp.fall, _n(5)));

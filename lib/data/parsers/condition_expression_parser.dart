@@ -306,6 +306,11 @@ class _Scan {
       i++;
       return CrossingCondition(left, first, parseExpr());
     }
+    if (peek('->')) {
+      // `A->B`: the same crossing, written as an arrow (GRAMMAR.md O5).
+      i += 2;
+      return CrossingCondition(left, first, parseExpr());
+    }
     return CompareCondition(left, op, first);
   }
 
@@ -362,7 +367,7 @@ class _Scan {
       if (peek('+') && !peek('+>')) {
         i++;
         left = BinaryExpr(ArithmeticOp.add, left, parseTerm());
-      } else if (peek('-') && !peek('-<')) {
+      } else if (peek('-') && !peek('-<') && !peek('->')) {
         i++;
         left = BinaryExpr(ArithmeticOp.subtract, left, parseTerm());
       } else {
