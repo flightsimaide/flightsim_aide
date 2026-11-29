@@ -190,7 +190,7 @@ void main() {
     test('keeps the gate and the condition of its item', () {
       final doc = _parser.parse(
         'sw_checklist:C\n'
-        'sw_switch:Switch|s|OFF\n'
+        'sw_switch:Switch|s|OFF\nsw_if|s|ON\n'
         'sw_item:Power|SET:sim/x:1\n'
         'sw_calculate:cruise|torque\n'
         'sw_end\n'

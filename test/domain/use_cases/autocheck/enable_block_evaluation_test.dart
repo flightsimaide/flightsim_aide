@@ -12,6 +12,7 @@ Checklist _list() => const AircraftWorkflowParser()
 sw_checklist:A
 sw_item:Before|ON:a/before:1
 sw_switch:Use GPU|gpu|OFF
+sw_if|gpu|ON
 sw_item:GPU|ON:a/gpu:1
 sw_item:GPU power|ON:a/power:1
 sw_else
@@ -147,7 +148,6 @@ sw_item:Two|X:a/two:+>1
       isEmpty,
     );
   });
-}
 
   test('a variable one item captured is read by the next, until Reset', () {
     const text = '''
@@ -201,3 +201,4 @@ sw_item:One|X:"a/x":>=0->DELAY_SEC(3)
     now = 103.5;
     expect(done(), isTrue);
   });
+}

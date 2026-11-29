@@ -17,6 +17,7 @@ const _text = '''
 sw_checklist:Start
 sw_item:Before|ON
 sw_switch:Use GPU|gpu|OFF
+sw_if|gpu|ON
 sw_item:GPU|ON
 sw_item:GPU power|ON
 sw_end

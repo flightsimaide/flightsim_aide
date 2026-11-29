@@ -10,6 +10,7 @@ const _text = '''
 sw_checklist:A
 sw_item:Before|ON
 sw_switch:Use GPU|gpu|OFF
+sw_if|gpu|ON
 sw_item:GPU|CONNECT
 sw_item:GPU power|ON
 sw_else
@@ -48,7 +49,7 @@ void main() {
 
   test('a switch whose default is ON starts on', () {
     final doc = const AircraftWorkflowParser().parse(
-      'sw_checklist:A\nsw_switch:X|a|ON\nsw_item:i\nsw_else\nsw_item:j\nsw_end',
+      'sw_checklist:A\nsw_switch:X|a|ON\nsw_if|a|ON\nsw_item:i\nsw_else\nsw_item:j\nsw_end',
     );
     final a = doc.checklists.single;
     final progress = ChecklistProgress();

@@ -50,7 +50,7 @@ void main() {
         'sw_item:X|ON\n'
         'sw_item_details:More\n'
         'sw_iteminfo:Note\n'
-        'sw_switch:Use GPU|gpu|ON\n'
+        'sw_switch:Use GPU|gpu|ON\nsw_if|gpu|ON\n'
         'sw_end\n'
         'sw_challenge: OFF',
       );
@@ -153,7 +153,7 @@ void main() {
         'warning at its OFF', () {
       final doc = parse(
         'sw_checklist:A\n'
-        'sw_switch:Use GPU|gpu|ON\n'
+        'sw_switch:Use GPU|gpu|ON\nsw_if|gpu|ON\n'
         'sw_challenge: ON\n'
         'sw_item:In|ON\n'
         'sw_else\n'
@@ -165,7 +165,7 @@ void main() {
       final list = doc.checklists.single.items;
       expect(list.map((i) => i.challenge), [false, true, false, false]);
       expect(doc.warnings, [
-        'Line 5: sw_challenge crosses a switch block; '
+        'Line 6: sw_challenge crosses a switch block; '
             'closed at the block boundary',
       ]);
     });
@@ -174,7 +174,7 @@ void main() {
       final doc = parse(
         'sw_checklist:A\n'
         'sw_challenge: ON\n'
-        'sw_switch:Use GPU|gpu|ON\n'
+        'sw_switch:Use GPU|gpu|ON\nsw_if|gpu|ON\n'
         'sw_item:In|ON\n'
         'sw_else\n'
         'sw_item:Out|ON\n'
@@ -191,7 +191,7 @@ void main() {
       final doc = parse(
         'sw_checklist:A\n'
         'sw_challenge: ON\n'
-        'sw_switch:Use GPU|gpu|ON\n'
+        'sw_switch:Use GPU|gpu|ON\nsw_if|gpu|ON\n'
         'sw_item:In|ON\n'
         'sw_challenge: OFF\n'
         'sw_item:Still in the branch|ON\n'
@@ -203,7 +203,7 @@ void main() {
         false,
       ]);
       expect(doc.warnings, [
-        'Line 5: sw_challenge crosses a switch block; '
+        'Line 6: sw_challenge crosses a switch block; '
             'closed at the block boundary',
       ]);
     });
@@ -211,7 +211,7 @@ void main() {
     test('a block inside a branch and closed in it is fine', () {
       final doc = parse(
         'sw_checklist:A\n'
-        'sw_switch:Use GPU|gpu|ON\n'
+        'sw_switch:Use GPU|gpu|ON\nsw_if|gpu|ON\n'
         'sw_challenge: ON\n'
         'sw_item:In|ON\n'
         'sw_challenge: OFF\n'

@@ -408,7 +408,7 @@ Result: PASS | 2026-11-05 | Windows 11 desktop | X-Plane 12.4.4, plugin 0.2.0 | 
 
 ## AC-54
 
-**Steps (switch).** Aircraft with a checklist that has a switch, for example the Thranda PC-12 with `sw_switch:Using GPU|gpu|OFF` in Before start and an `sw_if|gpu|ON` block in a later checklist.
+**Steps (switch).** Aircraft with a checklist that has a switch, for example the Thranda PC-12 with `sw_switch:Using GPU|gpu|OFF` followed by `sw_if|gpu|ON` in Before start, and another `sw_if|gpu|ON` block in a later checklist.
 1. Open the checklist with Auto on. The `Using GPU` row has a check circle at the left, a `manual item` pill and a switch that is off; auto-check stops there and does not tick it or pass it. The ON branch is not shown at all (no grey rows) and the count (`n/N`) includes the row and the OFF branch but not the ON branch.
 2. Press Check until the hidden items would be next: it passes over them. Tapping the row ticks it; the switch does not move.
 3. Turn the switch on: the OFF branch disappears, the ON branch appears and the total changes. Tick one of the ON items (or let auto tick it).

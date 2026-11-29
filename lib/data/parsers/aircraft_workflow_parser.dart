@@ -137,7 +137,8 @@ class AircraftWorkflowParser {
       openLine = number;
     }
 
-    // `sw_switch:Label|id|ON` and `sw_if|id|ON`.
+    // `sw_switch:Label|id|ON` adds the switch row and opens no block; `sw_if|id|ON`
+    // opens a block on a switch (D-97).
     void startBlock(int number, String keyword, String value) {
       final items = currentItems;
       if (items == null) {
@@ -146,7 +147,8 @@ class AircraftWorkflowParser {
       }
       if (openSwitch != null || ignoredBlocks > 0) {
         warnings.add('Line $number: $keyword inside another block; ignored');
-        ignoredBlocks++;
+        // Only a `sw_if` has an `sw_end` of its own to swallow.
+        if (keyword != 'sw_switch') ignoredBlocks++;
         return;
       }
       final parts = value.split('|');
@@ -170,12 +172,11 @@ class AircraftWorkflowParser {
           : null;
       if (row != null && row.label.isEmpty) {
         warnings.add('Line $number: sw_switch has no label; ignored');
-        ignoredBlocks++;
         return;
       }
       if (id.isEmpty) {
         warnings.add('Line $number: $keyword has no switch id; ignored');
-        ignoredBlocks++;
+        if (row == null) ignoredBlocks++;
         return;
       }
       final key = id.toLowerCase();
@@ -191,7 +192,6 @@ class AircraftWorkflowParser {
           'Line $number: duplicate switch "$key"; first definition kept, '
           'no switch row',
         );
-        openBlock(number, keyword, known, true);
         return;
       }
       final def = SwitchDef(
@@ -204,7 +204,6 @@ class AircraftWorkflowParser {
             ? _asChallenge(_withSwitch(row, def))
             : _withSwitch(row, def),
       );
-      openBlock(number, keyword, def, true);
     }
 
     // A challenge block that opened inside the switch block now ending, or
@@ -264,7 +263,7 @@ class AircraftWorkflowParser {
       } else if (ignoredBlocks > 0) {
         // The ignored block was already reported.
       } else if (openSwitch == null) {
-        warnings.add('Line $number: sw_else without sw_if or sw_switch');
+        warnings.add('Line $number: sw_else without sw_if');
       } else if (openInElse) {
         warnings.add('Line $number: second sw_else in a block; ignored');
       } else {
@@ -279,7 +278,7 @@ class AircraftWorkflowParser {
       } else if (ignoredBlocks > 0) {
         ignoredBlocks--;
       } else if (openSwitch == null) {
-        warnings.add('Line $number: sw_end without sw_if or sw_switch');
+        warnings.add('Line $number: sw_end without sw_if');
       } else {
         cutChallengeAtBoundary(number);
         openSwitch = null;

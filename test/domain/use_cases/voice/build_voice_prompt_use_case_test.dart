@@ -82,7 +82,7 @@ void main() {
 
     test('an item hidden by a switch is passed', () {
       final c = list(
-        'sw_switch:GPU|gpu|OFF\nsw_item:Connect GPU|ON\nsw_else\n'
+        'sw_switch:GPU|gpu|OFF\nsw_if|gpu|ON\nsw_item:Connect GPU|ON\nsw_else\n'
         'sw_item:Nothing|ON\nsw_end',
       );
       expect(after(c, done([0])).waitingFor, 2);
