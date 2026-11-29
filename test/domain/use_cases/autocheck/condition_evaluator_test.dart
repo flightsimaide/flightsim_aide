@@ -272,6 +272,48 @@ void main() {
     });
   });
 
+  group('chain a->b->c->d (O11)', () {
+    CrossingCondition chain(List<double> p) => CrossingCondition(
+      _d('x'),
+      _n(p[0]),
+      _n(p[1]),
+      [for (final v in p.skip(2)) _n(v)],
+    );
+    List<Tri> run(CrossingCondition c, List<double?> xs) {
+      final s = ConditionState();
+      return [
+        for (final x in xs) _eval.evaluate(c, MapValues({'x': x}), s),
+      ];
+    }
+
+    final twice = chain([1700, 1000, 1700, 1000]);
+
+    test('two drops in order are met only after the second', () {
+      expect(run(twice, [1800, 900, 1800, 900]), [
+        Tri.notMet,
+        Tri.notMet,
+        Tri.notMet,
+        Tri.met,
+      ]);
+    });
+
+    test('one drop is not enough', () {
+      expect(run(twice, [1800, 900, 950, 900]), everyElement(Tri.notMet));
+    });
+
+    test('the second drop must come after the climb back', () {
+      expect(run(twice, [1800, 900, 1500, 900]), everyElement(Tri.notMet));
+    });
+
+    test('a chain of two points is the plain crossing', () {
+      expect(run(chain([10, 20]), [5, 15, 25]), [
+        Tri.notMet,
+        Tri.notMet,
+        Tri.met,
+      ]);
+    });
+  });
+
   test('every atom is evaluated each time, so a later atom keeps its memory', () {
     // (a == 1) || (b changes by more than 5): b's baseline starts at the first
     // call although the first part already decides.

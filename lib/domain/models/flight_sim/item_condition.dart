@@ -253,10 +253,16 @@ final class RangeCondition extends ItemCondition {
 }
 
 /// `left:from:to`: a crossing from beyond `from` to beyond `to` (O5). Needs
-/// memory.
+/// memory. `left:a->b->c->d` is a chain (O11): the crossings a to b, b to c
+/// and c to d one after the other; [more] holds the points after [to].
 final class CrossingCondition extends ItemCondition {
   /// Creates the node.
-  const CrossingCondition(this.left, this.from, this.to);
+  const CrossingCondition(
+    this.left,
+    this.from,
+    this.to, [
+    this.more = const [],
+  ]);
 
   /// The left.
   final ValueExpr left;
@@ -267,15 +273,19 @@ final class CrossingCondition extends ItemCondition {
   /// The to.
   final ValueExpr to;
 
+  /// The points after [to] of a chain, in order. Empty for a plain crossing.
+  final List<ValueExpr> more;
+
   @override
   Iterable<Dataref> get allSignals => [
     ...left.signals,
     ...from.signals,
     ...to.signals,
+    for (final point in more) ...point.signals,
   ];
 
   @override
-  List<Object?> get props => [left, from, to];
+  List<Object?> get props => [left, from, to, more];
 }
 
 /// The change operators.

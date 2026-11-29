@@ -51,6 +51,7 @@ class ConditionState {
 
   final Map<int, double?> _baselines = {};
   final Map<int, _Cross> _crossings = {};
+  final Map<int, int> _stages = {};
 }
 
 /// Evaluates conditions. Pure apart from the [ConditionState] it is given.
@@ -104,13 +105,17 @@ class ConditionEvaluator {
         final hi = evaluateExpr(high, values);
         if (x == null || lo == null || hi == null) return Tri.unknown;
         return _tri(lo <= x && x <= hi);
-      case CrossingCondition(:final left, :final from, :final to):
+      case CrossingCondition(:final left, :final from, :final to, :final more):
         final key = counter.next();
         final x = evaluateExpr(left, values);
-        final a = evaluateExpr(from, values);
-        final b = evaluateExpr(to, values);
-        if (x == null || a == null || b == null) return Tri.unknown;
-        return _tri(_crossing(state, key, x, a, b));
+        if (x == null) return Tri.unknown;
+        final points = <double>[];
+        for (final point in [from, to, ...more]) {
+          final v = evaluateExpr(point, values);
+          if (v == null) return Tri.unknown;
+          points.add(v);
+        }
+        return _tri(_crossing(state, key, x, points));
       case ChangeCondition(:final left, :final op, :final amount):
         final key = counter.next();
         final x = evaluateExpr(left, values);
@@ -145,9 +150,16 @@ class ConditionEvaluator {
     return _tri(met);
   }
 
-  /// The crossing state machine of the plugin (`checkTrig`, O5).
-  bool _crossing(ConditionState state, int key, double x, double a, double b) {
+  /// The crossing state machine of the plugin (`checkTrig`, O5). A chain of
+  /// more than two [points] runs one crossing after the other (O11): when a
+  /// stage fires, the next one is armed at once, because the value is then on
+  /// the side the next crossing starts from. Only the last stage is true.
+  bool _crossing(ConditionState state, int key, double x, List<double> points) {
+    var stage = state._stages[key] ?? 0;
     var s = state._crossings[key] ?? _Cross.none;
+    final last = points.length - 2;
+    final a = points[stage];
+    final b = points[stage + 1];
     if (a < b) {
       switch (s) {
         case _Cross.none || _Cross.trig:
@@ -163,8 +175,13 @@ class ConditionEvaluator {
           if (x <= b) s = _Cross.trig;
       }
     }
+    if (s == _Cross.trig && stage < last) {
+      stage++;
+      s = _Cross.init;
+    }
+    state._stages[key] = stage;
     state._crossings[key] = s;
-    return s == _Cross.trig;
+    return s == _Cross.trig && stage == last;
   }
 
   /// The number an expression stands for, or null when a dataref it reads has

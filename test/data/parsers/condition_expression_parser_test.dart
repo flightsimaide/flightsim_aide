@@ -71,6 +71,17 @@ void main() {
       );
     });
 
+    test('a chain a->b->c->d is one crossing with more points', () {
+      expect(
+        _ok('"L:x":1700->1000->1700->1000'),
+        CrossingCondition(_d('L:x'), _n(1700), _n(1000), [_n(1700), _n(1000)]),
+      );
+      expect(
+        _ok('x:1->2->3'),
+        CrossingCondition(_d('x'), _n(1), _n(2), [_n(3)]),
+      );
+    });
+
     test('subtraction still reads as before', () {
       expect(
         _ok('x:10-2'),

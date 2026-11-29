@@ -309,7 +309,15 @@ class _Scan {
     if (peek('->')) {
       // `A->B`: the same crossing, written as an arrow (GRAMMAR.md O5).
       i += 2;
-      return CrossingCondition(left, first, parseExpr());
+      final to = parseExpr();
+      final more = <ValueExpr>[];
+      skipBlanks();
+      while (peek('->')) {
+        i += 2;
+        more.add(parseExpr());
+        skipBlanks();
+      }
+      return CrossingCondition(left, first, to, more);
     }
     return CompareCondition(left, op, first);
   }
