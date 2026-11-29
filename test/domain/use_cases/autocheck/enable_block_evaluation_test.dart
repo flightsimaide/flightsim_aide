@@ -110,4 +110,41 @@ sw_item:Two|X:a/two:+>1
     );
     expect(result.toCheck, {0});
   });
+
+  test('resetFrom makes a crossing that fired arm again from that item on', () {
+    const text = '''
+sw_checklist:A
+sw_item:One|X:a/one:2->0.5
+sw_item:Two|X:a/two:+>1
+''';
+    final list = const AircraftWorkflowParser().parse(text).checklists.single;
+    final progress = ChecklistProgress();
+    // The speed goes above 2 and falls: the crossing fires.
+    useCase.evaluate(
+      checklist: list,
+      values: const MapValues({'a/one': 5, 'a/two': 0}),
+      progress: progress,
+    );
+    final fired = useCase.evaluate(
+      checklist: list,
+      values: const MapValues({'a/one': 0, 'a/two': 0}),
+      progress: progress,
+    );
+    expect(fired.toCheck, contains(0));
+    // Unticked: without a reset the fired crossing would tick it again at once.
+    const still = MapValues({'a/one': 0, 'a/two': 0});
+    expect(
+      useCase
+          .evaluate(checklist: list, values: still, progress: progress)
+          .toCheck,
+      contains(0),
+    );
+    useCase.resetFrom('A', 0);
+    expect(
+      useCase
+          .evaluate(checklist: list, values: still, progress: progress)
+          .toCheck,
+      isEmpty,
+    );
+  });
 }

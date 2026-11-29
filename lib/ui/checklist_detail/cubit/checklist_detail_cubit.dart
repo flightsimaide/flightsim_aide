@@ -250,6 +250,9 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
       _checklistName,
       index,
     );
+    // An untick starts the conditions again from this item on (a crossing that
+    // already fired must not tick it again at once).
+    if (!ticking) _autoCheck.resetFrom(_checklistName, index);
     if (!ticking && _auto) {
       // An untick in auto mode would be undone at once by the sim value, so
       // it switches this checklist to manual for the session, as Reset does.

@@ -67,6 +67,18 @@ class EvaluateItemConditionsUseCase {
     }
   }
 
+  /// Forgets the memory of item [index] and every later item of checklist
+  /// [name]: when the pilot unticks an item the conditions from there on start
+  /// again, so a crossing that already fired cannot tick the item at once.
+  void resetFrom(String name, int index) {
+    _states.removeWhere((key, _) {
+      final at = key.indexOf('\u0000');
+      if (at < 0 || key.substring(0, at) != name) return false;
+      final n = int.tryParse(key.substring(at + 1));
+      return n != null && n >= index;
+    });
+  }
+
   String _key(Checklist checklist, int index) =>
       '${checklist.name}\u0000$index';
 
