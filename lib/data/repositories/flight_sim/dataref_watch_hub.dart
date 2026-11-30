@@ -74,6 +74,13 @@ class DatarefWatchHub {
       _refs[name] = (_refs[name] ?? 0) + 1;
     }
     if (changed) _resubscribe();
+    // A name another watch already has keeps its value, and an unchanged value
+    // is not sent again. Tell the new watch what is known, once, or it would
+    // wait for a change that may never come.
+    watch.fresh = {
+      for (final d in watch.datarefs)
+        if (_latest.containsKey(d.wireName)) d.wireName,
+    };
     watch.unavailable = _unavailableOf(watch);
     return watch;
   }
@@ -159,13 +166,15 @@ class DatarefWatchHub {
   }
 
   void _flush() {
-    if (_dirty.isEmpty) return;
+    if (_dirty.isEmpty && !_watches.any((w) => w.fresh.isNotEmpty)) return;
     final dirty = Set<String>.of(_dirty);
     _dirty.clear();
     for (final w in List.of(_watches)) {
+      final fresh = w.fresh;
+      w.fresh = {};
       final batch = <Dataref, DatarefValue>{
         for (final d in w.datarefs)
-          if (dirty.contains(d.wireName))
+          if (dirty.contains(d.wireName) || fresh.contains(d.wireName))
             d: _latest[d.wireName] ?? const DatarefValue.unknown(),
       };
       if (batch.isNotEmpty) w.push(batch);
@@ -217,6 +226,10 @@ class _Watch implements DatarefWatch {
   final _batches = StreamController<Map<Dataref, DatarefValue>>.broadcast();
   final _unavailableChanges = StreamController<Set<Dataref>>.broadcast();
   bool _released = false;
+
+  /// Names whose value was already known when the watch opened and has not been
+  /// sent to it yet.
+  Set<String> fresh = {};
 
   @override
   Set<Dataref> unavailable = {};

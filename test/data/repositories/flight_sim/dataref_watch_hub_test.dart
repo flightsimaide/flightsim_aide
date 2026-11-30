@@ -106,6 +106,27 @@ void main() {
       expect(w.current[_rpm]!.number, 1100);
     });
 
+    test('a watch opened later gets the values already known, once', () async {
+      final first = hub.watch([_rpm, _oil]);
+      send('a/rpm', 1000);
+      send('a/oil', 40);
+      clock.advance(const Duration(milliseconds: 200));
+      // The next screen opens before the old one is gone, and its names are
+      // the same ones. Nothing changes after that, yet it must be told.
+      final second = hub.watch([_rpm, _fuel]);
+      first.release();
+      final batches = <Map<Dataref, DatarefValue>>[];
+      second.batches.listen(batches.add);
+      clock.advance(const Duration(milliseconds: 200));
+      await Future<void>.delayed(Duration.zero);
+      expect(batches, hasLength(1));
+      expect(batches.single.keys, [_rpm]);
+      expect(batches.single[_rpm]!.number, 1000);
+      clock.advance(const Duration(milliseconds: 400));
+      await Future<void>.delayed(Duration.zero);
+      expect(batches, hasLength(1));
+    });
+
     test('an unchanged value is not sent again', () async {
       final w = hub.watch([_rpm]);
       final batches = <Map<Dataref, DatarefValue>>[];
