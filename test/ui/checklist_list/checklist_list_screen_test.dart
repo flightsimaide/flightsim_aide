@@ -7,7 +7,9 @@ import 'package:flightsim_aide/domain/models/checklist/checklist_item.dart';
 import 'package:flightsim_aide/routing/router.dart';
 import 'package:flightsim_aide/routing/routes.dart';
 import 'package:flightsim_aide/ui/checklist_detail/widgets/checklist_detail_screen.dart';
+import 'package:flightsim_aide/ui/checklist_list/widgets/checklist_list_screen.dart';
 import 'package:flightsim_aide/ui/checklist_list/widgets/checklist_list_tile.dart';
+import 'package:flightsim_aide/ui/checklist_list/widgets/checklist_progress_marker.dart';
 import 'package:flightsim_aide/ui/core/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -144,6 +146,88 @@ void main() {
         expect(find.text('0 / 2'), findsNothing);
       },
     );
+
+    testWidgets('Reset is off while nothing is ticked', (tester) async {
+      await pump(tester, _doc());
+      final button = tester.widget<FilledButton>(find.byKey(listResetKey));
+      expect(button.onPressed, isNull);
+    });
+
+    testWidgets('Reset asks first, and Cancel keeps the ticks', (tester) async {
+      await pump(tester, _doc());
+      progress.toggle('a', 0);
+      await tester.pump();
+      await tester.tap(find.byKey(listResetKey));
+      await tester.pumpAndSettle();
+      expect(find.text('Reset all checklists?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 2'), findsOneWidget);
+    });
+
+    testWidgets('Reset clears every checklist after the confirm', (
+      tester,
+    ) async {
+      await pump(tester, _doc());
+      progress.toggle('a', 0);
+      progress.toggle('b', 0);
+      await tester.pump();
+      expect(find.text('1 / 2'), findsOneWidget);
+      await tester.tap(find.byKey(listResetKey));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Reset'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0 / 2'), findsOneWidget);
+      expect(find.text('0 / 1'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byKey(listResetKey)).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('each tile shows empty, yellow or green by its progress', (
+      tester,
+    ) async {
+      await pump(tester, _doc());
+      List<ChecklistProgressLevel> levels() => [
+        for (final m in tester.widgetList<ChecklistProgressMarker>(
+          find.byType(ChecklistProgressMarker),
+        ))
+          m.level,
+      ];
+      expect(levels(), List.filled(3, ChecklistProgressLevel.none));
+      progress.toggle('a', 0);
+      progress.toggle('b', 0);
+      await tester.pump();
+      expect(levels(), [
+        ChecklistProgressLevel.partial,
+        ChecklistProgressLevel.complete,
+        ChecklistProgressLevel.none,
+      ]);
+    });
+
+    testWidgets('tapping a filled circle resets that checklist only', (
+      tester,
+    ) async {
+      await pump(tester, _doc());
+      progress.toggle('a', 0);
+      progress.toggle('b', 0);
+      await tester.pump();
+      final markers = find.byKey(ChecklistListTile.resetMarkerKey);
+      await tester.tap(markers.at(2)); // empty: nothing happens
+      await tester.pump();
+      expect(find.text('1 / 2'), findsOneWidget);
+      await tester.tap(markers.at(0));
+      await tester.pump();
+      expect(find.text('0 / 2'), findsOneWidget);
+      expect(find.text('1 / 1'), findsOneWidget);
+      expect(find.text('Complete'), findsOneWidget);
+    });
 
     testWidgets('counts refresh after returning from detail', (tester) async {
       await pump(tester, _doc());

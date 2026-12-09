@@ -210,6 +210,8 @@ class ChecklistProgress {
 ##### Checklist list screen
 - One tile per checklist showing its title and progress (for example `4 / 9`).
 - Tapping a tile opens it.
+- Each tile starts with a round marker: an empty ring when nothing is ticked, a yellow circle with an exclamation mark when some items are ticked, a green circle with a check when all are (D-98). The mark is black or white by contrast.
+- A bottom bar has one Reset button for every checklist. It is off while nothing is ticked or skipped, asks first ("Reset all checklists?") and then clears every tick and skip and puts the switches back to their defaults. Auto and Manual are not touched: they belong to the checklist pages.
 
 ##### Checklist screen
 - **Item rows:** each check item has a checkbox, the label on the left, and the result on the right, similar to XChecklist's layout. Note items render as a section header with no checkbox.

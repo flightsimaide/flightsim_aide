@@ -273,6 +273,66 @@ void main() {
     );
   });
 
+  group('resetAll', () {
+    blocTest<ChecklistListCubit, ChecklistListState>(
+      'clears every checklist',
+      build: build,
+      act: (c) async {
+        c.load();
+        progress.toggle('a', 1);
+        progress.toggle('b', 1);
+        await _settle();
+        c.resetAll();
+        await _settle();
+      },
+      verify: (c) {
+        expect(progress.resetAllCount, 1);
+        final state = c.state as ChecklistListLoaded;
+        expect(state.items.first, _sum('a', 0, 2));
+        expect(state.items.last, _sum('b', 0, 1));
+      },
+    );
+
+    blocTest<ChecklistListCubit, ChecklistListState>(
+      'leaves Auto and Manual alone',
+      build: build,
+      act: (c) async {
+        c.load();
+        progress.setManual('a', manual: true);
+        progress.toggle('a', 1);
+        await _settle();
+        c.resetAll();
+        await _settle();
+      },
+      verify: (c) {
+        expect(progress.isManual('a'), isTrue);
+        expect(progress.isManual('b'), isFalse);
+      },
+    );
+  });
+
+  group('resetChecklist', () {
+    blocTest<ChecklistListCubit, ChecklistListState>(
+      'clears only that checklist and leaves Manual alone',
+      build: build,
+      act: (c) async {
+        c.load();
+        progress.setManual('a', manual: true);
+        progress.toggle('a', 1);
+        progress.toggle('b', 1);
+        await _settle();
+        c.resetChecklist('a');
+        await _settle();
+      },
+      verify: (c) {
+        final state = c.state as ChecklistListLoaded;
+        expect(state.items.first, _sum('a', 0, 2));
+        expect(state.items.last, _sum('b', 1, 1));
+        expect(progress.isManual('a'), isTrue);
+      },
+    );
+  });
+
   group('subscriptions', () {
     late _StubChecklistRepository checklists;
     late _StubProgressRepository progresses;

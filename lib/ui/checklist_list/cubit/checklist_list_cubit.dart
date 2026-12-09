@@ -47,6 +47,15 @@ class ChecklistListCubit extends Cubit<ChecklistListState> {
     }
   }
 
+  /// Clears every checklist: all ticks and skips, and the switches back to
+  /// their defaults, as for a newly loaded file. Auto and Manual are not
+  /// touched: they belong to the checklist pages.
+  void resetAll() => _progressRepository.resetAll();
+
+  /// Clears checklist [name] only: its ticks and skips. Like [resetAll] it
+  /// leaves Auto and Manual alone.
+  void resetChecklist(String name) => _progressRepository.reset(name);
+
   void _setDocument(ChecklistDocument? document) {
     _document = document;
     _warningsDismissed = false;

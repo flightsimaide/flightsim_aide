@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/widgets/status_pill.dart';
 import '../cubit/checklist_list_state.dart';
+import 'checklist_progress_marker.dart';
 
 /// One row of the checklist list: title, progress and a completion marker.
 class ChecklistListTile extends StatelessWidget {
@@ -9,6 +10,7 @@ class ChecklistListTile extends StatelessWidget {
   const ChecklistListTile({
     required this.summary,
     required this.onTap,
+    this.onReset,
     super.key,
   });
 
@@ -18,8 +20,20 @@ class ChecklistListTile extends StatelessWidget {
   /// Called when the tile is tapped.
   final VoidCallback onTap;
 
+  /// Called when the marker is tapped on a checklist with ticked items, to
+  /// clear that checklist. Tapping the empty circle does nothing.
+  final VoidCallback? onReset;
+
+  /// Key of the tappable marker area.
+  static const resetMarkerKey = ValueKey<String>('tile-reset-marker');
+
   @override
   Widget build(BuildContext context) {
+    final level = progressLevel(
+      done: summary.done,
+      isComplete: summary.isComplete,
+    );
+    final canReset = level != ChecklistProgressLevel.none && onReset != null;
     return Semantics(
       container: true,
       button: true,
@@ -31,6 +45,17 @@ class ChecklistListTile extends StatelessWidget {
       onTap: onTap,
       child: ListTile(
         minTileHeight: 48,
+        leading: GestureDetector(
+          key: resetMarkerKey,
+          behavior: HitTestBehavior.opaque,
+          // An empty circle swallows the tap: nothing happens.
+          onTap: canReset ? onReset : () {},
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(child: ChecklistProgressMarker(level: level)),
+          ),
+        ),
         title: Text(summary.title),
         subtitle: Wrap(
           spacing: 12,

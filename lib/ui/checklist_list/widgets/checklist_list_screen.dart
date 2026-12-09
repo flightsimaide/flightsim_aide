@@ -83,11 +83,78 @@ class _LoadedBody extends StatelessWidget {
               return ChecklistListTile(
                 summary: summary,
                 onTap: () => context.push(Routes.detailPath(summary.name)),
+                onReset: () => context
+                    .read<ChecklistListCubit>()
+                    .resetChecklist(summary.name),
               );
             },
           ),
         ),
+        _ResetBar(
+          onReset: state.items.any((i) => i.done + i.skipped > 0)
+              ? () => _confirmResetAll(context)
+              : null,
+        ),
       ],
+    );
+  }
+}
+
+/// Finds the bottom Reset button, for tests.
+const listResetKey = ValueKey<String>('list-reset-button');
+
+/// Asks, then clears every checklist.
+Future<void> _confirmResetAll(BuildContext context) async {
+  final cubit = context.read<ChecklistListCubit>();
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Reset all checklists?'),
+      content: const Text(
+        'This clears every check in every checklist and puts the switches '
+        'back to their defaults.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Reset'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed ?? false) cubit.resetAll();
+}
+
+/// The bottom bar of the list: one Reset for every checklist, in the theme's
+/// button colours like Reset on a checklist page.
+class _ResetBar extends StatelessWidget {
+  const _ResetBar({required this.onReset});
+
+  /// Null when nothing is ticked or skipped.
+  final VoidCallback? onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: FilledButton(
+          key: listResetKey,
+          onPressed: onReset,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          child: const Text('Reset'),
+        ),
+      ),
     );
   }
 }
