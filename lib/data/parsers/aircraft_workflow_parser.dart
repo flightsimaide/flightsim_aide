@@ -631,11 +631,8 @@ class AircraftWorkflowParser {
           var item = switch (kv.keyword) {
             'sw_item' || 'sw_item_c' => _parseCheckItem(value),
             'sw_iteminfo' => _parseCheckItem(value, ChecklistItemType.note),
-            'sw_item_details' || 'sw_item_details_c' => _buildItem(
-              ChecklistItemType.details,
-              value,
-              '',
-            ),
+            'sw_item_details' || 'sw_item_details_c' || 'sw_item_expanded' =>
+              _buildItem(ChecklistItemType.details, value, ''),
             'sw_item_heading' || 'sw_item_heading_c' => _parseHeading(value),
             'sw_remark' => _buildItem(ChecklistItemType.note, value, ''),
             _ => _parseNote(value),
@@ -1179,6 +1176,7 @@ const _itemKeywords = {
   'sw_item_c',
   'sw_item_details',
   'sw_item_details_c',
+  'sw_item_expanded',
   'sw_item_heading',
   'sw_item_heading_c',
   'sw_itemvoid',

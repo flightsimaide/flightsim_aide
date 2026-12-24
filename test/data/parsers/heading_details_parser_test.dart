@@ -139,4 +139,36 @@ void main() {
       expect(doc.warnings, ['Line 2: details has no text']);
     });
   });
+
+  group('sw_item_expanded (D-102: the rules of sw_item_details for now)', () {
+    test('is a details line holding the whole text', () {
+      final item = items('sw_item_expanded:Hold TEST: check A, B.').single;
+      expect(item.type, ChecklistItemType.details);
+      expect(item.label, 'Hold TEST: check A, B.');
+      expect(item.result, '');
+      expect(item.condition, isNull);
+    });
+
+    test('stays in file order, after its item, with no warning', () {
+      final doc = const AircraftWorkflowParser().parse(
+        'sw_checklist:A\nsw_item:Door|CLOSED\nsw_item_expanded:Look.\n'
+        'sw_item_expanded:Again.\nsw_item:B|C',
+      );
+      expect(doc.checklists.single.items.map((i) => i.type), [
+        ChecklistItemType.check,
+        ChecklistItemType.details,
+        ChecklistItemType.details,
+        ChecklistItemType.check,
+      ]);
+      expect(doc.warnings, isEmpty);
+    });
+
+    test('an empty expanded line is skipped and warned', () {
+      final doc = const AircraftWorkflowParser().parse(
+        'sw_checklist:A\nsw_item_expanded:\nsw_item:K|V',
+      );
+      expect(doc.checklists.single.items.map((i) => i.label), ['K']);
+      expect(doc.warnings, ['Line 2: details has no text']);
+    });
+  });
 }
