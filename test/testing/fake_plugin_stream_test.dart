@@ -87,10 +87,27 @@ void main() {
       final c = await connect();
       sub(c, 1, _onGround, 20);
       await c.next({'op': 'subscribed'});
+      // Only changed values are sent, so the value changes all the time.
+      final bump = Timer.periodic(const Duration(milliseconds: 5), (_) {
+        server.stream.setSignal(
+          _onGround,
+          server.stream.signals[_onGround]! + 1,
+        );
+      });
+      addTearDown(bump.cancel);
       await Future<void>.delayed(const Duration(milliseconds: 1000));
+      bump.cancel();
       final n = c.frames.where((f) => f['op'] == 'values').length;
       expect(n, inInclusiveRange(15, 22));
       expect(c.frames.firstWhere((f) => f['op'] == 'values')['v'], {'1': 1});
+    });
+
+    test('an unchanged value is sent once', () async {
+      final c = await connect();
+      sub(c, 1, _onGround, 20);
+      await c.next({'op': 'subscribed'});
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(c.frames.where((f) => f['op'] == 'values'), hasLength(1));
     });
 
     test('unsubscribe stops values', () async {

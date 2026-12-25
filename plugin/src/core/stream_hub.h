@@ -96,6 +96,10 @@ class StreamHub {
     std::deque<std::string> outbox;
     bool generationDirty = false;
     bool overflowed = false;
+    /// The value last sent for each subscription id (one element for a single
+    /// name, the whole list for a range). A value goes out only when it
+    /// differs (PROTOCOL.md section 9, "Changed values only").
+    std::map<int64_t, std::vector<double>> lastSent;
   };
 
   struct Snapshot {

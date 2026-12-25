@@ -30,7 +30,10 @@ class FakeSource : public ValueSource {
     }
     return r;
   }
-  double read(uint64_t) override { return 1; }
+  // A value that changes at every read, so the stream has something to send
+  // (only changed values go out).
+  double read(uint64_t) override { return ++reads; }
+  std::atomic<int> reads{0};
 };
 
 CacheData cessna() {

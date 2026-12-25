@@ -22,6 +22,16 @@ struct Effect {
   std::string message;
 };
 
+// Equal for the wire: the same number, or both not a number (`null`).
+bool sameValues(const std::vector<double>& a, const std::vector<double>& b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (std::isnan(a[i]) && std::isnan(b[i])) continue;
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 std::optional<StreamHub::ClientId> StreamHub::connect(Instant now) {
@@ -186,9 +196,11 @@ void StreamHub::tick(ValueSource& source, int64_t generation, Instant now, int64
         break;
       case Effect::Kind::limiterSet:
         c.limiter.set(e.id, e.hz, now);
+        c.lastSent.erase(e.id);  // a new subscription sends its value at once
         break;
       case Effect::Kind::limiterRemove:
         c.limiter.remove(e.id);
+        c.lastSent.erase(e.id);
         break;
     }
   }
@@ -231,17 +243,32 @@ StreamHub::Outgoing StreamHub::collectOutgoing(ClientId client, Instant now) {
     if (!seen.insert(id).second) continue;
     const auto n = nameById.find(id);
     if (n == nameById.end()) continue;  // unsubscribed meanwhile
+    std::vector<double> current;
+    bool isList = false;
     if (n->second == kGenerationSignal) {
-      values.emplace_back(id, static_cast<double>(snapshot_.generation));
+      current.push_back(static_cast<double>(snapshot_.generation));
+    } else if (const auto l = snapshot_.lists.find(n->second); l != snapshot_.lists.end()) {
+      current = l->second;
+      isList = true;
+    } else if (const auto v = snapshot_.values.find(n->second); v != snapshot_.values.end()) {
+      current.push_back(v->second);
+    } else {
       continue;
     }
-    const auto l = snapshot_.lists.find(n->second);
-    if (l != snapshot_.lists.end()) {
-      values.emplace_back(id, l->second);
+    // Changed values only: a value equal to the one last sent stays back. The
+    // generation is the exception: the app retries a failed aircraft fetch on
+    // its next value, so it keeps coming at its period.
+    const auto last = c.lastSent.find(id);
+    if (n->second != kGenerationSignal && last != c.lastSent.end() &&
+        sameValues(last->second, current)) {
       continue;
     }
-    const auto v = snapshot_.values.find(n->second);
-    if (v != snapshot_.values.end()) values.emplace_back(id, v->second);
+    c.lastSent[id] = current;
+    if (isList) {
+      values.emplace_back(id, std::move(current));
+    } else {
+      values.emplace_back(id, current[0]);
+    }
   }
   std::sort(values.begin(), values.end(),
             [](const SignalValue& a, const SignalValue& b) { return a.id < b.id; });

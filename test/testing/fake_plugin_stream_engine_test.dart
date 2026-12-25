@@ -41,12 +41,18 @@ void main() {
   void sub(int id, String name, int hz) =>
       send({'op': 'subscribe', 'id': id, 'name': name, 'hz': hz});
 
-  /// Advances the fake clock in [step] ticks for [total].
-  void run(Duration total, {Duration step = const Duration(milliseconds: 10)}) {
+  /// Advances the fake clock in [step] ticks for [total]. With [bump] that
+  /// signal changes after every tick (only changed values are sent).
+  void run(
+    Duration total, {
+    Duration step = const Duration(milliseconds: 10),
+    String? bump,
+  }) {
     var left = total;
     while (left > Duration.zero) {
       clock.advance(step);
       engine.tick();
+      if (bump != null) engine.setSignal(bump, engine.signals[bump]! + 1);
       left -= step;
     }
   }
@@ -158,14 +164,53 @@ void main() {
   group('values', () {
     test('arrive at the requested rate', () {
       sub(1, _onGround, 2);
-      run(const Duration(seconds: 2));
+      run(const Duration(seconds: 2), bump: _onGround);
       expect(ops('values').length, inInclusiveRange(4, 5));
       expect(ops('values').first['v'], {'1': 1});
     });
 
+    test('an unchanged value is sent once, and the heartbeat stays', () {
+      sub(1, _onGround, 10);
+      run(const Duration(milliseconds: 3500));
+      expect(ops('values'), hasLength(1));
+      expect(ops('hb'), hasLength(3));
+    });
+
+    test(
+      'a changed value goes out at the next period, an unchanged one not',
+      () {
+        sub(1, _onGround, 10);
+        sub(2, 'arr/float[0]', 10);
+        run(const Duration(milliseconds: 500));
+        expect(ops('values'), hasLength(1)); // both first values, in one frame
+        out.clear();
+        engine.setSignal(_onGround, 0);
+        run(const Duration(milliseconds: 500));
+        expect(ops('values').single['v'], {'1': 0});
+      },
+    );
+
+    test('a range is sent whole when one element changes', () {
+      sub(1, 'arr/float[0..1]', 10);
+      run(const Duration(milliseconds: 300));
+      expect(ops('values'), hasLength(1));
+      out.clear();
+      run(const Duration(milliseconds: 300));
+      expect(ops('values'), isEmpty);
+      engine.arrays['arr/float']![1] = 0.75;
+      run(const Duration(milliseconds: 300));
+      expect(ops('values').single['v'], {
+        '1': [0.25, 0.75],
+      });
+    });
+
     test('never faster than hz', () {
       sub(1, _onGround, 60);
-      run(const Duration(seconds: 1), step: const Duration(milliseconds: 1));
+      run(
+        const Duration(seconds: 1),
+        step: const Duration(milliseconds: 1),
+        bump: _onGround,
+      );
       expect(ops('values').length, lessThanOrEqualTo(61));
       expect(ops('values').length, greaterThan(55));
     });
@@ -249,7 +294,7 @@ void main() {
 
     test('values frames count as activity for the heartbeat', () {
       sub(1, _onGround, 5);
-      run(const Duration(seconds: 3));
+      run(const Duration(seconds: 3), bump: _onGround);
       expect(ops('hb'), isEmpty);
     });
 
@@ -260,6 +305,12 @@ void main() {
       out.clear();
       engine.setSignal('flightsim_aide/aircraft_generation', 13);
       expect(ops('values').single['v'], {'1': 13}, reason: 'at once, no tick');
+    });
+
+    test('generation keeps its period, changed or not', () {
+      sub(1, 'flightsim_aide/aircraft_generation', 2);
+      run(const Duration(seconds: 2));
+      expect(ops('values'), hasLength(4));
     });
 
     test('129th subscription is over the limit, a replaced id is not', () {

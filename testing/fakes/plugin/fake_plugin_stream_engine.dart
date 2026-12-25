@@ -22,6 +22,11 @@ class _Sub {
   final String name;
   final int hz;
   DateTime nextDue;
+
+  /// What was last sent for this subscription; only a different value goes out
+  /// (`plugin/PROTOCOL.md` section 9, "Changed values only").
+  bool sent = false;
+  Object? last;
   Duration get period => Duration(microseconds: 1000000 ~/ hz);
 }
 
@@ -103,10 +108,13 @@ class FakePluginStreamEngine {
     signals[name] = value;
     if (changed && name == generationSignal) {
       for (final c in _clients) {
-        final v = <String, Object?>{
-          for (final s in c._subs.where((s) => s.name == name))
-            '${s.id}': _number(value),
-        };
+        final v = <String, Object?>{};
+        for (final s in c._subs.where((s) => s.name == name)) {
+          v['${s.id}'] = _number(value);
+          s
+            ..sent = true
+            ..last = v['${s.id}'];
+        }
         if (v.isNotEmpty) _values(c, v);
       }
     }
@@ -204,10 +212,19 @@ class FakePluginStreamEngine {
       final v = <String, Object?>{};
       for (final s in c._subs) {
         if (s.nextDue.isAfter(now)) continue;
-        v['${s.id}'] = _read(s.name);
+        final value = _read(s.name);
         var next = s.nextDue.add(s.period);
         if (!next.isAfter(now)) next = now.add(s.period);
         s.nextDue = next;
+        // The generation keeps its period: the app retries a failed aircraft
+        // fetch on its next value.
+        if (s.name != generationSignal && s.sent && _same(s.last, value)) {
+          continue;
+        }
+        s
+          ..sent = true
+          ..last = value;
+        v['${s.id}'] = value;
       }
       if (v.isNotEmpty) {
         _values(c, v);
@@ -268,6 +285,15 @@ class FakePluginStreamEngine {
   void _send(FakeStreamClient c, Map<String, Object?> frame) {
     if (silenced) return;
     c._send(jsonEncode(frame));
+  }
+
+  /// Equal on the wire: the same number, both `null`, or the same list.
+  static bool _same(Object? a, Object? b) {
+    if (a is List && b is List) {
+      return a.length == b.length &&
+          Iterable<int>.generate(a.length).every((i) => a[i] == b[i]);
+    }
+    return a == b;
   }
 
   /// Integers stay integers, non-finite numbers become null.

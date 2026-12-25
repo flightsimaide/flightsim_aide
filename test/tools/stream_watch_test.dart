@@ -21,10 +21,10 @@ void main() {
       'sim/flightmodel/failures/onground_any',
       '20',
       '--count',
-      '4',
+      '2',
     ], out: lines.add);
     expect(code, 0);
-    expect(lines, hasLength(4));
+    expect(lines, hasLength(2));
     expect(lines.first, contains('"op":"subscribed"'));
     expect(lines.skip(1).every((l) => l.contains('"op":"values"')), isTrue);
     expect(lines[1], contains('"v":{"1":1}'));

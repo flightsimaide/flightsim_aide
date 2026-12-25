@@ -74,6 +74,7 @@ class FakeSource : public ValueSource {
     check();
     const std::string& name = byHandle.at(handle);
     ++readCount[name];
+    if (changing) values[name] += 1;  // a new value at every read
     const auto e = elements.find(handle);
     if (e != elements.end()) {
       const auto& list = arrays.at(e->second.first);
@@ -83,6 +84,7 @@ class FakeSource : public ValueSource {
     return values.at(name);
   }
 
+  bool changing = false;
   std::map<std::string, double> values{{kOnGround, 1}, {kRunning, 100.5}};
   std::map<std::string, std::vector<double>> arrays{{"arr/float", {0.25, 0.5}}, {"arr/int", {3, 0}}};
   std::map<uint64_t, std::pair<std::string, int>> elements;
@@ -177,6 +179,7 @@ TEST_CASE("array dataref gets unsupported") {
 
 TEST_CASE("known name gets values at the requested rate (fake clock)") {
   Rig r;
+  r.source.changing = true;  // only changed values are sent
   const auto c = r.hub.connect(r.now).value();
   r.hub.onClientMessage(c, sub(1, kOnGround, 2), r.now);
   const auto frames = run(r, c, 2000);
@@ -241,6 +244,7 @@ TEST_CASE("idle client gets hb about once a second") {
 
 TEST_CASE("values frames count as activity for the heartbeat") {
   Rig r;
+  r.source.changing = true;
   const auto c = r.hub.connect(r.now).value();
   r.hub.onClientMessage(c, sub(1, kOnGround, 5), r.now);
   CHECK(count(run(r, c, 3000), "hb") == 0);
@@ -316,6 +320,7 @@ TEST_CASE("ValueSource is only called from tick (the fake asserts the thread)") 
 
 TEST_CASE("two clients get independent rates") {
   Rig r;
+  r.source.changing = true;
   const auto a = r.hub.connect(r.now).value();
   const auto b = r.hub.connect(r.now).value();
   r.hub.onClientMessage(a, sub(1, kOnGround, 2), r.now);
@@ -560,4 +565,83 @@ TEST_CASE("a malformed range is bad_request and never reaches the sim") {
   CHECK(frames[0].find("\"code\":\"bad_request\"") != std::string::npos);
   r.tick();
   CHECK(r.source.rangeResolves == 0);
+}
+
+// Changed values only (PROTOCOL.md section 9).
+
+TEST_CASE("an unchanged value is sent once and the link keeps its heartbeat") {
+  Rig r;
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, sub(1, kOnGround, 10), r.now);
+  const auto frames = run(r, c, 3500);
+  CHECK(count(frames, "values") == 1);  // the first value only
+  CHECK(count(frames, "hb") == 3);      // the link is alive, so the client is not stale
+}
+
+TEST_CASE("a changed value is sent at the next period, an unchanged one is not") {
+  Rig r;
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, sub(1, kOnGround, 10), r.now);
+  r.hub.onClientMessage(c, sub(2, kRunning, 10), r.now);
+  CHECK(count(run(r, c, 500), "values") == 1);  // both first values, in one frame
+  r.source.values[kOnGround] = 0;
+  const auto frames = run(r, c, 500);
+  REQUIRE(count(frames, "values") == 1);
+  for (const std::string& f : frames) {
+    if (f.find("\"op\":\"values\"") == std::string::npos) continue;
+    CHECK(f.find("\"v\":{\"1\":0}") != std::string::npos);  // id 2 did not change
+  }
+}
+
+TEST_CASE("a value that changes and returns inside one period sends nothing") {
+  Rig r;
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, sub(1, kOnGround, 1), r.now);
+  run(r, c, 100);
+  r.source.values[kOnGround] = 0;
+  r.tick();
+  r.advance(100);
+  r.source.values[kOnGround] = 1;
+  CHECK(count(run(r, c, 1500), "values") == 0);
+}
+
+TEST_CASE("a subscription that replaces another with the same id sends its value at once") {
+  Rig r;
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, sub(1, kOnGround, 10), r.now);
+  CHECK(count(run(r, c, 300), "values") == 1);
+  r.hub.onClientMessage(c, sub(1, kOnGround, 10), r.now);
+  CHECK(count(run(r, c, 300), "values") == 1);
+}
+
+TEST_CASE("a value that is not a number is sent once, not at every period") {
+  Rig r;
+  r.source.values["bad/value"] = std::nan("");
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, sub(1, "bad/value", 10), r.now);
+  const auto frames = run(r, c, 1000);
+  CHECK(count(frames, "values") == 1);
+}
+
+TEST_CASE("a range is sent whole when one element changes") {
+  Rig r;
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, sub(1, "arr/float[0..1]", 10), r.now);
+  CHECK(count(run(r, c, 300), "values") == 1);
+  CHECK(count(run(r, c, 300), "values") == 0);
+  r.source.arrays["arr/float"][1] = 0.75;
+  const auto frames = run(r, c, 300);
+  REQUIRE(count(frames, "values") == 1);
+  for (const std::string& f : frames) {
+    if (f.find("\"op\":\"values\"") != std::string::npos) {
+      CHECK(f.find("[0.25,0.75]") != std::string::npos);
+    }
+  }
+}
+
+TEST_CASE("the aircraft generation keeps coming at its period, changed or not") {
+  Rig r;
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, sub(1, "flightsim_aide/aircraft_generation", 2), r.now);
+  CHECK(count(run(r, c, 2000), "values") == 4);  // at 0, 500, 1000 and 1500 ms
 }

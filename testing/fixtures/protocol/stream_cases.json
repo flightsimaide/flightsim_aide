@@ -20,7 +20,7 @@
     ]
   },
   {
-    "name": "values arrive at the requested rate",
+    "name": "an unchanged value is sent once, not at every period",
     "steps": [
       {
         "send": {
@@ -46,8 +46,8 @@
             }
           },
           "forMs": 2000,
-          "min": 3,
-          "max": 6
+          "min": 1,
+          "max": 1
         }
       }
     ]
