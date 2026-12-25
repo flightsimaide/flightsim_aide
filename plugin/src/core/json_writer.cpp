@@ -38,7 +38,11 @@ std::string helloJson(const HelloInfo& h) {
          "}" + (h.os.empty() ? std::string() : ",\"os\":" + jsonString(h.os)) +
          ",\"pluginVersion\":" + jsonString(h.pluginVersion) +
          ",\"runId\":" + jsonString(h.runId) +
-         ",\"port\":" + std::to_string(h.port) + ",\"streamPath\":\"/v1/stream\"}";
+         ",\"port\":" + std::to_string(h.port) + ",\"streamPath\":\"/v1/stream\"" +
+         (h.maxSubscriptions > 0
+              ? ",\"maxSubscriptions\":" + std::to_string(h.maxSubscriptions)
+              : std::string()) +
+         "}";
 }
 
 std::string aircraftJson(const AircraftInfo& a) {

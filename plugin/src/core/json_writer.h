@@ -16,6 +16,8 @@ struct HelloInfo {
   /// Random text picked when X-Plane starts; the app tells a restart from a dropped link by it.
   std::string runId;
   int port = 0;
+  /// Subscriptions one stream connection may hold (section 9); 0 leaves the field out.
+  int maxSubscriptions = 0;
 };
 
 /// Fields of GET /v1/aircraft (section 4). The three checklist fields are

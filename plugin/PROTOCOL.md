@@ -18,7 +18,7 @@ The app learns the sim's IP from X-Plane's multicast beacon (or a manual entry),
 - **Response** `200`, `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-store`:
 
 ```json
-{"protocolVersion":1,"sim":{"kind":"xplane","version":"12.1.4"},"os":"windows","pluginVersion":"0.1.0","runId":"a1b2c3d4e5f60718","port":18086,"streamPath":"/v1/stream"}
+{"protocolVersion":1,"sim":{"kind":"xplane","version":"12.1.4"},"os":"windows","pluginVersion":"0.1.0","runId":"a1b2c3d4e5f60718","port":18086,"streamPath":"/v1/stream","maxSubscriptions":128}
 ```
 
 | Field | Type | Required | Meaning |
@@ -31,6 +31,7 @@ The app learns the sim's IP from X-Plane's multicast beacon (or a manual entry),
 | `runId` | string | yes | Random text the plugin picks when X-Plane loads it (16 hex characters). It is the same for the whole X-Plane run and changes when X-Plane is restarted, so the app can tell a restart from a dropped link. A hello without it is a protocol error |
 | `port` | integer | yes | The port that answered (equals the port in the request URL) |
 | `streamPath` | string | yes | Path of the WebSocket stream, `/v1/stream` |
+| `maxSubscriptions` | integer | no | How many subscriptions one stream connection may hold (section 9, "Limits"). Added in plugin 0.12.0. The app uses it to decide how many names of a checklist it can watch; a hello without it, or with a value that is not a whole number above 0, means 128 |
 
 - **Not detected rule.** No valid answer from any port within about 2 s of the sim IP being known is "plugin not detected" (never "not installed": X-Plane still loading looks the same). The app keeps probing.
 
@@ -156,7 +157,7 @@ Four extensions were added to the stream after the first version. `protocolVersi
 | Limit | Value |
 |---|---|
 | Stream clients at once | 4 |
-| Subscriptions per connection | 128 (the 129th is `limit`; a repeated `id` replaces and never counts) |
+| Subscriptions per connection | 128 today, and advertised as `maxSubscriptions` in `GET /v1/hello` (the next one past it is `limit`; a repeated `id` replaces and never counts) |
 | Client frame size | 4 096 bytes |
 | `hz` | 1 to 60 |
 | Name length | 1 to 200 characters |

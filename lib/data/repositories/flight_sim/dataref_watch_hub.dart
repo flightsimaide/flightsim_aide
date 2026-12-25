@@ -134,7 +134,8 @@ class DatarefWatchHub {
   void _onConnected(bool up) {
     if (up) {
       _rejected.clear();
-      _refreshUnavailable();
+      // The plugin's limit may differ from the last connection's.
+      _resubscribe();
       return;
     }
     for (final name in _refs.keys) {

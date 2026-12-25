@@ -96,6 +96,39 @@ void main() {
     await server.close();
   });
 
+  group('the subscription limit', () {
+    test('is 128 less the fixed signals until a hello says otherwise', () {
+      expect(service.maxWatched, 128 - defaultSignals.length);
+    });
+
+    test('is the one the plugin advertises', () async {
+      await service.dispose();
+      await server.close();
+      server = await FakeCompanionPluginServer.start(maxSubscriptions: 512);
+      ports = [server.port];
+      service = build();
+      await service.connect(_sim);
+      await waitFor(() => service.isStreamConnected, what: 'the stream');
+      expect(service.maxWatched, 512 - defaultSignals.length);
+      expect(
+        service.fit([for (var i = 0; i < 600; i++) 'a/b$i']),
+        hasLength(512 - defaultSignals.length),
+      );
+    });
+
+    test('is 128 when the plugin does not advertise one', () async {
+      await service.dispose();
+      await server.close();
+      server = await FakeCompanionPluginServer.start(maxSubscriptions: 512);
+      server.advertiseMaxSubscriptions = false;
+      ports = [server.port];
+      service = build();
+      await service.connect(_sim);
+      await waitFor(() => service.isStreamConnected, what: 'the stream');
+      expect(service.maxWatched, 128 - defaultSignals.length);
+    });
+  });
+
   Future<void> connected() => waitFor(
     () => service.isStreamConnected && server.stream.subscriptionCount == 2,
     what: 'a connected stream',

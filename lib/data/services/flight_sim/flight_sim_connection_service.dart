@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../utils/app_exception.dart';
@@ -117,12 +118,13 @@ class FlightSimConnectionService implements FlightSimService {
   @override
   Stream<RawSignalMessage> get signals => _signals.stream;
 
-  /// The plugin's limit per connection (`PROTOCOL.md` section 9). A range
-  /// subscription counts once.
-  static const pluginSubscriptionLimit = 128;
+  /// The plugin's limit per connection: what its hello advertised
+  /// (`PROTOCOL.md` sections 2 and 9), 128 until one answered or when it says
+  /// nothing. A range subscription counts once.
+  int _subscriptionLimit = RawHello.defaultMaxSubscriptions;
 
   @override
-  int get maxWatched => pluginSubscriptionLimit - signalSpecs.length;
+  int get maxWatched => max(0, _subscriptionLimit - signalSpecs.length);
 
   @override
   List<String> fit(List<String> names) {
@@ -387,6 +389,7 @@ class FlightSimConnectionService implements FlightSimService {
     _pluginEndpoint = PluginEndpoint(host: host, port: port);
     _runId = hello.runId;
     _simKind = hello.simKind;
+    _subscriptionLimit = hello.maxSubscriptions;
     _socket = socket;
     _tracker.onFrame();
     _unavailableNames.clear();

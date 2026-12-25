@@ -39,6 +39,7 @@ class FakeCompanionPluginServer {
     int port = 0,
     Now? now,
     Duration tickInterval = const Duration(milliseconds: 10),
+    int maxSubscriptions = FakePluginStreamEngine.defaultMaxSubscriptions,
   }) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
     final values = jsonDecode(
@@ -55,6 +56,7 @@ class FakeCompanionPluginServer {
       unsupported: (values['unsupported']! as List<Object?>)
           .cast<String>()
           .toSet(),
+      maxSubscriptions: maxSubscriptions,
     );
     return FakeCompanionPluginServer._(server, engine, tickInterval);
   }
@@ -93,6 +95,10 @@ class FakeCompanionPluginServer {
   /// The `runId` the hello reports; null leaves the field out. Tests change it
   /// to act out an X-Plane restart.
   String? runId = 'a1b2c3d4e5f60718';
+
+  /// Whether the hello carries `maxSubscriptions`; false imitates a plugin
+  /// older than 0.12.0.
+  bool advertiseMaxSubscriptions = true;
   late int _generation;
 
   /// The Microsoft Flight Simulator companion's checklist list and pick
@@ -434,6 +440,9 @@ class FakeCompanionPluginServer {
       'runId': ?runId,
       'port': port,
       'streamPath': '/v1/stream',
+      'maxSubscriptions': ?(advertiseMaxSubscriptions
+          ? stream.maxSubscriptions
+          : null),
     }, head: head);
   }
 

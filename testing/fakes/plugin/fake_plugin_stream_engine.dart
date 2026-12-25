@@ -49,13 +49,17 @@ class FakePluginStreamEngine {
     Map<String, num>? signals,
     Map<String, List<num>>? arrays,
     Set<String>? unsupported,
+    this.maxSubscriptions = defaultMaxSubscriptions,
   }) : _now = now ?? DateTime.now,
        signals = {...?signals},
        arrays = {...?arrays},
        unsupported = {...?unsupported};
 
   /// Subscriptions per connection (`plugin/PROTOCOL.md` section 9).
-  static const maxSubscriptions = 128;
+  static const defaultMaxSubscriptions = 128;
+
+  /// The cap this engine enforces and the hello advertises.
+  final int maxSubscriptions;
   static const maxFrameBytes = 4096;
   static const heartbeatAfter = Duration(seconds: 1);
 
@@ -249,7 +253,7 @@ class FakePluginStreamEngine {
     final first = m == null ? null : int.parse(m.group(2)!);
     final last = m?.group(3) == null ? null : int.parse(m!.group(3)!);
     if (last != null &&
-        (last < first! || last - first + 1 > maxSubscriptions)) {
+        (last < first! || last - first + 1 > defaultMaxSubscriptions)) {
       return (ok: false, base: name, index: null, last: null);
     }
     return (ok: true, base: base, index: first, last: last);

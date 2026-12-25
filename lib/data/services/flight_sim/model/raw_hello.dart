@@ -12,7 +12,11 @@ class RawHello extends Equatable {
     this.simVersion,
     this.os,
     this.pluginVersion,
+    this.maxSubscriptions = defaultMaxSubscriptions,
   });
+
+  /// What a plugin that does not say gets: its limit before 0.12.0.
+  static const defaultMaxSubscriptions = 128;
 
   /// The protocol version the plugin speaks.
   final int protocolVersion;
@@ -40,6 +44,10 @@ class RawHello extends Equatable {
   /// The plugin's own version, informational.
   final String? pluginVersion;
 
+  /// How many subscriptions one stream connection may hold; the default when
+  /// the plugin does not advertise it.
+  final int maxSubscriptions;
+
   @override
   List<Object?> get props => [
     protocolVersion,
@@ -50,5 +58,6 @@ class RawHello extends Equatable {
     simVersion,
     os,
     pluginVersion,
+    maxSubscriptions,
   ];
 }

@@ -76,6 +76,7 @@ void main() {
       expect(h['protocolVersion'], 1);
       expect(h['port'], 18086);
       expect(h['streamPath'], '/v1/stream');
+      expect(h['maxSubscriptions'], 128);
     });
   });
 

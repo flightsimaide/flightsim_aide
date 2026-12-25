@@ -5,6 +5,7 @@
 #include "etag.h"
 #include "json_parser.h"
 #include "json_writer.h"
+#include "subscriptions.h"
 #include "version.h"
 
 namespace flightsim_aide {
@@ -37,6 +38,7 @@ Response handleHello(const Request& request, const ServerInfo& info) {
   h.pluginVersion = info.pluginVersion;
   h.runId = info.runId;
   h.port = info.port;
+  h.maxSubscriptions = static_cast<int>(SubscriptionTable::kMaxSubscriptionsPerClient);
   return jsonResponse(request, 200, helloJson(h));
 }
 

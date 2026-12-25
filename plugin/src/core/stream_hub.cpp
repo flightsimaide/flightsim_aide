@@ -148,7 +148,8 @@ void StreamHub::tick(ValueSource& source, int64_t generation, Instant now, int64
     switch (table_.add(cmd.client, s)) {
       case SubscriptionTable::AddResult::limit:
         effects.push_back({Effect::Kind::error, cmd.client, cmd.id, 0, "limit",
-                           "At most 128 subscriptions."});
+                           "At most " + std::to_string(SubscriptionTable::kMaxSubscriptionsPerClient) +
+                               " subscriptions."});
         break;
       case SubscriptionTable::AddResult::unknownClient:
         break;  // it left while the command waited

@@ -52,6 +52,7 @@ void main() {
           simVersion: '12.1.4',
           os: 'windows',
           pluginVersion: '0.1.0',
+          maxSubscriptions: 128,
         ),
       );
     });
@@ -65,6 +66,24 @@ void main() {
       final result = await stub.getHello('h', 18086);
       expect(result.valueOrNull?.os, isNull);
       expect(result.valueOrNull?.protocolVersion, 1);
+    });
+
+    test('maxSubscriptions is read, and missing or bad means 128', () async {
+      Future<int?> limit(String field) async {
+        final stub = stubbed(
+          200,
+          '{"protocolVersion":1,"port":18086,"streamPath":"/v1/stream",'
+          '"runId":"r"$field}',
+        );
+        return (await stub.getHello('h', 18086)).valueOrNull?.maxSubscriptions;
+      }
+
+      expect(await limit(',"maxSubscriptions":512'), 512);
+      expect(await limit(''), 128);
+      expect(await limit(',"maxSubscriptions":0'), 128);
+      expect(await limit(',"maxSubscriptions":-3'), 128);
+      expect(await limit(',"maxSubscriptions":"512"'), 128);
+      expect(await limit(',"maxSubscriptions":1.5'), 128);
     });
 
     test('the hello carries the run id', () async {
