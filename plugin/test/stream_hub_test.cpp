@@ -639,6 +639,31 @@ TEST_CASE("a range is sent whole when one element changes") {
   }
 }
 
+TEST_CASE("values that do not fit one frame are sent as several, each within 4 KB") {
+  Rig r;
+  std::vector<double> long17(128);
+  for (size_t i = 0; i < long17.size(); ++i) long17[i] = 0.12345678901234567 + static_cast<double>(i);
+  const auto c = r.hub.connect(r.now).value();
+  for (int i = 0; i < 6; ++i) {
+    const std::string name = "big/array" + std::to_string(i);
+    r.source.arrays[name] = long17;
+    r.hub.onClientMessage(c, sub(i + 1, name + "[0..127]", 10), r.now);
+  }
+  const auto frames = run(r, c, 100);
+  CHECK(count(frames, "values") >= 3);
+  std::set<std::string> ids;
+  for (const std::string& f : frames) {
+    CHECK(f.size() <= 4096);
+    if (f.find("\"op\":\"values\"") == std::string::npos) continue;
+    for (int i = 1; i <= 6; ++i) {
+      if (f.find("\"" + std::to_string(i) + "\":[") != std::string::npos) {
+        CHECK(ids.insert(std::to_string(i)).second);  // never in two frames
+      }
+    }
+  }
+  CHECK(ids.size() == 6);
+}
+
 TEST_CASE("the aircraft generation keeps coming at its period, changed or not") {
   Rig r;
   const auto c = r.hub.connect(r.now).value();

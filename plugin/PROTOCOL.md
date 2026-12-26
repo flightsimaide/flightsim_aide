@@ -109,7 +109,7 @@ A request with the WebSocket upgrade headers is upgraded; a plain `GET` gets `40
 |---|---|
 | `{"op":"subscribed","id":1}` | The name resolved. Sent after the plugin's next flight-loop tick (at most about 1 s), because server threads never call the simulator |
 | `{"op":"error","id":1,"code":"unknown_name"}` | `id` is present when the offending frame had a readable `id`. Codes: `unknown_name`, `unsupported`, `bad_request` (malformed frame, unknown `op`, invalid field), `limit` (the 129th subscription). An optional `message` string may be present |
-| `{"op":"values","t":1761206400123,"v":{"1":1}}` | At most one frame per tick per connection with the latest value of every subscription that is due (latest wins; a late sender sends one frame, never a burst). `t` is the sample time, epoch ms. `v` maps the subscription id (as a string) to a JSON number; integers print as integers; a non-finite value is `null`. A value is sent when it **differs from the one last sent** on this subscription, and always at the first period after `subscribed` (section 9, "Changed values only"); a period in which nothing changed sends nothing, and `hb` keeps the link alive |
+| `{"op":"values","t":1761206400123,"v":{"1":1}}` | At most one frame per tick per connection, or several when the values do not fit 4 096 bytes (section 9, "Large `values` frames"), with the latest value of every subscription that is due (latest wins; a late sender sends one frame, never a burst). `t` is the sample time, epoch ms. `v` maps the subscription id (as a string) to a JSON number; integers print as integers; a non-finite value is `null`. A value is sent when it **differs from the one last sent** on this subscription, and always at the first period after `subscribed` (section 9, "Changed values only"); a period in which nothing changed sends nothing, and `hb` keeps the link alive |
 | `{"op":"hb"}` | Sent about once a second when no `values` frame was sent |
 | `{"op":"pong"}` | Answer to `ping` |
 
@@ -135,7 +135,7 @@ A request with the WebSocket upgrade headers is upgraded; a plain `GET` gets `40
 
 ## 9. Extensions
 
-Four extensions were added to the stream after the first version. `protocolVersion` **stays 1**: each is an optional extension of a field that an earlier client already sends or reads, so an earlier client keeps working against a newer plugin (and the other way round, except that an older plugin answers `unknown_name` to an array element and `limit` past 32).
+Five extensions were added to the stream after the first version. `protocolVersion` **stays 1**: each is an optional extension of a field that an earlier client already sends or reads, so an earlier client keeps working against a newer plugin (and the other way round, except that an older plugin answers `unknown_name` to an array element and `limit` past 32).
 
 | Change | Before | Now |
 |---|---|---|
@@ -144,6 +144,8 @@ Four extensions were added to the stream after the first version. `protocolVersi
 | Numeric kinds | int, float, double | int, float, double, and one element of an int array or a float array |
 
 **Changed values only (plugin 0.11.0, D-103).** After `subscribed` the plugin sends the current value once. From then on a subscription is in a `values` frame only when its value differs from the one last sent on it (the same number, or both `null`, is the same; a range `name[a..b]` is sent whole when any element differs). `hz` stays the fastest a change goes out: a change waits at most one period, and a value that changes and returns inside one period sends nothing. Replacing a subscription (the same `id` again) sends its value at once. `hb` is unchanged, so a quiet panel costs the link one tiny frame a second and the client's 3 s staleness rule still holds. The exception is `flightsim_aide/aircraft_generation`, which keeps coming at its period: the app retries a failed `GET /v1/aircraft` on its next value. An older client keeps working (it judges staleness by frame arrival and keeps the last value it got), and an older plugin simply keeps repeating values.
+
+**Large `values` frames (plugin 0.13.0, D-105).** A frame is at most 4 096 bytes in both directions. When the values due at one tick would pass that (the first values of a large checklist, or many range subscriptions), the plugin sends them as several `values` frames: the same `t`, the ids in ascending order, and no id in two of them. A single entry larger than the limit (not possible within 128 elements) would go alone. A client treats each frame on its own, as it always did, so it needs no change; the frames of one tick arrive together.
 
 **Array element names.** `base[n]` is a base dataref name followed by a bracketed zero-based index of decimal digits only (no sign, no spaces, at most 6 digits). The plugin resolves the base name once and reads that element on each tick. Example: `{"op":"subscribe","id":4,"name":"sim/cockpit2/engine/actuators/throttle_ratio[1]","hz":5}`, answered `{"op":"subscribed","id":4}` and then `{"op":"values","t":1761206400123,"v":{"4":0.5}}`.
 

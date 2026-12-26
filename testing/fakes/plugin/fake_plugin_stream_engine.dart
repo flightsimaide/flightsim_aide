@@ -273,13 +273,24 @@ class FakePluginStreamEngine {
     return p.index! < list.length ? _number(list[p.index!]) : null;
   }
 
+  /// Sends [v] as one `values` frame, or as several when it would pass
+  /// [maxFrameBytes] (`plugin/PROTOCOL.md` section 7): the same `t`, ids in
+  /// order and none twice. A single entry that is too large goes alone.
   void _values(FakeStreamClient c, Map<String, Object?> v) {
     c._lastFrameAt = _now();
-    _send(c, {
-      'op': 'values',
-      't': c._lastFrameAt.millisecondsSinceEpoch,
-      'v': v,
-    });
+    final t = c._lastFrameAt.millisecondsSinceEpoch;
+    int size(Map<String, Object?> m) =>
+        utf8.encode(jsonEncode({'op': 'values', 't': t, 'v': m})).length;
+    var group = <String, Object?>{};
+    for (final e in v.entries) {
+      if (group.isNotEmpty &&
+          size({...group, e.key: e.value}) > maxFrameBytes) {
+        _send(c, {'op': 'values', 't': t, 'v': group});
+        group = {};
+      }
+      group[e.key] = e.value;
+    }
+    _send(c, {'op': 'values', 't': t, 'v': group});
   }
 
   void _error(FakeStreamClient c, int? id, String code, String message) {

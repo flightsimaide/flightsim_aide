@@ -133,6 +133,55 @@ TEST_CASE("values frame equals the golden byte for byte") {
   CHECK(valuesFrame(1761206400123, {{1, 1.0}, {2, 0.5}, {3, std::nan("")}, {10, 12.0}}) == golden);
 }
 
+TEST_CASE("a few values stay in one frame, the same as valuesFrame") {
+  const std::vector<SignalValue> v{{1, 1.0}, {2, 0.5}, {3, std::nan("")}, {10, 12.0}};
+  const auto frames = valuesFrames(1761206400123, v);
+  REQUIRE(frames.size() == 1);
+  CHECK(frames[0] == valuesFrame(1761206400123, v));
+  CHECK(valuesFrames(5, {}).size() == 1);  // always one frame
+}
+
+TEST_CASE("values that do not fit are split in order, each frame within the limit") {
+  std::vector<SignalValue> v;
+  for (int i = 0; i < 700; ++i) v.emplace_back(i, 0.123456789 + i);
+  const auto frames = valuesFrames(1761206400123, v, 1000);
+  REQUIRE(frames.size() > 5);
+  size_t entries = 0;
+  int64_t next = 0;
+  for (const std::string& f : frames) {
+    CHECK(f.size() <= 1000);
+    CHECK(f.rfind("{\"op\":\"values\",\"t\":1761206400123,\"v\":{", 0) == 0);
+    // Every frame holds the next ids in order, none twice.
+    for (size_t at = f.find("\"v\":{") + 5; at < f.size() - 2;) {
+      const size_t q = f.find('"', at + 1);
+      CHECK(std::stoll(f.substr(at + 1, q - at - 1)) == next);
+      ++next;
+      ++entries;
+      const size_t comma = f.find(',', q);
+      if (comma == std::string::npos) break;
+      at = comma + 1;
+    }
+  }
+  CHECK(entries == 700);
+}
+
+TEST_CASE("a frame is exactly as large as the limit allows") {
+  const std::vector<SignalValue> v{{1, 1.0}, {2, 2.0}};
+  const size_t both = valuesFrame(1, v).size();
+  CHECK(valuesFrames(1, v, both).size() == 1);      // fits exactly
+  CHECK(valuesFrames(1, v, both - 1).size() == 2);  // one byte too small
+}
+
+TEST_CASE("one value larger than the limit gets a frame of its own") {
+  std::vector<double> big(300, 0.123456789);
+  const std::vector<SignalValue> v{{1, 1.0}, {2, big}, {3, 3.0}};
+  const auto frames = valuesFrames(1, v, 500);
+  REQUIRE(frames.size() == 3);
+  CHECK(frames[1].size() > 500);
+  CHECK(frames[0].find("\"2\"") == std::string::npos);
+  CHECK(frames[2].find("\"3\":3") != std::string::npos);
+}
+
 TEST_CASE("integer prints as integer") {
   CHECK(jsonNumber(1.0) == "1");
   CHECK(jsonNumber(0.0) == "0");

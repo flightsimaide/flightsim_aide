@@ -131,6 +131,27 @@ std::string valuesFrame(int64_t epochMs, const std::vector<SignalValue>& values)
   return out + "}}";
 }
 
+std::vector<std::string> valuesFrames(int64_t epochMs, const std::vector<SignalValue>& values,
+                                      size_t maxBytes) {
+  std::vector<std::string> frames;
+  std::vector<SignalValue> group;
+  size_t size = 0;
+  const size_t overhead = valuesFrame(epochMs, {}).size();
+  for (const SignalValue& v : values) {
+    // The entry as valuesFrame writes it, plus its comma.
+    const size_t entry = valuesFrame(epochMs, {v}).size() - overhead + 1;
+    if (!group.empty() && overhead + size + entry > maxBytes + 1) {
+      frames.push_back(valuesFrame(epochMs, group));
+      group.clear();
+      size = 0;
+    }
+    group.push_back(v);
+    size += entry;
+  }
+  if (!group.empty() || frames.empty()) frames.push_back(valuesFrame(epochMs, group));
+  return frames;
+}
+
 std::string heartbeatFrame() { return "{\"op\":\"hb\"}"; }
 
 std::string pongFrame() { return "{\"op\":\"pong\"}"; }

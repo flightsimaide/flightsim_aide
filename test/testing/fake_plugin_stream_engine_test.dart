@@ -313,6 +313,24 @@ void main() {
       expect(ops('values'), hasLength(4));
     });
 
+    test('values that do not fit 4 KB go out as several frames', () {
+      for (var i = 0; i < 6; i++) {
+        engine.arrays['big/$i'] = [
+          for (var k = 0; k < 128; k++) 0.12345678901234567 + k,
+        ];
+        sub(i + 1, 'big/$i[0..127]', 10);
+      }
+      engine.tick();
+      final frames = ops('values').toList();
+      expect(frames.length, greaterThanOrEqualTo(3));
+      final ids = <String>[];
+      for (final f in frames) {
+        expect(jsonEncode(f).length, lessThanOrEqualTo(4096));
+        ids.addAll((f['v']! as Map<String, Object?>).keys);
+      }
+      expect(ids, ['1', '2', '3', '4', '5', '6']);
+    });
+
     test('129th subscription is over the limit, a replaced id is not', () {
       for (var i = 1; i <= 128; i++) {
         sub(i, _onGround, 1);

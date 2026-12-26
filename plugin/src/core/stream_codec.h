@@ -66,6 +66,14 @@ std::string errorFrame(const std::optional<int64_t>& id, const std::string& code
 /// `{"op":"values","t":<epoch ms>,"v":{"<id>":<number>,...}}` in the given order.
 std::string valuesFrame(int64_t epochMs, const std::vector<SignalValue>& values);
 
+/// [valuesFrame] cut into as many frames as it takes for each to be at most
+/// [maxBytes] long (PROTOCOL.md section 7). The order is kept, every value is
+/// in exactly one frame and every frame carries [epochMs]. A single value that
+/// alone is larger than [maxBytes] gets a frame of its own. Always at least
+/// one frame, also for no values.
+std::vector<std::string> valuesFrames(int64_t epochMs, const std::vector<SignalValue>& values,
+                                      size_t maxBytes = kMaxFrameBytes);
+
 std::string heartbeatFrame();
 std::string pongFrame();
 

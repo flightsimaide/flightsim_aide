@@ -275,7 +275,9 @@ StreamHub::Outgoing StreamHub::collectOutgoing(ClientId client, Instant now) {
             [](const SignalValue& a, const SignalValue& b) { return a.id < b.id; });
 
   if (!values.empty()) {
-    out.frames.push_back(valuesFrame(snapshot_.epochMs, values));
+    for (std::string& frame : valuesFrames(snapshot_.epochMs, values)) {
+      out.frames.push_back(std::move(frame));
+    }
     c.lastFrame = now;
   } else if (now - c.lastFrame >= kHeartbeatAfter) {
     out.frames.push_back(heartbeatFrame());
