@@ -3,6 +3,7 @@ import 'package:equatable/equatable.dart';
 import '../flight_sim/item_condition.dart';
 import 'calculate_line.dart';
 import 'colour_run.dart';
+import 'first_officer_action.dart';
 import 'switch_gate.dart';
 
 /// Kind of line in a checklist.
@@ -60,6 +61,8 @@ class ChecklistItem extends Equatable {
     this.switchDef,
     this.calculations = const [],
     this.challenge = false,
+    this.actions = const [],
+    this.needsConfirm = false,
   ]);
 
   /// Whether this is a check item or a note.
@@ -107,6 +110,15 @@ class ChecklistItem extends Equatable {
   /// flow row otherwise. Set by the parser; not part of the file syntax.
   final bool challenge;
 
+  /// What the first officer does for this item, in file order
+  /// (`sw_item_action`, `GRAMMAR.md` section 5e); empty for most items. Only
+  /// check items carry them.
+  final List<FirstOfficerAction> actions;
+
+  /// Whether the first officer runs [actions] only after the pilot's okay
+  /// (`sw_item_confirm`).
+  final bool needsConfirm;
+
   /// Whether the pilot can tick or skip this line and it is counted: a check
   /// item or a switch row.
   bool get isCheckable =>
@@ -136,5 +148,7 @@ class ChecklistItem extends Equatable {
     switchDef,
     calculations,
     challenge,
+    actions,
+    needsConfirm,
   ];
 }

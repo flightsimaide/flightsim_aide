@@ -5,6 +5,7 @@ import '../../domain/models/checklist/checklist_document.dart';
 import '../../domain/models/checklist/checklist_item.dart';
 import '../../domain/models/checklist/colour_run.dart';
 import '../../domain/models/checklist/continue_link.dart';
+import '../../domain/models/checklist/first_officer_action.dart';
 import '../../domain/models/checklist/lookup_table.dart';
 import '../../domain/models/checklist/switch_gate.dart';
 import '../../domain/models/flight_sim/item_condition.dart';
@@ -512,6 +513,51 @@ class AircraftWorkflowParser {
       );
     }
 
+    // `sw_item_action:` and `sw_item_confirm:` belong to the check item above
+    // them (details lines may sit between), as `sw_calculate` does (FA2).
+    int? actionTarget(int number, String keyword) {
+      final items = currentItems;
+      var target = items == null ? -1 : items.length - 1;
+      while (target >= 0 && items![target].type == ChecklistItemType.details) {
+        target--;
+      }
+      if (items == null ||
+          target < 0 ||
+          items[target].type != ChecklistItemType.check) {
+        warnings.add('Line $number: $keyword has no item above');
+        return null;
+      }
+      return target;
+    }
+
+    void addAction(int number, String value) {
+      final parsed = parseFirstOfficerAction(value);
+      if (parsed.error != null) {
+        warnings.add('Line $number: sw_item_action ${parsed.error}');
+        return;
+      }
+      final target = actionTarget(number, 'sw_item_action');
+      if (target == null) return;
+      final items = currentItems!;
+      final item = items[target];
+      if (item.actions.isEmpty && item.condition == null) {
+        warnings.add(
+          'Line $number: sw_item_action has no condition to verify with',
+        );
+      }
+      items[target] = _withActions(item, [
+        ...item.actions,
+        parsed.action!,
+      ], item.needsConfirm);
+    }
+
+    void addConfirm(int number) {
+      final target = actionTarget(number, 'sw_item_confirm');
+      if (target == null) return;
+      final items = currentItems!;
+      items[target] = _withActions(items[target], items[target].actions, true);
+    }
+
     for (var index = 0; index < lines.length; index++) {
       final line = lines[index];
       final kv = splitKeywordValue(line.text);
@@ -533,6 +579,10 @@ class AircraftWorkflowParser {
         endTable(line.number);
       } else if (kv != null && kv.keyword == 'sw_calculate') {
         addCalculate(line.number, kv.value);
+      } else if (kv != null && kv.keyword == 'sw_item_action') {
+        addAction(line.number, kv.value);
+      } else if (kv != null && kv.keyword == 'sw_item_confirm') {
+        addConfirm(line.number);
       } else if (kv == null && _isIfLine(line.text)) {
         startBlock(line.number, 'sw_if', _ifValue(line.text));
       } else if (kv == null) {
@@ -545,6 +595,12 @@ class AircraftWorkflowParser {
           // sw_show is ignored like a comment (D-70).
         } else if (bare == 'sw_challenge') {
           challengeLineFor(line.number, '');
+        } else if (bare == 'sw_item_confirm') {
+          addConfirm(line.number);
+        } else if (bare == 'sw_item_action') {
+          warnings.add(
+            'Line ${line.number}: sw_item_action needs set or command',
+          );
         } else if (bare == 'sw_end') {
           endBlock(line.number);
         } else if (bare == 'sw_else') {
@@ -768,6 +824,8 @@ class AircraftWorkflowParser {
         item.switchDef,
         item.calculations,
         item.challenge,
+        item.actions,
+        item.needsConfirm,
       );
 
   ChecklistItem _asChallenge(ChecklistItem item) => ChecklistItem(
@@ -782,6 +840,8 @@ class AircraftWorkflowParser {
     item.switchDef,
     item.calculations,
     true,
+    item.actions,
+    item.needsConfirm,
   );
 
   ChecklistItem _withGate(ChecklistItem item, SwitchGate gate) => ChecklistItem(
@@ -796,6 +856,8 @@ class AircraftWorkflowParser {
     item.switchDef,
     item.calculations,
     item.challenge,
+    item.actions,
+    item.needsConfirm,
   );
 
   ChecklistItem _withoutGate(ChecklistItem item) => ChecklistItem(
@@ -810,6 +872,8 @@ class AircraftWorkflowParser {
     item.switchDef,
     item.calculations,
     item.challenge,
+    item.actions,
+    item.needsConfirm,
   );
 
   ChecklistItem _withSwitch(ChecklistItem item, SwitchDef def) => ChecklistItem(
@@ -824,6 +888,28 @@ class AircraftWorkflowParser {
     def,
     item.calculations,
     item.challenge,
+    item.actions,
+    item.needsConfirm,
+  );
+
+  ChecklistItem _withActions(
+    ChecklistItem item,
+    List<FirstOfficerAction> actions,
+    bool needsConfirm,
+  ) => ChecklistItem(
+    item.type,
+    item.label,
+    item.result,
+    item.labelRuns,
+    item.resultRuns,
+    item.condition,
+    item.justify,
+    item.gate,
+    item.switchDef,
+    item.calculations,
+    item.challenge,
+    List.unmodifiable(actions),
+    needsConfirm,
   );
 
   ChecklistItem _withCalculations(
@@ -841,6 +927,8 @@ class AircraftWorkflowParser {
     item.switchDef,
     calculations,
     item.challenge,
+    item.actions,
+    item.needsConfirm,
   );
 
   /// Gives each item its `sw_calculate` lines once every table is known; a
@@ -1212,6 +1300,53 @@ KeywordValue? splitKeywordValue(String line) {
   final keyword = line.substring(0, colon).trim().toLowerCase();
   if (keyword.isEmpty) return null;
   return (keyword: keyword, value: line.substring(colon + 1).trim());
+}
+
+/// Parses the value of `sw_item_action`, `set <name> <number>` or
+/// `command <name> [once|begin|end]` (`GRAMMAR.md` FA1). On a fault [error]
+/// holds the end of the warning (after `sw_item_action`) and [action] is null.
+({FirstOfficerAction? action, String? error}) parseFirstOfficerAction(
+  String value,
+) {
+  final text = value.trim();
+  final space = text.indexOf(RegExp(r'\s'));
+  final op = (space < 0 ? text : text.substring(0, space)).toLowerCase();
+  if (op != 'set' && op != 'command') {
+    return (action: null, error: 'needs set or command');
+  }
+  final misuse = op == 'set'
+      ? 'set needs a name and a number'
+      : 'command needs a name';
+  var rest = space < 0 ? '' : text.substring(space).trim();
+  String name;
+  if (rest.isNotEmpty && (rest[0] == '"' || rest[0] == "'")) {
+    final end = rest.indexOf(rest[0], 1);
+    if (end < 0) return (action: null, error: misuse);
+    name = rest.substring(1, end).trim();
+    rest = rest.substring(end + 1).trim();
+  } else {
+    final cut = rest.indexOf(RegExp(r'\s'));
+    name = cut < 0 ? rest : rest.substring(0, cut);
+    rest = cut < 0 ? '' : rest.substring(cut).trim();
+  }
+  if (name.isEmpty) return (action: null, error: misuse);
+  if (op == 'set') {
+    final number = double.tryParse(rest);
+    if (number == null || !number.isFinite) {
+      return (action: null, error: misuse);
+    }
+    return (action: FirstOfficerAction.set(name, number), error: null);
+  }
+  final phase = switch (rest.toLowerCase()) {
+    '' || 'once' => ActionPhase.once,
+    'begin' => ActionPhase.begin,
+    'end' => ActionPhase.end,
+    _ => null,
+  };
+  if (phase == null) {
+    return (action: null, error: 'phase must be once, begin or end');
+  }
+  return (action: FirstOfficerAction.command(name, phase), error: null);
 }
 
 /// Parses the value of `sw_define_colour`, `name:r,g,b` (`GRAMMAR.md` C5).
