@@ -41,7 +41,7 @@ The keyword is the text before the first `:`, trimmed.
 | # | Rule | Status | Evidence |
 |---|---|---|---|
 | K1 | Keywords are matched ignoring case (`SW_ITEM` works). | **Assumed** | 0.6: the real plugin is case sensitive and rejects `SW_ITEM`; no upper-case keyword appears in any real file. Tolerance is kept deliberately |
-| K2 | Parsed: `sw_checklist`, `sw_item`, `sw_item_c`, `sw_itemvoid`, `sw_itemvoid_c`, `sw_iteminfo`, `sw_remark`, and the app's own extensions `sw_item_heading`, `sw_item_heading_c`, `sw_item_details`, `sw_item_details_c`, `sw_item_expanded` (section 5a), and `sw_switch`, `sw_if`, `sw_else`, `sw_end` (section 5b), and `sw_table`, `sw_row`, `sw_table_end`, `sw_calculate` (section 5c), and `sw_challenge` (section 5d). | **Confirmed** | 0.5 census |
+| K2 | Parsed: `sw_checklist`, `sw_item`, `sw_item_c`, `sw_itemvoid`, `sw_itemvoid_c`, `sw_iteminfo`, `sw_remark`, and the app's own extensions `sw_item_heading`, `sw_item_heading_c`, `sw_item_details`, `sw_item_details_c`, `sw_item_expanded` (section 5a), and `sw_switch`, `sw_if`, `sw_else`, `sw_end` (section 5b), and `sw_table`, `sw_row`, `sw_table_end`, `sw_calculate` (section 5c), and `sw_challenge` (section 5d), and `sw_item_action` and `sw_item_confirm` (section 5e, planned: D-108). | **Confirmed** | 0.5 census |
 | K3 | Valid but ignored with **no warning**: `sw_rcolsize` only. | **Confirmed** | 0.5: 81 lines |
 | K5 | Parsed into the model: `sw_define_colour` (section 6), `sw_continue` (section 7). | **Confirmed** | 0.5: 201 and 395 lines |
 | K6 | `sw_show` is **ignored like a comment**: the line is skipped with no warning and no effect (D-70). It does not end a checklist and does not affect a bare `sw_continue` look-ahead. | **Confirmed** (keyword); the decision is the user's | 0.5: 50 lines, dataref conditions |
@@ -173,6 +173,28 @@ sw_item:Flaps|SET                    a flow row again
 | C4 | A value other than `ON` or `OFF`, or none, warns `Line N: sw_challenge needs ON or OFF; ignored`. | **Design** | same |
 | C5 | A challenge block and a switch block (section 5b) may nest, in either order, if the inner one ends before the outer one. A challenge block that opens inside a switch branch is closed at that branch's `sw_else` or `sw_end`, and a switch block that opens inside a challenge block ends before it, with `Line N: sw_challenge crosses a switch block; closed at the block boundary` when they cross. | **Design** | same |
 | C6 | For a `sw_continue` look-ahead (F3) the line is skipped like a comment: it is not an item. | **Design** | same |
+
+## 5e. App extension: first-officer actions
+
+`sw_item_action` and `sw_item_confirm` are not in XChecklist. They tell the app's first officer (D-108) what to do for the item above them. A file that uses them is for this app only; the real plugin is expected to warn about the unknown keyword and skip the line.
+
+```
+sw_item:LDG GEAR|UP:CL650/pedestal/gear/ldg_value:0
+sw_item_confirm:
+sw_item_action:set CL650/pedestal/gear/ldg 0
+sw_item:ANTI-SKID|ARMED
+sw_item_action:command CL650/pedestal/gear/anti_skid
+```
+
+| # | Rule | Status | Evidence |
+|---|---|---|---|
+| FA1 | `sw_item_action:set <name> <number>` writes a number to a dataref (or to one element, `name[3]`); `sw_item_action:command <name> [once\|begin\|end]` runs a command, `once` if the phase is left out. The name follows the dataref name rules (N6): a name with `&` or a space is quoted. Keywords and `set`/`command` ignore case; the name does not. | **Design** | D-108 |
+| FA2 | The line belongs to the item (`sw_item`, `sw_item_c`) above it, as a details line does. It is not an item: not counted, not checkable, not in the saved progress and not shown. An item may have several action lines; they run in file order. | **Design** | same |
+| FA3 | `sw_item_confirm:` (no text; text after the colon is ignored) marks the item as one the FO runs only after the pilot's okay. Several on one item are the same as one. | **Design** | same |
+| FA4 | The item's own condition (section 8) is what the FO verifies with, and the FO runs the actions only while the condition is not true. An item with action lines and no condition is parsed, with the warning `Line N: sw_item_action has no condition to verify with`; the FO hands such an item to the pilot. | **Design** | same |
+| FA5 | Warnings, each skipping the line: `Line N: sw_item_action has no item above` (also after `sw_itemvoid`, a heading or a note); `Line N: sw_item_action needs set or command`; `Line N: sw_item_action set needs a name and a number`; `Line N: sw_item_action command needs a name`; `Line N: sw_item_action phase must be once, begin or end`; `Line N: sw_item_confirm has no item above`. | **Design** | same |
+| FA6 | The parser keeps the actions and the flag on the item and does not judge them: whether the plugin accepts a name (the denied areas, CL650 `_value`) is the plugin's answer (D-107) when the FO runs it. A file with these lines still parses with no new warnings in an old reader. | **Design** | same |
+| FA7 | A line inside a switch block (section 5b) or a challenge block (section 5d) follows the row above it: it is dropped with the row when the branch is not taken, and it does not change whether the row is a challenge row. | **Design** | same |
 
 ## 6. Colour markers
 
