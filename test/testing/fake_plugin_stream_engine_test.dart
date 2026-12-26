@@ -154,10 +154,133 @@ void main() {
       expect(out.single, containsPair('code', 'bad_request'));
     });
 
-    test('set is unsupported', () {
+    test('set is unsupported when this companion cannot write', () {
       send({'op': 'set', 'id': 7, 'name': _onGround, 'value': 0});
       expect(out.single, containsPair('code', 'unsupported'));
       expect(out.single['id'], 7);
+    });
+  });
+
+  group('writes (section 12)', () {
+    void set(int id, String name, Object? value) =>
+        send({'op': 'set', 'id': id, 'name': name, 'value': value});
+    void command(int id, String name, [String? phase]) =>
+        send({'op': 'command', 'id': id, 'name': name, 'phase': ?phase});
+
+    test('the switch off makes both forbidden at once', () {
+      engine.writes = false;
+      set(1, _onGround, 0);
+      command(2, 'cmd/a');
+      expect(out.map((f) => f['code']), ['forbidden', 'forbidden']);
+      expect(out.map((f) => f['id']), [1, 2]);
+    });
+
+    test('a denied name is forbidden even with the switch on', () {
+      engine.writes = true;
+      set(1, 'sim/operation/quit', 1);
+      command(2, 'sim/system/reload');
+      expect(out.map((f) => f['code']), ['forbidden', 'forbidden']);
+    });
+
+    test('a CL650 _value dataref is forbidden, its switch is not', () {
+      engine.writes = true;
+      set(1, 'CL650/overhead/ext_lts/wing_insp_value', 1);
+      set(2, 'CL650/x/array_value[3]', 1);
+      expect(out.map((f) => f['code']), ['forbidden', 'forbidden']);
+    });
+
+    test('a set runs at the next tick and is answered done', () {
+      engine.writes = true;
+      set(1, _onGround, 0);
+      set(2, 'arr/float[1]', 0.75);
+      expect(out, isEmpty);
+      run(const Duration(milliseconds: 10));
+      expect(ops('done').map((f) => f['id']), [1, 2]);
+      expect(engine.signals[_onGround], 0);
+      expect(engine.arrays['arr/float']![1], 0.75);
+    });
+
+    test('unknown names and read-only names are refused after the tick', () {
+      engine.writes = true;
+      engine.readOnly.add(_onGround);
+      set(1, 'no/such', 1);
+      set(2, _onGround, 1);
+      command(3, 'no/such/command');
+      run(const Duration(milliseconds: 10));
+      expect(out.map((f) => f['code']), [
+        'unknown_name',
+        'unsupported',
+        'unknown_name',
+      ]);
+    });
+
+    test('a bad write is a bad request that names its id', () {
+      engine.writes = true;
+      send({'op': 'set', 'id': 4, 'name': _onGround});
+      send({'op': 'set', 'id': 5, 'name': 'a[0..2]', 'value': 1});
+      send({'op': 'command', 'id': 6, 'name': 'a', 'phase': 'hold'});
+      send({'op': 'set', 'name': 'a', 'value': 1});
+      expect(out.map((f) => f['code']), List.filled(4, 'bad_request'));
+      expect(out.map((f) => f['id']), [4, 5, 6, null]);
+    });
+
+    test(
+      'the 21st write in a second is limited, and it lifts after a second',
+      () {
+        engine.writes = true;
+        for (var i = 0; i < 21; i++) {
+          set(i, _onGround, 0);
+        }
+        expect(out.single, containsPair('code', 'limit'));
+        expect(out.single['id'], 20);
+        out.clear();
+        clock.advance(const Duration(milliseconds: 1001));
+        set(30, _onGround, 0);
+        run(const Duration(milliseconds: 10));
+        expect(ops('done').map((f) => f['id']), contains(30));
+      },
+    );
+
+    test('a command runs once, or begins and ends', () {
+      engine.writes = true;
+      engine.knownCommands.addAll(['cmd/a', 'cmd/b']);
+      command(1, 'cmd/a');
+      command(2, 'cmd/b', 'begin');
+      command(3, 'cmd/b', 'end');
+      run(const Duration(milliseconds: 10));
+      expect(engine.commandLog, [
+        ('cmd/a', 'once'),
+        ('cmd/b', 'begin'),
+        ('cmd/b', 'end'),
+      ]);
+      expect(ops('done'), hasLength(3));
+    });
+
+    test('a held command is ended when the client leaves or after 10 s', () {
+      engine.writes = true;
+      engine.knownCommands.add('cmd/b');
+      command(1, 'cmd/b', 'begin');
+      run(const Duration(milliseconds: 10));
+      engine.removeClient(client);
+      expect(engine.commandLog.last, ('cmd/b', 'end'));
+
+      engine.commandLog.clear();
+      final other = engine.addClient(
+        (s) => out.add(jsonDecode(s) as Map<String, Object?>),
+      );
+      engine.receive(
+        other,
+        jsonEncode({
+          'op': 'command',
+          'id': 1,
+          'name': 'cmd/b',
+          'phase': 'begin',
+        }),
+      );
+      run(const Duration(seconds: 9));
+      expect(engine.commandLog, [('cmd/b', 'begin')]);
+      run(const Duration(seconds: 2));
+      expect(engine.commandLog.last, ('cmd/b', 'end'));
     });
   });
 

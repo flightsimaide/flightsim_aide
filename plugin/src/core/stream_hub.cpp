@@ -13,7 +13,7 @@ namespace {
 // What tick() decided for one command, applied later under the lock together
 // with the snapshot, so a new subscription's first value is always there.
 struct Effect {
-  enum class Kind { ack, error, limiterSet, limiterRemove };
+  enum class Kind { ack, done, error, limiterSet, limiterRemove };
   Kind kind;
   StreamHub::ClientId client;
   int64_t id;
@@ -49,6 +49,7 @@ void StreamHub::disconnect(ClientId client) {
   std::lock_guard<std::mutex> lock(mutex_);
   table_.removeClient(client);
   clients_.erase(client);
+  departed_.push_back(client);
 }
 
 size_t StreamHub::clientCount() const {
@@ -85,8 +86,37 @@ void StreamHub::onClientMessage(ClientId client, const std::string& text, Instan
       queueFrame(c, pongFrame());
       break;
     case FrameKind::set:
-      queueFrame(c, errorFrame(f.id, "unsupported", "Writes are not supported."));
+    case FrameKind::command: {
+      const int64_t id = f.id.value_or(0);
+      if (writes_ == nullptr) {
+        queueFrame(c, errorFrame(id, "unsupported", "Writes are not supported."));
+        break;
+      }
+      if (!writes_->load()) {
+        queueFrame(c, errorFrame(id, "forbidden", "Writes are off. Switch them on in the Plugins menu."));
+        break;
+      }
+      if (isWriteDenied(f.name)) {
+        queueFrame(c, errorFrame(id, "forbidden", "That name may not be written."));
+        break;
+      }
+      while (!c.writeTimes.empty() && now - c.writeTimes.front() >= std::chrono::seconds(1)) {
+        c.writeTimes.pop_front();
+      }
+      if (c.writeTimes.size() >= static_cast<size_t>(kMaxWritesPerSecond) ||
+          commands_.size() >= kMaxQueuedCommands) {
+        queueFrame(c, errorFrame(id, "limit", "Too many writes."));
+        break;
+      }
+      c.writeTimes.push_back(now);
+      Command cmd{client, f.kind, id, f.name, 0};
+      cmd.value = f.value;
+      cmd.phase = f.phase == "begin" ? CommandPhase::begin
+                  : f.phase == "end" ? CommandPhase::end
+                                     : CommandPhase::once;
+      commands_.push_back(cmd);
       break;
+    }
     case FrameKind::badRequest:
       queueFrame(c, errorFrame(f.id, "bad_request", f.message));
       break;
@@ -103,14 +133,47 @@ void StreamHub::onClientMessage(ClientId client, const std::string& text, Instan
 
 void StreamHub::tick(ValueSource& source, int64_t generation, Instant now, int64_t epochMs) {
   std::vector<Command> commands;
+  std::vector<ClientId> departed;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     commands.swap(commands_);
+    departed.swap(departed_);
   }
 
   // 1. Decide, in order. Only this thread talks to the ValueSource.
   std::vector<Effect> effects;
   for (const Command& cmd : commands) {
+    if (cmd.kind == FrameKind::set || cmd.kind == FrameKind::command) {
+      if (writes_ == nullptr || !writes_->load()) {  // switched off while it waited
+        effects.push_back({Effect::Kind::error, cmd.client, cmd.id, 0, "forbidden", "Writes are off."});
+        continue;
+      }
+      WriteStatus status = WriteStatus::unsupported;
+      if (cmd.kind == FrameKind::set) {
+        const std::optional<SignalName> parsed = parseSignalName(cmd.name);
+        if (parsed && !parsed->isRange()) status = source.write(parsed->base, parsed->index, cmd.value);
+      } else {
+        status = source.command(cmd.name, cmd.phase);
+        if (status == WriteStatus::ok && cmd.phase == CommandPhase::begin) {
+          begun_.push_back({cmd.client, cmd.name, now});
+        } else if (status == WriteStatus::ok && cmd.phase == CommandPhase::end) {
+          for (auto it = begun_.begin(); it != begun_.end(); ++it) {
+            if (it->client == cmd.client && it->name == cmd.name) {
+              begun_.erase(it);
+              break;
+            }
+          }
+        }
+      }
+      if (status == WriteStatus::ok) {
+        effects.push_back({Effect::Kind::done, cmd.client, cmd.id});
+      } else if (status == WriteStatus::unknown) {
+        effects.push_back({Effect::Kind::error, cmd.client, cmd.id, 0, "unknown_name", "No such name."});
+      } else {
+        effects.push_back({Effect::Kind::error, cmd.client, cmd.id, 0, "unsupported", "Cannot be written."});
+      }
+      continue;
+    }
     if (cmd.kind == FrameKind::unsubscribe) {
       if (table_.remove(cmd.client, cmd.id)) {
         effects.push_back({Effect::Kind::limiterRemove, cmd.client, cmd.id});
@@ -163,6 +226,18 @@ void StreamHub::tick(ValueSource& source, int64_t generation, Instant now, int64
     }
   }
 
+  // 1b. End the commands a client left held: it went away or took too long.
+  for (auto it = begun_.begin(); it != begun_.end();) {
+    const bool gone = std::find(departed.begin(), departed.end(), it->client) != departed.end();
+    const bool late = now - it->at >= std::chrono::seconds(kBeginTimeoutSeconds);
+    if (gone || late) {
+      source.command(it->name, CommandPhase::end);
+      it = begun_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+
   // 2. Read exactly the names somebody wants.
   const std::set<std::string> wanted = table_.requestedNames();
   for (auto it = handles_.begin(); it != handles_.end();) {
@@ -191,6 +266,9 @@ void StreamHub::tick(ValueSource& source, int64_t generation, Instant now, int64
     switch (e.kind) {
       case Effect::Kind::ack:
         queueFrame(c, subscribedFrame(e.id));
+        break;
+      case Effect::Kind::done:
+        queueFrame(c, doneFrame(e.id));
         break;
       case Effect::Kind::error:
         queueFrame(c, errorFrame(e.id, e.code, e.message));

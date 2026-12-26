@@ -2,7 +2,7 @@
 
 This is the wire contract between the FlightSim Aide app and a simulator companion (the X-Plane plugin in this folder, or any other implementation). The Dart fake (`testing/fakes/plugin/`), the plugin core and the real plugin must all answer the shared cases in `testing/fixtures/protocol/` identically (`tools/protocol_contract.dart`). If this file and the plan disagree, this file is corrected from the fixtures and the plan follows (`Documentation/Plan/PLAN.md` section 5).
 
-Everything is plain `http://` and `ws://` on one TCP port, on a trusted LAN. The simulator is read-only. The only writes are a plugin's own small file of picks (`POST /v1/checklist-choice`, section 11): the Microsoft Flight Simulator companion's lookup file and, for X-Plane, the file that remembers which checklist file an aircraft uses. There is no authentication and no TLS.
+Everything is plain `http://` and `ws://` on one TCP port, on a trusted LAN. The simulator is read-only unless the user switches writes on in X-Plane (section 12, plugin 0.15.0). The plugin's own small file of picks is a separate write (`POST /v1/checklist-choice`, section 11): the Microsoft Flight Simulator companion's lookup file and, for X-Plane, the file that remembers which checklist file an aircraft uses. There is no authentication and no TLS.
 
 ## 1. Compatibility
 
@@ -31,6 +31,7 @@ The app learns the sim's IP from X-Plane's multicast beacon (or a manual entry),
 | `runId` | string | yes | Random text the plugin picks when X-Plane loads it (16 hex characters). It is the same for the whole X-Plane run and changes when X-Plane is restarted, so the app can tell a restart from a dropped link. A hello without it is a protocol error |
 | `port` | integer | yes | The port that answered (equals the port in the request URL) |
 | `streamPath` | string | yes | Path of the WebSocket stream, `/v1/stream` |
+| `writes` | boolean | no | Whether clients may `set` and `command` right now (section 12): `true` when the user has switched writes on, `false` while they are off. Left out by a companion that cannot write (Microsoft Flight Simulator) and by a plugin older than 0.15.0 |
 | `maxSubscriptions` | integer | no | How many subscriptions one stream connection may hold (section 9, "Limits"). Added in plugin 0.12.0. The app uses it to decide how many names of a checklist it can watch; a hello without it, or with a value that is not a whole number above 0, means 128 |
 
 - **Not detected rule.** No valid answer from any port within about 2 s of the sim IP being known is "plugin not detected" (never "not installed": X-Plane still loading looks the same). The app keeps probing.
@@ -101,7 +102,8 @@ A request with the WebSocket upgrade headers is upgraded; a plain `GET` gets `40
 | `{"op":"subscribe","id":1,"name":"sim/flightmodel/failures/onground_any","hz":2}` | `id`: integer, 0 or more, chosen by the client. `name`: 1 to 200 characters, no control characters. `hz`: integer 1 to 60. A repeated `id` replaces the old subscription. At most **512** subscriptions per connection (`maxSubscriptions` in the hello; 32 in the first version and 128 before plugin 0.14.0, see section 9) |
 | `{"op":"unsubscribe","id":1}` | Ends it. An unknown `id` is ignored |
 | `{"op":"ping"}` | Optional liveness probe |
-| `{"op":"set","id":1,"name":"...","value":0}` | Reserved for a later version; always answered `unsupported` in version 1 |
+| `{"op":"set","id":1,"name":"...","value":0}` | Sets a dataref. Refused unless the user switched writes on; see section 12 (plugin 0.15.0). A companion that cannot write answers `unsupported` |
+| `{"op":"command","id":2,"name":"...","phase":"once"}` | Runs a simulator command (`once`, `begin` or `end`). Section 12 |
 
 ### Server to client
 
@@ -281,3 +283,34 @@ The X-Plane plugin answers the same two requests for the files in the loaded air
 - `POST /v1/checklist-choice` with `{"checklist":"<a listed file name>"}` makes that file the aircraft's checklist; `null` takes the pick back. `404 unknown_checklist` for a name that is not listed, `409 no_aircraft` with no aircraft. The pick is kept per `.acf` path in `flightsim_aide_checklists.txt` next to X-Plane's preferences; a pick whose file is gone falls back to the default (`<acf name>_clist.txt`, then `clist.txt`).
 - `aircraftPath` does not change with a pick (it stays the `.acf` path). `generation` rises, and `checklistPath`, `checklistModified` and `checklistSize` describe the picked file.
 - `choiceNeeded` is never sent by X-Plane.
+
+## 12. Writes: `set` and `command` (X-Plane, plugin 0.15.0, D-107)
+
+Until 0.15.0 nothing a client sent changed the simulator. Now a client on the LAN can set a dataref and run a command, but only after the user switches writes on. `protocolVersion` stays 1 (`set` was reserved in section 7 from the start).
+
+**The switch.** X-Plane's **Plugins > FlightSim Aide > Allow writes** menu item, a check mark when on. It is off every time the plugin is first installed; the choice is kept in `flightsim_aide_writes.txt` next to X-Plane's preferences (`allow_writes=1`), so it survives a restart. The hello reports it as `writes` (section 2). The Microsoft Flight Simulator companion has no switch and answers `unsupported`.
+
+**Frames (client to server).** Both need an `id` (an integer, 0 or more); the app uses ids from 1 000 000 up so an error for a write is never taken for a subscription's.
+
+| Frame | Meaning |
+|---|---|
+| `{"op":"set","id":7,"name":"CL650/overhead/ext_lts/wing_insp_value","value":1}` | Sets one dataref, or one element of an array (`name[n]`), to a finite number. A range `name[a..b]`, a missing or non-numeric `value`, or a malformed name is `bad_request` (with the `id`). An int dataref takes the value cut to an integer |
+| `{"op":"command","id":8,"name":"CL650/ACP/1/adf1_tog","phase":"once"}` | Runs a command. `phase` is `once` (the default), `begin` or `end`; any other is `bad_request`. `begin` holds the command like a pressed button until the same name is sent with `end` |
+
+**Answers (server to client).** `{"op":"done","id":7}` after the plugin ran it on the sim thread (the next flight-loop tick), or `{"op":"error","id":7,"code":...}`:
+
+| Code | When |
+|---|---|
+| `forbidden` | Writes are off, or the name is in a denied area (below). Answered at once, without a tick, and nothing reaches the simulator |
+| `unknown_name` | The simulator has no such dataref or command, or `name[n]` names something that is not an array |
+| `unsupported` | The dataref cannot be written (read only), or is a whole array or bytes. A companion that cannot write answers every write this way |
+| `bad_request` | A malformed frame |
+| `limit` | More than 20 writes from one client within a second (also when 2 048 commands are waiting) |
+
+**Denied areas.** Even with the switch on, any name that starts with `sim/operation/`, `sim/system/`, `sim/replay/` or `sim/network/` is `forbidden`. Also denied: any name that starts with `CL650/` and ends in `_value` (the Hot Start CL650 keeps each switch's raw state there, and writing it crashes the aircraft's plugin and X-Plane; change a switch with its command). Names are case sensitive, as in X-Plane. Everything else the simulator lets be written is allowed, including `sim/flight_controls/` and the aircraft's own names.
+
+**Order and timing.** Writes run in the order they arrived, before the subscriptions of the same tick are read. A write is checked again when it runs: one that waited while the switch was turned off is `forbidden`.
+
+**Held commands.** The plugin ends every command a client began and did not end: when its connection closes, and 10 seconds after the `begin`. This also happens when writes have been switched off in the meantime.
+
+**Safety.** The LAN-only rule of section 3 still applies and there is still no authentication, so anyone on the LAN who can reach the port can write while the switch is on. That is why it starts off.

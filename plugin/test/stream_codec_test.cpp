@@ -106,11 +106,49 @@ TEST_CASE("malformed json gives bad_request without an id") {
   }
 }
 
-TEST_CASE("set gives unsupported") {
-  const ClientFrame f = parseClientFrame("{\"op\":\"set\",\"id\":7,\"name\":\"a\",\"value\":0}");
+TEST_CASE("a set carries its name and value") {
+  const ClientFrame f = parseClientFrame("{\"op\":\"set\",\"id\":7,\"name\":\"a/b[2]\",\"value\":-0.5}");
   CHECK(f.kind == FrameKind::set);
   CHECK(f.id == 7);
+  CHECK(f.name == "a/b[2]");
+  CHECK(f.value == doctest::Approx(-0.5));
 }
+
+TEST_CASE("a malformed set is a bad request that names its id") {
+  for (const char* text : {
+           "{\"op\":\"set\",\"name\":\"a\",\"value\":0}",                  // no id
+           "{\"op\":\"set\",\"id\":7,\"value\":0}",                          // no name
+           "{\"op\":\"set\",\"id\":7,\"name\":\"\",\"value\":0}",             // empty name
+           "{\"op\":\"set\",\"id\":7,\"name\":\"a\"}",                       // no value
+           "{\"op\":\"set\",\"id\":7,\"name\":\"a\",\"value\":\"1\"}",        // text value
+           "{\"op\":\"set\",\"id\":7,\"name\":\"a\",\"value\":null}",         // null value
+           "{\"op\":\"set\",\"id\":7,\"name\":\"a[0..2]\",\"value\":0}",       // a range
+           "{\"op\":\"set\",\"id\":7,\"name\":\"a[\",\"value\":0}",            // malformed index
+       }) {
+    const ClientFrame f = parseClientFrame(text);
+    CHECK_MESSAGE(f.kind == FrameKind::badRequest, text);
+  }
+  CHECK(parseClientFrame("{\"op\":\"set\",\"id\":7,\"value\":0}").id == 7);
+}
+
+TEST_CASE("a command defaults to once and takes begin and end") {
+  ClientFrame f = parseClientFrame("{\"op\":\"command\",\"id\":3,\"name\":\"a/b\"}");
+  CHECK(f.kind == FrameKind::command);
+  CHECK(f.name == "a/b");
+  CHECK(f.phase == "once");
+  f = parseClientFrame("{\"op\":\"command\",\"id\":3,\"name\":\"a/b\",\"phase\":\"begin\"}");
+  CHECK(f.phase == "begin");
+  f = parseClientFrame("{\"op\":\"command\",\"id\":3,\"name\":\"a/b\",\"phase\":\"end\"}");
+  CHECK(f.phase == "end");
+  CHECK(parseClientFrame("{\"op\":\"command\",\"id\":3,\"name\":\"a/b\",\"phase\":\"hold\"}").kind ==
+        FrameKind::badRequest);
+  CHECK(parseClientFrame("{\"op\":\"command\",\"id\":3,\"name\":\"a/b\",\"phase\":1}").kind ==
+        FrameKind::badRequest);
+  CHECK(parseClientFrame("{\"op\":\"command\",\"name\":\"a/b\"}").kind == FrameKind::badRequest);
+  CHECK(parseClientFrame("{\"op\":\"command\",\"id\":3}").kind == FrameKind::badRequest);
+}
+
+TEST_CASE("done frame") { CHECK(doneFrame(9) == "{\"op\":\"done\",\"id\":9}"); }
 
 TEST_CASE("deeply nested json is rejected, not crashed on") {
   CHECK(parseClientFrame(std::string(3000, '[')).kind == FrameKind::badRequest);

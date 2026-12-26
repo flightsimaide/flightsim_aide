@@ -222,6 +222,7 @@ class HttpCompanionPluginService implements CompanionPluginService {
       simVersion: _optString(simMap['version']),
       os: _optString(json['os']),
       pluginVersion: _optString(json['pluginVersion']),
+      writes: json['writes'] is bool ? json['writes'] as bool : null,
       maxSubscriptions: switch (_optInt(json['maxSubscriptions'])) {
         final int n when n > 0 => n,
         _ => RawHello.defaultMaxSubscriptions,

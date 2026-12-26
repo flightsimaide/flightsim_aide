@@ -138,6 +138,8 @@ void main() {
       'unsubscribe',
       'ping',
       'set',
+      'command',
+      'done',
       'subscribed',
       'error',
       'values',
@@ -145,7 +147,13 @@ void main() {
       'pong',
       'frobnicate', // deliberately unknown, for the bad_request case
     };
-    const codes = {'unknown_name', 'unsupported', 'bad_request', 'limit'};
+    const codes = {
+      'unknown_name',
+      'unsupported',
+      'bad_request',
+      'limit',
+      'forbidden',
+    };
     const stepKinds = {
       'send',
       'sendRaw',

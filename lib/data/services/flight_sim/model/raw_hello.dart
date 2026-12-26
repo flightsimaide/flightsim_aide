@@ -13,6 +13,7 @@ class RawHello extends Equatable {
     this.os,
     this.pluginVersion,
     this.maxSubscriptions = defaultMaxSubscriptions,
+    this.writes,
   });
 
   /// What a plugin that does not say gets: its limit before 0.12.0.
@@ -48,6 +49,10 @@ class RawHello extends Equatable {
   /// the plugin does not advertise it.
   final int maxSubscriptions;
 
+  /// Whether the plugin lets clients write right now (`set`, `command`): true
+  /// or false, or null when it cannot write at all or is older than 0.15.0.
+  final bool? writes;
+
   @override
   List<Object?> get props => [
     protocolVersion,
@@ -59,5 +64,6 @@ class RawHello extends Equatable {
     os,
     pluginVersion,
     maxSubscriptions,
+    writes,
   ];
 }

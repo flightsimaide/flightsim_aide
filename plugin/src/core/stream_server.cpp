@@ -121,6 +121,7 @@ struct Server::Impl {
     serverInfo.os = self->owner->config_.os;
     serverInfo.pluginVersion = self->owner->config_.pluginVersion;
     serverInfo.runId = self->owner->config_.runId;
+    serverInfo.writes = self->owner->config_.writesAllowed;
 
     // The checklist file's size and time must be current: ask the sim thread to
     // re-check the file now instead of waiting for its next scheduled look.
@@ -254,6 +255,7 @@ struct Server::Impl {
 Server::Server(const ServerConfig& config, Cache& cache)
     : impl_(new Impl), config_(config), cache_(cache) {
   impl_->owner = this;
+  hub_.setWritesGate(config.writesAllowed);
 }
 
 std::unique_ptr<Server> Server::start(const ServerConfig& config, Cache& cache, std::string* error) {

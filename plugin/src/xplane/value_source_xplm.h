@@ -21,6 +21,8 @@ class ValueSourceXplm : public ValueSource {
   Resolution resolveRange(const std::string& base, int first, int last) override;
   void readRange(uint64_t handle, std::vector<double>& out) override;
   double read(uint64_t handle) override;
+  WriteStatus write(const std::string& base, int index, double value) override;
+  WriteStatus command(const std::string& name, CommandPhase phase) override;
 
  private:
   struct Entry {

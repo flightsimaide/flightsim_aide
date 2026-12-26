@@ -42,6 +42,10 @@ struct ServerConfig {
   /// (`/v1/checklists`, `/v1/checklist-choice`). Null when there is nothing to pick from. Not owned;
   /// it must outlive the server.
   ChecklistChoice* choice = nullptr;
+  /// The switch that lets clients write (`set`, `command`) and that the hello
+  /// reports as `writes`. Null: this companion cannot write (the MSFS one).
+  /// Not owned; it must outlive the server.
+  const std::atomic<bool>* writesAllowed = nullptr;
 };
 
 /// The HTTP and WebSocket server (plugin/PROTOCOL.md sections 3 to 7) on top

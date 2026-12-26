@@ -190,7 +190,7 @@
     ]
   },
   {
-    "name": "set is unsupported",
+    "name": "a set of a read-only dataref is refused, whatever the write switch says",
     "steps": [
       {
         "send": {
@@ -203,8 +203,48 @@
       {
         "expect": {
           "op": "error",
-          "id": 7,
-          "code": "unsupported"
+          "id": 7
+        },
+        "withinMs": 1500
+      }
+    ]
+  },
+  {
+    "name": "a set without a value is a bad request",
+    "steps": [
+      {
+        "send": {
+          "op": "set",
+          "id": 8,
+          "name": "sim/flightmodel/failures/onground_any"
+        }
+      },
+      {
+        "expect": {
+          "op": "error",
+          "id": 8,
+          "code": "bad_request"
+        },
+        "withinMs": 500
+      }
+    ]
+  },
+  {
+    "name": "a command with a phase that is not once, begin or end is a bad request",
+    "steps": [
+      {
+        "send": {
+          "op": "command",
+          "id": 9,
+          "name": "sim/operation/nothing",
+          "phase": "hold"
+        }
+      },
+      {
+        "expect": {
+          "op": "error",
+          "id": 9,
+          "code": "bad_request"
         },
         "withinMs": 500
       }

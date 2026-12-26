@@ -38,6 +38,7 @@ Response handleHello(const Request& request, const ServerInfo& info) {
   h.pluginVersion = info.pluginVersion;
   h.runId = info.runId;
   h.port = info.port;
+  h.writes = info.writes == nullptr ? -1 : (info.writes->load() ? 1 : 0);
   h.maxSubscriptions = static_cast<int>(SubscriptionTable::kMaxSubscriptionsPerClient);
   return jsonResponse(request, 200, helloJson(h));
 }

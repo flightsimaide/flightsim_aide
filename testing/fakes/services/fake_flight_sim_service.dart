@@ -5,6 +5,7 @@ import 'package:flightsim_aide/data/services/flight_sim/model/plugin_endpoint.da
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_hello.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_signal_message.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/sim_endpoint.dart';
+import 'package:flightsim_aide/data/services/flight_sim/model/write_result.dart';
 import 'package:flightsim_aide/data/services/flight_sim/plugin_state.dart';
 
 /// A [FlightSimService] a test drives by hand. It opens no socket.
@@ -25,6 +26,33 @@ class FakeFlightSimService implements FlightSimService {
 
   @override
   String? simKind;
+
+  @override
+  bool? writesAllowed;
+
+  /// Every `set` passed to [setDataref], in order: name and value.
+  final List<(String, num)> sets = [];
+
+  /// Every command passed to [runCommand], in order.
+  final List<(String, CommandPhase)> commands = [];
+
+  /// What [setDataref] and [runCommand] answer; tests change it.
+  WriteResult writeResult = const WriteDone();
+
+  @override
+  Future<WriteResult> setDataref(String name, num value) async {
+    sets.add((name, value));
+    return writeResult;
+  }
+
+  @override
+  Future<WriteResult> runCommand(
+    String name, {
+    CommandPhase phase = CommandPhase.once,
+  }) async {
+    commands.add((name, phase));
+    return writeResult;
+  }
 
   /// Every sim passed to [connect], in order.
   final List<SimEndpoint> connects = [];

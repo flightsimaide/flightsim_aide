@@ -19,8 +19,11 @@ enum class FrameKind {
   subscribe,
   unsubscribe,
   ping,
-  /// A well-formed `set`: reserved, always answered `unsupported` in v1.
+  /// A well-formed `set` (id, name of one dataref or one array element, a
+  /// finite value). Whether it runs depends on the write switch.
   set,
+  /// A well-formed `command` (id, name, phase once, begin or end).
+  command,
   /// Anything malformed, unknown or out of range.
   badRequest,
 };
@@ -32,8 +35,10 @@ struct ClientFrame {
   /// The frame's `id` when it had a readable one (integer, 0 or more), also on
   /// a bad request, so the error can name the offending subscription.
   std::optional<int64_t> id;
-  std::string name;  // subscribe
+  std::string name;  // subscribe, set, command
   int hz = 0;        // subscribe
+  double value = 0;  // set
+  std::string phase = "once";  // command: once, begin or end
   std::string message;
 };
 
@@ -57,6 +62,9 @@ struct SignalValue {
 };
 
 std::string subscribedFrame(int64_t id);
+
+/// `{"op":"done","id":<id>}`: a `set` or `command` ran.
+std::string doneFrame(int64_t id);
 
 /// `{"op":"error","id":<id>,"code":"<code>"[,"message":"<message>"]}`; `id` is
 /// left out when [id] is empty and `message` when it is empty.

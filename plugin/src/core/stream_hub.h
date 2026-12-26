@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -13,6 +14,7 @@
 #include "stream_codec.h"
 #include "subscriptions.h"
 #include "value_source.h"
+#include "write_policy.h"
 
 namespace flightsim_aide {
 
@@ -76,6 +78,12 @@ class StreamHub {
 
   size_t clientCount() const;
 
+  /// The switch that lets clients write (`set`, `command`). Null (the default)
+  /// means this companion cannot write at all: both are answered `unsupported`.
+  /// Otherwise they are `forbidden` while it reads false. Not owned; set it
+  /// before the first client connects.
+  void setWritesGate(const std::atomic<bool>* gate) { writes_ = gate; }
+
   /// The names some client currently wants.
   std::set<std::string> requestedNames() const;
 
@@ -86,6 +94,8 @@ class StreamHub {
     int64_t id;
     std::string name;
     int hz;
+    double value = 0;                     // set
+    CommandPhase phase = CommandPhase::once;  // command
   };
 
   struct Client {
@@ -100,6 +110,8 @@ class StreamHub {
     /// name, the whole list for a range). A value goes out only when it
     /// differs (PROTOCOL.md section 9, "Changed values only").
     std::map<int64_t, std::vector<double>> lastSent;
+    /// When this client's recent writes were accepted, for the rate limit.
+    std::deque<Instant> writeTimes;
   };
 
   struct Snapshot {
@@ -117,6 +129,8 @@ class StreamHub {
   std::vector<Command> commands_;
   Snapshot snapshot_;
   int64_t lastGeneration_ = -1;
+  const std::atomic<bool>* writes_ = nullptr;
+  std::vector<ClientId> departed_;  // clients that left since the last tick
 
   // Touched by the sim thread only (inside tick).
   struct Handle {
@@ -124,6 +138,14 @@ class StreamHub {
     bool range = false;
   };
   std::map<std::string, Handle> handles_;
+  // Commands a client began and has not ended: the hub ends them when the
+  // client leaves or after kBeginTimeoutSeconds.
+  struct Begun {
+    ClientId client;
+    std::string name;
+    Instant at;
+  };
+  std::vector<Begun> begun_;
 };
 
 }  // namespace flightsim_aide

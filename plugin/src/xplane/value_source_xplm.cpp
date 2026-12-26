@@ -3,6 +3,7 @@
 #include <limits>
 
 #include "XPLMDataAccess.h"
+#include "XPLMUtilities.h"
 
 namespace flightsim_aide {
 
@@ -100,6 +101,53 @@ double ValueSourceXplm::read(uint64_t handle) {
     default:
       return nan;
   }
+}
+
+WriteStatus ValueSourceXplm::write(const std::string& base, int index, double value) {
+  const XPLMDataRef ref = XPLMFindDataRef(base.c_str());
+  if (ref == nullptr) return WriteStatus::unknown;
+  if (XPLMCanWriteDataRef(ref) == 0) return WriteStatus::unsupported;
+  const XPLMDataTypeID types = XPLMGetDataRefTypes(ref);
+  if (index >= 0) {
+    if ((types & xplmType_FloatArray) != 0) {
+      float v = static_cast<float>(value);
+      XPLMSetDatavf(ref, &v, index, 1);
+      return WriteStatus::ok;
+    }
+    if ((types & xplmType_IntArray) != 0) {
+      int v = static_cast<int>(value);
+      XPLMSetDatavi(ref, &v, index, 1);
+      return WriteStatus::ok;
+    }
+    return WriteStatus::unknown;  // not an array
+  }
+  if ((types & xplmType_Double) != 0) {
+    XPLMSetDatad(ref, value);
+  } else if ((types & xplmType_Float) != 0) {
+    XPLMSetDataf(ref, static_cast<float>(value));
+  } else if ((types & xplmType_Int) != 0) {
+    XPLMSetDatai(ref, static_cast<int>(value));
+  } else {
+    return WriteStatus::unsupported;  // a whole array or bytes
+  }
+  return WriteStatus::ok;
+}
+
+WriteStatus ValueSourceXplm::command(const std::string& name, CommandPhase phase) {
+  const XPLMCommandRef ref = XPLMFindCommand(name.c_str());
+  if (ref == nullptr) return WriteStatus::unknown;
+  switch (phase) {
+    case CommandPhase::once:
+      XPLMCommandOnce(ref);
+      break;
+    case CommandPhase::begin:
+      XPLMCommandBegin(ref);
+      break;
+    case CommandPhase::end:
+      XPLMCommandEnd(ref);
+      break;
+  }
+  return WriteStatus::ok;
 }
 
 }  // namespace flightsim_aide

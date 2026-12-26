@@ -18,6 +18,8 @@ struct HelloInfo {
   int port = 0;
   /// Subscriptions one stream connection may hold (section 9); 0 leaves the field out.
   int maxSubscriptions = 0;
+  /// Whether clients may write right now: 1 yes, 0 no, -1 this companion cannot write (field left out).
+  int writes = -1;
 };
 
 /// Fields of GET /v1/aircraft (section 4). The three checklist fields are

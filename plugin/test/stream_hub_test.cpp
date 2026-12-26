@@ -84,6 +84,32 @@ class FakeSource : public ValueSource {
     return values.at(name);
   }
 
+  // Writes and commands (plugin/PROTOCOL.md section 12).
+  struct Written {
+    std::string base;
+    int index;
+    double value;
+  };
+  std::vector<Written> written;
+  std::vector<std::pair<std::string, CommandPhase>> commandsRun;
+  std::set<std::string> readOnly{"ro/dataref"};
+  std::set<std::string> knownCommands{"cmd/a", "cmd/b"};
+
+  WriteStatus write(const std::string& base, int index, double value) override {
+    check();
+    if (readOnly.count(base) != 0) return WriteStatus::unsupported;
+    if (values.count(base) == 0 && arrays.count(base) == 0) return WriteStatus::unknown;
+    written.push_back({base, index, value});
+    return WriteStatus::ok;
+  }
+
+  WriteStatus command(const std::string& name, CommandPhase phase) override {
+    check();
+    if (knownCommands.count(name) == 0) return WriteStatus::unknown;
+    commandsRun.emplace_back(name, phase);
+    return WriteStatus::ok;
+  }
+
   bool changing = false;
   std::map<std::string, double> values{{kOnGround, 1}, {kRunning, 100.5}};
   std::map<std::string, std::vector<double>> arrays{{"arr/float", {0.25, 0.5}}, {"arr/int", {3, 0}}};
@@ -669,4 +695,212 @@ TEST_CASE("the aircraft generation keeps coming at its period, changed or not") 
   const auto c = r.hub.connect(r.now).value();
   r.hub.onClientMessage(c, sub(1, "flightsim_aide/aircraft_generation", 2), r.now);
   CHECK(count(run(r, c, 2000), "values") == 4);  // at 0, 500, 1000 and 1500 ms
+}
+
+// Writes and commands (plugin/PROTOCOL.md section 12, D-107).
+
+namespace {
+
+std::string setFrame(int id, const std::string& name, double value) {
+  return "{\"op\":\"set\",\"id\":" + std::to_string(id) + ",\"name\":\"" + name +
+         "\",\"value\":" + std::to_string(value) + "}";
+}
+
+std::string commandFrame(int id, const std::string& name, const std::string& phase = "once") {
+  return "{\"op\":\"command\",\"id\":" + std::to_string(id) + ",\"name\":\"" + name +
+         "\",\"phase\":\"" + phase + "\"}";
+}
+
+bool has(const std::vector<std::string>& frames, const std::string& text) {
+  for (const std::string& f : frames) {
+    if (f.find(text) != std::string::npos) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+TEST_CASE("without a write switch a set and a command are unsupported") {
+  Rig r;
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, setFrame(1, kOnGround, 0), r.now);
+  r.hub.onClientMessage(c, commandFrame(2, "cmd/a"), r.now);
+  const auto frames = r.hub.collectOutgoing(c, r.now).frames;
+  REQUIRE(frames.size() == 2);
+  CHECK(frames[0] == "{\"op\":\"error\",\"id\":1,\"code\":\"unsupported\",\"message\":\"Writes are not supported.\"}");
+  CHECK(has(frames, "\"id\":2,\"code\":\"unsupported\""));
+  r.tick();
+  CHECK(r.source.written.empty());
+}
+
+TEST_CASE("with the switch off a write is forbidden at once and nothing reaches the sim") {
+  Rig r;
+  std::atomic<bool> on{false};
+  r.hub.setWritesGate(&on);
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, setFrame(1, kOnGround, 0), r.now);
+  r.hub.onClientMessage(c, commandFrame(2, "cmd/a"), r.now);
+  const auto frames = r.hub.collectOutgoing(c, r.now).frames;
+  CHECK(has(frames, "\"id\":1,\"code\":\"forbidden\""));
+  CHECK(has(frames, "\"id\":2,\"code\":\"forbidden\""));
+  r.tick();
+  CHECK(r.source.written.empty());
+  CHECK(r.source.commandsRun.empty());
+}
+
+TEST_CASE("a denied name is forbidden even with the switch on") {
+  Rig r;
+  std::atomic<bool> on{true};
+  r.hub.setWritesGate(&on);
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, setFrame(1, "sim/operation/anything", 1), r.now);
+  r.hub.onClientMessage(c, commandFrame(2, "sim/operation/quit"), r.now);
+  r.tick();
+  const auto frames = r.hub.collectOutgoing(c, r.now).frames;
+  CHECK(has(frames, "\"id\":1,\"code\":\"forbidden\""));
+  CHECK(has(frames, "\"id\":2,\"code\":\"forbidden\""));
+  CHECK(r.source.written.empty());
+  CHECK(r.source.commandsRun.empty());
+}
+
+TEST_CASE("a set runs on the next tick, in order, and is answered done") {
+  Rig r;
+  std::atomic<bool> on{true};
+  r.hub.setWritesGate(&on);
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, setFrame(1, kOnGround, 0), r.now);
+  r.hub.onClientMessage(c, setFrame(2, "arr/float[1]", 0.75), r.now);
+  r.hub.onClientMessage(c, setFrame(3, kRunning, 5), r.now);
+  CHECK(r.hub.collectOutgoing(c, r.now).frames.empty());  // nothing before the tick
+  CHECK(r.source.written.empty());
+  r.tick();
+  const auto frames = r.hub.collectOutgoing(c, r.now).frames;
+  REQUIRE(r.source.written.size() == 3);
+  CHECK(r.source.written[0].base == kOnGround);
+  CHECK(r.source.written[0].index == -1);
+  CHECK(r.source.written[1].base == "arr/float");
+  CHECK(r.source.written[1].index == 1);
+  CHECK(r.source.written[1].value == doctest::Approx(0.75));
+  CHECK(r.source.written[2].value == doctest::Approx(5));
+  CHECK(frames == std::vector<std::string>{"{\"op\":\"done\",\"id\":1}", "{\"op\":\"done\",\"id\":2}",
+                                           "{\"op\":\"done\",\"id\":3}"});
+}
+
+TEST_CASE("a set of an unknown or read-only name is answered with an error") {
+  Rig r;
+  std::atomic<bool> on{true};
+  r.hub.setWritesGate(&on);
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, setFrame(1, "no/such", 1), r.now);
+  r.hub.onClientMessage(c, setFrame(2, "ro/dataref", 1), r.now);
+  r.hub.onClientMessage(c, commandFrame(3, "no/such/command"), r.now);
+  r.tick();
+  const auto frames = r.hub.collectOutgoing(c, r.now).frames;
+  CHECK(has(frames, "\"id\":1,\"code\":\"unknown_name\""));
+  CHECK(has(frames, "\"id\":2,\"code\":\"unsupported\""));
+  CHECK(has(frames, "\"id\":3,\"code\":\"unknown_name\""));
+}
+
+TEST_CASE("a switch turned off while a write waits makes it forbidden") {
+  Rig r;
+  std::atomic<bool> on{true};
+  r.hub.setWritesGate(&on);
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, setFrame(1, kOnGround, 0), r.now);
+  on = false;
+  r.tick();
+  CHECK(has(r.hub.collectOutgoing(c, r.now).frames, "\"id\":1,\"code\":\"forbidden\""));
+  CHECK(r.source.written.empty());
+}
+
+TEST_CASE("more than 20 writes in a second are limited, and the limit lifts after a second") {
+  Rig r;
+  std::atomic<bool> on{true};
+  r.hub.setWritesGate(&on);
+  const auto c = r.hub.connect(r.now).value();
+  for (int i = 0; i < 21; ++i) r.hub.onClientMessage(c, setFrame(i, kOnGround, 0), r.now);
+  r.tick();
+  auto frames = r.hub.collectOutgoing(c, r.now).frames;
+  CHECK(r.source.written.size() == 20);
+  CHECK(has(frames, "\"id\":20,\"code\":\"limit\""));
+  r.advance(1001);
+  r.hub.onClientMessage(c, setFrame(30, kOnGround, 0), r.now);
+  r.tick();
+  CHECK(has(r.hub.collectOutgoing(c, r.now).frames, "{\"op\":\"done\",\"id\":30}"));
+}
+
+TEST_CASE("the limit of writes is per client") {
+  Rig r;
+  std::atomic<bool> on{true};
+  r.hub.setWritesGate(&on);
+  const auto a = r.hub.connect(r.now).value();
+  const auto b = r.hub.connect(r.now).value();
+  for (int i = 0; i < 20; ++i) r.hub.onClientMessage(a, setFrame(i, kOnGround, 0), r.now);
+  r.hub.onClientMessage(b, setFrame(1, kOnGround, 0), r.now);
+  r.tick();
+  CHECK(has(r.hub.collectOutgoing(b, r.now).frames, "{\"op\":\"done\",\"id\":1}"));
+}
+
+TEST_CASE("a command runs once, or begins and ends") {
+  Rig r;
+  std::atomic<bool> on{true};
+  r.hub.setWritesGate(&on);
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, commandFrame(1, "cmd/a"), r.now);
+  r.hub.onClientMessage(c, commandFrame(2, "cmd/b", "begin"), r.now);
+  r.hub.onClientMessage(c, commandFrame(3, "cmd/b", "end"), r.now);
+  r.tick();
+  REQUIRE(r.source.commandsRun.size() == 3);
+  CHECK(r.source.commandsRun[0] == std::make_pair(std::string("cmd/a"), CommandPhase::once));
+  CHECK(r.source.commandsRun[1] == std::make_pair(std::string("cmd/b"), CommandPhase::begin));
+  CHECK(r.source.commandsRun[2] == std::make_pair(std::string("cmd/b"), CommandPhase::end));
+  r.advance(20000);
+  r.tick();
+  CHECK(r.source.commandsRun.size() == 3);  // an ended command is not ended again
+}
+
+TEST_CASE("a command left held is ended when its client leaves") {
+  Rig r;
+  std::atomic<bool> on{true};
+  r.hub.setWritesGate(&on);
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, commandFrame(1, "cmd/b", "begin"), r.now);
+  r.tick();
+  REQUIRE(r.source.commandsRun.size() == 1);
+  r.hub.disconnect(c);
+  r.tick();
+  REQUIRE(r.source.commandsRun.size() == 2);
+  CHECK(r.source.commandsRun[1] == std::make_pair(std::string("cmd/b"), CommandPhase::end));
+}
+
+TEST_CASE("a command left held is ended after 10 seconds") {
+  Rig r;
+  std::atomic<bool> on{true};
+  r.hub.setWritesGate(&on);
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, commandFrame(1, "cmd/b", "begin"), r.now);
+  r.tick();
+  r.advance(9000);
+  r.tick();
+  CHECK(r.source.commandsRun.size() == 1);
+  r.advance(1001);
+  r.tick();
+  REQUIRE(r.source.commandsRun.size() == 2);
+  CHECK(r.source.commandsRun[1].second == CommandPhase::end);
+  r.advance(20000);
+  r.tick();
+  CHECK(r.source.commandsRun.size() == 2);
+}
+
+TEST_CASE("a command left held is ended even when writes are switched off") {
+  Rig r;
+  std::atomic<bool> on{true};
+  r.hub.setWritesGate(&on);
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, commandFrame(1, "cmd/b", "begin"), r.now);
+  r.tick();
+  on = false;
+  r.hub.disconnect(c);
+  r.tick();
+  CHECK(r.source.commandsRun.size() == 2);
 }

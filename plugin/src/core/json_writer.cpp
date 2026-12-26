@@ -42,6 +42,7 @@ std::string helloJson(const HelloInfo& h) {
          (h.maxSubscriptions > 0
               ? ",\"maxSubscriptions\":" + std::to_string(h.maxSubscriptions)
               : std::string()) +
+         (h.writes >= 0 ? std::string(",\"writes\":") + (h.writes > 0 ? "true" : "false") : std::string()) +
          "}";
 }
 

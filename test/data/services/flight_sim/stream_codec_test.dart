@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_frame.dart';
+import 'package:flightsim_aide/data/services/flight_sim/model/write_result.dart';
 import 'package:flightsim_aide/data/services/flight_sim/stream_codec.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -77,6 +78,43 @@ void main() {
   test('non-string error code is rejected', () {
     expect(decodeFrame('{"op":"error","id":1,"code":5}'), isNull);
     expect(decodeFrame('{"op":"error","id":1}'), isNull);
+  });
+
+  test('set and command frames', () {
+    expect(
+      encodeSet(7, 'CL650/overhead/ext_lts/wing_insp_value', 1),
+      '{"op":"set","id":7,"name":"CL650/overhead/ext_lts/wing_insp_value","value":1}',
+    );
+    expect(
+      encodeSet(1, 'a/b[2]', 0.5),
+      '{"op":"set","id":1,"name":"a/b[2]","value":0.5}',
+    );
+    expect(
+      encodeCommand(8, 'a/b', CommandPhase.begin),
+      '{"op":"command","id":8,"name":"a/b","phase":"begin"}',
+    );
+    expect(
+      encodeCommand(8, 'a/b', CommandPhase.once),
+      '{"op":"command","id":8,"name":"a/b","phase":"once"}',
+    );
+  });
+
+  test('an invalid write is refused before it is sent', () {
+    expect(() => encodeSet(-1, 'x', 1), throwsArgumentError);
+    expect(() => encodeSet(1, '', 1), throwsArgumentError);
+    expect(() => encodeSet(1, 'a\nb', 1), throwsArgumentError);
+    expect(() => encodeSet(1, 'x', double.nan), throwsArgumentError);
+    expect(() => encodeSet(1, 'x', double.infinity), throwsArgumentError);
+    expect(
+      () => encodeCommand(1, 'a' * 201, CommandPhase.once),
+      throwsArgumentError,
+    );
+  });
+
+  test('a done frame decodes, and one without an integer id does not', () {
+    expect(decodeFrame('{"op":"done","id":7}'), const WriteDoneFrame(7));
+    expect(decodeFrame('{"op":"done"}'), isNull);
+    expect(decodeFrame('{"op":"done","id":"7"}'), isNull);
   });
 
   test('an invalid subscription is refused before it is sent', () {

@@ -86,6 +86,22 @@ void main() {
       expect(await limit(',"maxSubscriptions":1.5'), 128);
     });
 
+    test('writes is read as true or false, and missing means null', () async {
+      Future<bool?> writes(String field) async {
+        final stub = stubbed(
+          200,
+          '{"protocolVersion":1,"port":18086,"streamPath":"/v1/stream",'
+          '"runId":"r"$field}',
+        );
+        return (await stub.getHello('h', 18086)).valueOrNull?.writes;
+      }
+
+      expect(await writes(',"writes":true'), isTrue);
+      expect(await writes(',"writes":false'), isFalse);
+      expect(await writes(''), isNull);
+      expect(await writes(',"writes":1'), isNull);
+    });
+
     test('the hello carries the run id', () async {
       server.runId = 'run-7';
       final result = await service.getHello('127.0.0.1', server.port);

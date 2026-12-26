@@ -7,6 +7,7 @@ import 'package:flightsim_aide/data/services/flight_sim/model/plugin_endpoint.da
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_signal_message.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/signal_spec.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/sim_endpoint.dart';
+import 'package:flightsim_aide/data/services/flight_sim/model/write_result.dart';
 import 'package:flightsim_aide/data/services/flight_sim/plugin_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -94,6 +95,102 @@ void main() {
     await service.dispose();
     companion.dispose();
     await server.close();
+  });
+
+  group('writes (D-107)', () {
+    Future<void> up() async {
+      await service.connect(_sim);
+      await waitFor(() => service.isStreamConnected, what: 'the stream');
+    }
+
+    test(
+      'before the stream is up a write is refused as not connected',
+      () async {
+        expect(
+          await service.setDataref('a/b', 1),
+          const WriteRefused('not_connected'),
+        );
+        expect(
+          await service.runCommand('a/b'),
+          const WriteRefused('not_connected'),
+        );
+      },
+    );
+
+    test(
+      'writesAllowed follows the hello, and is null when it says nothing',
+      () async {
+        expect(service.writesAllowed, isNull);
+        server.stream.writes = false;
+        await up();
+        expect(service.writesAllowed, isFalse);
+      },
+    );
+
+    test(
+      'a set is forbidden while the switch is off, done when it is on',
+      () async {
+        server.stream.writes = false;
+        await up();
+        const name = 'sim/flightmodel/failures/onground_any';
+        expect(
+          await service.setDataref(name, 0),
+          const WriteRefused('forbidden'),
+        );
+        server.stream.writes = true;
+        expect(await service.setDataref(name, 0), const WriteDone());
+        expect(server.stream.signals[name], 0);
+      },
+    );
+
+    test(
+      'an unknown name and a read-only name are refused with their codes',
+      () async {
+        server.stream.writes = true;
+        server.stream.readOnly.add('sim/flightmodel/failures/onground_any');
+        server.stream.knownCommands.add('cmd/a');
+        await up();
+        expect(
+          await service.setDataref('no/such/name', 1),
+          const WriteRefused('unknown_name'),
+        );
+        expect(
+          await service.setDataref('sim/flightmodel/failures/onground_any', 1),
+          const WriteRefused('unsupported'),
+        );
+        expect(await service.runCommand('cmd/a'), const WriteDone());
+        expect(
+          await service.runCommand('cmd/zzz'),
+          const WriteRefused('unknown_name'),
+        );
+      },
+    );
+
+    test(
+      'a write never disturbs a subscription with the same small id',
+      () async {
+        server.stream.writes = true;
+        await up();
+        await service.setDataref('no/such/name', 1);
+        expect(service.maxWatched, greaterThan(0));
+      },
+    );
+
+    test(
+      'a write waiting when the link drops is refused as not connected',
+      () async {
+        server.stream.writes = true;
+        await up();
+        server.stream.silenced = true; // no answer comes
+        final result = service.setDataref(
+          'sim/flightmodel/failures/onground_any',
+          1,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await service.disconnect();
+        expect(await result, const WriteRefused('not_connected'));
+      },
+    );
   });
 
   group('the subscription limit', () {

@@ -1,6 +1,7 @@
 // The X-Plane shell: the only code that includes XPLM headers. It wires the
 // XPLM-free core (server, cache, stream hub) to the simulator. Server threads
 // never call XPLM; the flight loop (sim thread) is the only place that does.
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -8,6 +9,7 @@
 #include <memory>
 #include <string>
 
+#include "XPLMMenus.h"
 #include "XPLMPlugin.h"
 #include "XPLMProcessing.h"
 #include "XPLMUtilities.h"
@@ -19,6 +21,7 @@
 #include "server_lifecycle.h"
 #include "value_source_xplm.h"
 #include "version.h"
+#include "writes_setting.h"
 
 #if IBM
 #define XCL_API extern "C" __declspec(dllexport)
@@ -45,6 +48,11 @@ bool gDirty = true;
 // A new aircraft was loaded: bump the generation once the cache holds its data.
 bool gBumpPending = false;
 int64_t gLastHousekeepingMs = 0;
+// Whether clients may write (the Plugins menu, "Allow writes"). Off at the start
+// unless the saved choice says on; not owned by the server.
+std::atomic<bool> gWritesAllowed{false};
+std::string gWritesFile;
+XPLMMenuID gMenu = nullptr;
 // Picked once when X-Plane loads the plugin, so it changes with each X-Plane run.
 std::string gRunId;
 
@@ -78,6 +86,18 @@ void rebuildCache() {
           "\" path " + now.aircraftPath + ", generation " + std::to_string(now.generation) + ", checklist " +
           (now.checklistPath.empty() ? std::string("none") : now.checklistPath) +
           (now.hasChecklist ? "" : " (not loaded)"));
+}
+
+void menuHandler(void*, void* item) {
+  if (reinterpret_cast<intptr_t>(item) != 1) return;
+  const bool allowed = !gWritesAllowed.load();
+  gWritesAllowed.store(allowed);
+  XPLMCheckMenuItem(gMenu, 0, allowed ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+  if (!gWritesFile.empty() && !flightsim_aide::saveWritesSetting(gWritesFile, allowed)) {
+    logLine("could not save the Allow writes choice to " + gWritesFile);
+  }
+  logLine(allowed ? "writes are allowed: clients may set datarefs and run commands"
+                  : "writes are off");
 }
 
 float flightLoopBody(int64_t now) {
@@ -136,7 +156,15 @@ XCL_API int XPluginStart(char* name, char* sig, char* desc) {
       book.resize(cut + 1);
       book += flightsim_aide::AircraftChecklists::bookFileName();
       gChecklists = std::make_unique<flightsim_aide::AircraftChecklists>(gCache, book, logLine);
+      gWritesFile = book.substr(0, cut + 1) + flightsim_aide::writesSettingFileName();
+      gWritesAllowed.store(flightsim_aide::loadWritesSetting(gWritesFile));
     }
+  }
+  {
+    const int slot = XPLMAppendMenuItem(XPLMFindPluginsMenu(), "FlightSim Aide", nullptr, 1);
+    gMenu = XPLMCreateMenu("FlightSim Aide", XPLMFindPluginsMenu(), slot, menuHandler, nullptr);
+    XPLMAppendMenuItem(gMenu, "Allow writes", reinterpret_cast<void*>(static_cast<intptr_t>(1)), 1);
+    XPLMCheckMenuItem(gMenu, 0, gWritesAllowed.load() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
   }
   XPLMCreateFlightLoop_t fl = {};
   fl.structSize = sizeof(fl);
@@ -148,6 +176,10 @@ XCL_API int XPluginStart(char* name, char* sig, char* desc) {
 }
 
 XCL_API void XPluginStop(void) {
+  if (gMenu != nullptr) {
+    XPLMDestroyMenu(gMenu);
+    gMenu = nullptr;
+  }
   if (gLoop != nullptr) {
     XPLMDestroyFlightLoop(gLoop);
     gLoop = nullptr;
@@ -170,6 +202,7 @@ XCL_API int XPluginEnable(void) {
   config.pluginVersion = flightsim_aide::pluginVersion();
   config.runId = gRunId;
   config.choice = gChecklists.get();
+  config.writesAllowed = &gWritesAllowed;
   gCache.enableRefreshRequests();  // the flight loop serves them every frame
   gServer = std::make_unique<flightsim_aide::ServerLifecycle>(gCache, config);
   if (gServer->start()) {

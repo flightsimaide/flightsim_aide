@@ -440,6 +440,7 @@ class FakeCompanionPluginServer {
       'runId': ?runId,
       'port': port,
       'streamPath': '/v1/stream',
+      'writes': ?stream.writes,
       'maxSubscriptions': ?(advertiseMaxSubscriptions
           ? stream.maxSubscriptions
           : null),

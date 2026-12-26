@@ -83,10 +83,12 @@ The contract script runs the same HTTP and stream cases against the Dart fake, `
 ## Install and troubleshooting (for users)
 
 1. Close X-Plane. Copy the `flightsim_aide` folder (from a release or your own build with `-DXPLANE_PLUGINS`) into `X-Plane/Resources/plugins/`, so that the file sits at `Resources/plugins/flightsim_aide/64/win.xpl` (`mac.xpl` or `lin.xpl` on macOS and Linux).
-2. Start X-Plane. In **Plugins > Plugin Admin** the entry "FlightSim Aide 0.14.0" (the name followed by the plugin version) should be enabled. `Log.txt` in the X-Plane folder has a line `flightsim_aide: listening on port 18086` (or a port up to 18093).
+2. Start X-Plane. In **Plugins > Plugin Admin** the entry "FlightSim Aide 0.15.0" (the name followed by the plugin version) should be enabled. `Log.txt` in the X-Plane folder has a line `flightsim_aide: listening on port 18086` (or a port up to 18093).
 3. Windows: when the firewall asks, allow X-Plane on **private networks**.
 4. Check from the phone or another computer on the same network: `curl http://<sim-ip>:18086/v1/hello` answers with a short JSON text that names the plugin and its port. Use the port from `Log.txt` if it is not 18086.
 
+**Writes (first officer).** The plugin never changes the simulator until you allow it: tick **Plugins > FlightSim Aide > Allow writes**. It is off by default, the choice is kept in `flightsim_aide_writes.txt` next to X-Plane's preferences, and `Log.txt` says when it changes. While it is on, any program on your local network that can reach the plugin's port can set datarefs and run commands (except the simulator's own `sim/operation/`, `sim/system/`, `sim/replay/` and `sim/network/` areas, and the CL650's `_value` datarefs, which crash the aircraft), so leave it off when you do not use the first officer. `PROTOCOL.md` section 12.
+
 If the app says **plugin not detected**:
 
 - The app found X-Plane but nothing answered on ports 18086 to 18093. Check that the plugin is enabled in Plugin Admin and that `Log.txt` has the `listening` line. A line saying no port could be bound means other programs hold all eight ports.

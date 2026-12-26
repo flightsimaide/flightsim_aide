@@ -14,6 +14,7 @@ import 'model/raw_hello.dart';
 import 'model/raw_signal_message.dart';
 import 'model/signal_spec.dart';
 import 'model/sim_endpoint.dart';
+import 'model/write_result.dart';
 import 'plugin_state.dart';
 import 'plugin_state_tracker.dart';
 import 'stream_codec.dart';
@@ -122,6 +123,57 @@ class FlightSimConnectionService implements FlightSimService {
   /// (`PROTOCOL.md` sections 2 and 9), 128 until one answered or when it says
   /// nothing. A range subscription counts once.
   int _subscriptionLimit = RawHello.defaultMaxSubscriptions;
+
+  @override
+  bool? writesAllowed;
+
+  // Writes wait for their answer under ids far above the subscription ids, so
+  // an error for one is never taken for a subscription's.
+  static const _firstWriteId = 1000000;
+  static const _writeTimeout = Duration(seconds: 3);
+  int _nextWriteId = _firstWriteId;
+  final Map<int, Completer<WriteResult>> _pendingWrites = {};
+
+  @override
+  Future<WriteResult> setDataref(String name, num value) =>
+      _write((id) => encodeSet(id, name, value));
+
+  @override
+  Future<WriteResult> runCommand(
+    String name, {
+    CommandPhase phase = CommandPhase.once,
+  }) => _write((id) => encodeCommand(id, name, phase));
+
+  Future<WriteResult> _write(String Function(int id) frame) async {
+    final socket = _socket;
+    if (socket == null || !_streamUp) {
+      return const WriteRefused('not_connected');
+    }
+    final id = _nextWriteId++;
+    final String text;
+    try {
+      text = frame(id);
+    } on ArgumentError {
+      return const WriteRefused('bad_request');
+    }
+    final done = Completer<WriteResult>();
+    _pendingWrites[id] = done;
+    socket.add(text);
+    return done.future.timeout(
+      _writeTimeout,
+      onTimeout: () {
+        _pendingWrites.remove(id);
+        return const WriteRefused('timeout');
+      },
+    );
+  }
+
+  void _failWrites(String code) {
+    for (final c in _pendingWrites.values) {
+      if (!c.isCompleted) c.complete(WriteRefused(code));
+    }
+    _pendingWrites.clear();
+  }
 
   @override
   int get maxWatched => max(0, _subscriptionLimit - signalSpecs.length);
@@ -390,6 +442,7 @@ class FlightSimConnectionService implements FlightSimService {
     _runId = hello.runId;
     _simKind = hello.simKind;
     _subscriptionLimit = hello.maxSubscriptions;
+    writesAllowed = hello.writes;
     _socket = socket;
     _tracker.onFrame();
     _unavailableNames.clear();
@@ -485,6 +538,11 @@ class FlightSimConnectionService implements FlightSimService {
             );
           }
         }
+      case WriteDoneFrame(:final id):
+        _pendingWrites.remove(id)?.complete(const WriteDone());
+      case StreamError(:final code, :final id)
+          when _pendingWrites.containsKey(id):
+        _pendingWrites.remove(id)?.complete(WriteRefused(code));
       case StreamError(:final code, :final id):
         final name = id == null ? null : _nameOf(id);
         if (name == null) break;
@@ -568,6 +626,7 @@ class FlightSimConnectionService implements FlightSimService {
   }
 
   Future<void> _closeSocket() async {
+    _failWrites('not_connected');
     _staleTimer?.cancel();
     _staleTimer = null;
     _tracker.streamClosed();

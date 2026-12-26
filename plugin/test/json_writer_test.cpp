@@ -67,6 +67,16 @@ TEST_CASE("hello equals hello.json byte for byte") {
   CHECK(helloJson(h) == readFixture("hello.json"));
 }
 
+TEST_CASE("hello reports writes when the companion can write, and leaves it out otherwise") {
+  HelloInfo h;
+  h.port = 18086;
+  CHECK(helloJson(h).find("\"writes\"") == std::string::npos);
+  h.writes = 0;
+  CHECK(helloJson(h).find(",\"writes\":false}") != std::string::npos);
+  h.writes = 1;
+  CHECK(helloJson(h).find(",\"writes\":true}") != std::string::npos);
+}
+
 TEST_CASE("hello leaves maxSubscriptions out when it is 0") {
   HelloInfo h;
   h.port = 18086;

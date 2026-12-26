@@ -2,6 +2,7 @@ import 'model/plugin_endpoint.dart';
 import 'model/raw_hello.dart';
 import 'model/raw_signal_message.dart';
 import 'model/sim_endpoint.dart';
+import 'model/write_result.dart';
 import 'plugin_state.dart';
 import 'signal_source.dart';
 
@@ -43,6 +44,24 @@ abstract class FlightSimService implements SignalSource {
   /// null before the first connection or when the plugin did not say. It stays
   /// after the stream drops, like [runId].
   String? get simKind;
+
+  /// Whether the plugin of the current connection lets clients write (its
+  /// hello's `writes`): null when it cannot, or before the first connection.
+  /// The user switches it on in X-Plane's Plugins menu.
+  bool? get writesAllowed;
+
+  /// Sets the dataref [name] to [value] (`set`, `PROTOCOL.md` section 12).
+  /// Never throws: a refusal, a dropped link or no answer within a few seconds
+  /// is a [WriteRefused].
+  Future<WriteResult> setDataref(String name, num value);
+
+  /// Runs the command [name] (`command`). [phase] `begin` holds it until the
+  /// same name is sent with `end`; the plugin ends it by itself when the link
+  /// drops or after 10 seconds. Never throws.
+  Future<WriteResult> runCommand(
+    String name, {
+    CommandPhase phase = CommandPhase.once,
+  });
 
   /// Finds the plugin on [sim], opens the stream and keeps it open, retrying
   /// with back-off. Completes after the first attempt.

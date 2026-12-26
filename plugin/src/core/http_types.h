@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <string>
 #include <utility>
@@ -70,6 +71,8 @@ struct ServerInfo {
   std::string os;
   std::string pluginVersion;
   std::string runId;
+  /// The write switch; null when this companion cannot write.
+  const std::atomic<bool>* writes = nullptr;
 };
 
 }  // namespace flightsim_aide
