@@ -63,7 +63,7 @@ TEST_CASE("hello equals hello.json byte for byte") {
   h.pluginVersion = "0.1.0";
   h.runId = "a1b2c3d4e5f60718";
   h.port = 18086;
-  h.maxSubscriptions = 128;
+  h.maxSubscriptions = 512;
   CHECK(helloJson(h) == readFixture("hello.json"));
 }
 

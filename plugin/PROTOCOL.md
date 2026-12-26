@@ -18,7 +18,7 @@ The app learns the sim's IP from X-Plane's multicast beacon (or a manual entry),
 - **Response** `200`, `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-store`:
 
 ```json
-{"protocolVersion":1,"sim":{"kind":"xplane","version":"12.1.4"},"os":"windows","pluginVersion":"0.1.0","runId":"a1b2c3d4e5f60718","port":18086,"streamPath":"/v1/stream","maxSubscriptions":128}
+{"protocolVersion":1,"sim":{"kind":"xplane","version":"12.1.4"},"os":"windows","pluginVersion":"0.1.0","runId":"a1b2c3d4e5f60718","port":18086,"streamPath":"/v1/stream","maxSubscriptions":512}
 ```
 
 | Field | Type | Required | Meaning |
@@ -98,7 +98,7 @@ A request with the WebSocket upgrade headers is upgraded; a plain `GET` gets `40
 
 | Frame | Meaning |
 |---|---|
-| `{"op":"subscribe","id":1,"name":"sim/flightmodel/failures/onground_any","hz":2}` | `id`: integer, 0 or more, chosen by the client. `name`: 1 to 200 characters, no control characters. `hz`: integer 1 to 60. A repeated `id` replaces the old subscription. At most **128** subscriptions per connection (32 in the first version, see section 9) |
+| `{"op":"subscribe","id":1,"name":"sim/flightmodel/failures/onground_any","hz":2}` | `id`: integer, 0 or more, chosen by the client. `name`: 1 to 200 characters, no control characters. `hz`: integer 1 to 60. A repeated `id` replaces the old subscription. At most **512** subscriptions per connection (`maxSubscriptions` in the hello; 32 in the first version and 128 before plugin 0.14.0, see section 9) |
 | `{"op":"unsubscribe","id":1}` | Ends it. An unknown `id` is ignored |
 | `{"op":"ping"}` | Optional liveness probe |
 | `{"op":"set","id":1,"name":"...","value":0}` | Reserved for a later version; always answered `unsupported` in version 1 |
@@ -108,7 +108,7 @@ A request with the WebSocket upgrade headers is upgraded; a plain `GET` gets `40
 | Frame | Meaning |
 |---|---|
 | `{"op":"subscribed","id":1}` | The name resolved. Sent after the plugin's next flight-loop tick (at most about 1 s), because server threads never call the simulator |
-| `{"op":"error","id":1,"code":"unknown_name"}` | `id` is present when the offending frame had a readable `id`. Codes: `unknown_name`, `unsupported`, `bad_request` (malformed frame, unknown `op`, invalid field), `limit` (the 129th subscription). An optional `message` string may be present |
+| `{"op":"error","id":1,"code":"unknown_name"}` | `id` is present when the offending frame had a readable `id`. Codes: `unknown_name`, `unsupported`, `bad_request` (malformed frame, unknown `op`, invalid field), `limit` (the 513th subscription). An optional `message` string may be present |
 | `{"op":"values","t":1761206400123,"v":{"1":1}}` | At most one frame per tick per connection, or several when the values do not fit 4 096 bytes (section 9, "Large `values` frames"), with the latest value of every subscription that is due (latest wins; a late sender sends one frame, never a burst). `t` is the sample time, epoch ms. `v` maps the subscription id (as a string) to a JSON number; integers print as integers; a non-finite value is `null`. A value is sent when it **differs from the one last sent** on this subscription, and always at the first period after `subscribed` (section 9, "Changed values only"); a period in which nothing changed sends nothing, and `hb` keeps the link alive |
 | `{"op":"hb"}` | Sent about once a second when no `values` frame was sent |
 | `{"op":"pong"}` | Answer to `ping` |
@@ -140,7 +140,7 @@ Five extensions were added to the stream after the first version. `protocolVersi
 | Change | Before | Now |
 |---|---|---|
 | Array element name | not available | `name[n]` in the subscribe `name` |
-| Subscriptions per connection | 32 | **128** |
+| Subscriptions per connection | 32 | **128** (512 from plugin 0.14.0, D-106) |
 | Numeric kinds | int, float, double | int, float, double, and one element of an int array or a float array |
 
 **Changed values only (plugin 0.11.0, D-103).** After `subscribed` the plugin sends the current value once. From then on a subscription is in a `values` frame only when its value differs from the one last sent on it (the same number, or both `null`, is the same; a range `name[a..b]` is sent whole when any element differs). `hz` stays the fastest a change goes out: a change waits at most one period, and a value that changes and returns inside one period sends nothing. Replacing a subscription (the same `id` again) sends its value at once. `hb` is unchanged, so a quiet panel costs the link one tiny frame a second and the client's 3 s staleness rule still holds. The exception is `flightsim_aide/aircraft_generation`, which keeps coming at its period: the app retries a failed `GET /v1/aircraft` on its next value. An older client keeps working (it judges staleness by frame arrival and keeps the last value it got), and an older plugin simply keeps repeating values.
@@ -159,7 +159,7 @@ Five extensions were added to the stream after the first version. `protocolVersi
 | Limit | Value |
 |---|---|
 | Stream clients at once | 4 |
-| Subscriptions per connection | 128 today, and advertised as `maxSubscriptions` in `GET /v1/hello` (the next one past it is `limit`; a repeated `id` replaces and never counts) |
+| Subscriptions per connection | 512 (128 before plugin 0.14.0), advertised as `maxSubscriptions` in `GET /v1/hello` (the next one past it is `limit`; a repeated `id` replaces and never counts) |
 | Client frame size | 4 096 bytes |
 | `hz` | 1 to 60 |
 | Name length | 1 to 200 characters |
@@ -172,7 +172,7 @@ Five extensions were added to the stream after the first version. `protocolVersi
 | `{"op":"error","id":5,"code":"bad_request"}` | for `x/y[`, `x/y[a]` |
 | `{"op":"error","id":6,"code":"unknown_name"}` | for `no/such[0]` or `sim/flightmodel/failures/onground_any[0]` |
 | `{"op":"values","t":1761206400123,"v":{"7":null}}` | subscription 7 is `x/y[99]`, past the end |
-| `{"op":"error","id":129,"code":"limit"}` | the 129th distinct id on one connection |
+| `{"op":"error","id":513,"code":"limit"}` | the 513th distinct id on one connection |
 
 ## 10. Range subscriptions
 

@@ -39,24 +39,24 @@ TEST_CASE("repeated id replaces") {
   CHECK(subs[0].hz == 9);
 }
 
-TEST_CASE("the 129th subscription gives limit") {
+TEST_CASE("the 513th subscription gives limit") {
   SubscriptionTable t;
   const auto c = t.addClient().value();
-  for (int i = 1; i <= 128; ++i) CHECK(t.add(c, sub(i, "n" + std::to_string(i))) == Result::added);
-  CHECK(t.add(c, sub(129, "n129")) == Result::limit);
-  CHECK(t.subscriptions(c).size() == 128);
+  for (int i = 1; i <= 512; ++i) CHECK(t.add(c, sub(i, "n" + std::to_string(i))) == Result::added);
+  CHECK(t.add(c, sub(513, "n513")) == Result::limit);
+  CHECK(t.subscriptions(c).size() == 512);
   // Replacing an existing id is not over the limit.
   CHECK(t.add(c, sub(1, "other")) == Result::replaced);
   // Freeing one makes room.
   CHECK(t.remove(c, 5));
-  CHECK(t.add(c, sub(129, "n129")) == Result::added);
+  CHECK(t.add(c, sub(513, "n513")) == Result::added);
 }
 
 TEST_CASE("the limit is per client") {
   SubscriptionTable t;
   const auto a = t.addClient().value();
   const auto b = t.addClient().value();
-  for (int i = 1; i <= 128; ++i) t.add(a, sub(i, "n"));
+  for (int i = 1; i <= 512; ++i) t.add(a, sub(i, "n"));
   CHECK(t.add(b, sub(1, "n")) == Result::added);
 }
 

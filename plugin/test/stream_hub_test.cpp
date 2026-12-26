@@ -400,18 +400,18 @@ TEST_CASE("ping, bad requests and set are answered without a tick") {
   CHECK(frames[3].find("\"code\":\"unsupported\"") != std::string::npos);
 }
 
-TEST_CASE("the 129th subscription is over the limit") {
+TEST_CASE("the 513th subscription is over the limit") {
   Rig r;
   const auto c = r.hub.connect(r.now).value();
-  for (int i = 1; i <= 129; ++i) r.hub.onClientMessage(c, sub(i, kOnGround, 1), r.now);
+  for (int i = 1; i <= 513; ++i) r.hub.onClientMessage(c, sub(i, kOnGround, 1), r.now);
   r.tick();
   const auto frames = r.hub.collectOutgoing(c, r.now).frames;
-  CHECK(count(frames, "subscribed") == 128);
+  CHECK(count(frames, "subscribed") == 512);
   CHECK(count(frames, "error") == 1);
   bool found = false;
   for (const auto& f : frames) {
     if (f.find("\"code\":\"limit\"") != std::string::npos) {
-      found = f.find("\"id\":129") != std::string::npos;
+      found = f.find("\"id\":513") != std::string::npos;
     }
   }
   CHECK(found);

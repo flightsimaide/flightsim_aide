@@ -56,7 +56,10 @@ class FakePluginStreamEngine {
        unsupported = {...?unsupported};
 
   /// Subscriptions per connection (`plugin/PROTOCOL.md` section 9).
-  static const defaultMaxSubscriptions = 128;
+  static const defaultMaxSubscriptions = 512;
+
+  /// The most elements one range may cover (`plugin/PROTOCOL.md` section 10).
+  static const maxRangeElements = 128;
 
   /// The cap this engine enforces and the hello advertises.
   final int maxSubscriptions;
@@ -253,7 +256,7 @@ class FakePluginStreamEngine {
     final first = m == null ? null : int.parse(m.group(2)!);
     final last = m?.group(3) == null ? null : int.parse(m!.group(3)!);
     if (last != null &&
-        (last < first! || last - first + 1 > defaultMaxSubscriptions)) {
+        (last < first! || last - first + 1 > maxRangeElements)) {
       return (ok: false, base: name, index: null, last: null);
     }
     return (ok: true, base: base, index: first, last: last);

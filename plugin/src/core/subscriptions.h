@@ -24,7 +24,7 @@ class SubscriptionTable {
   using ClientId = uint64_t;
 
   static constexpr size_t kMaxClients = 4;
-  static constexpr size_t kMaxSubscriptionsPerClient = 128;
+  static constexpr size_t kMaxSubscriptionsPerClient = 512;
 
   enum class AddResult { added, replaced, limit, unknownClient };
 
@@ -37,7 +37,7 @@ class SubscriptionTable {
   size_t clientCount() const;
 
   /// Adds a subscription; a repeated id replaces the old one (and never counts
-  /// against the limit). The 129th distinct id gives [AddResult::limit].
+  /// against the limit). The 513th distinct id gives [AddResult::limit].
   AddResult add(ClientId client, const Subscription& subscription);
 
   /// Removes one subscription; an unknown id is ignored. Returns whether one

@@ -104,15 +104,15 @@ void main() {
     test('is the one the plugin advertises', () async {
       await service.dispose();
       await server.close();
-      server = await FakeCompanionPluginServer.start(maxSubscriptions: 512);
+      server = await FakeCompanionPluginServer.start(maxSubscriptions: 300);
       ports = [server.port];
       service = build();
       await service.connect(_sim);
       await waitFor(() => service.isStreamConnected, what: 'the stream');
-      expect(service.maxWatched, 512 - defaultSignals.length);
+      expect(service.maxWatched, 300 - defaultSignals.length);
       expect(
         service.fit([for (var i = 0; i < 600; i++) 'a/b$i']),
-        hasLength(512 - defaultSignals.length),
+        hasLength(300 - defaultSignals.length),
       );
     });
 
@@ -502,15 +502,15 @@ void main() {
       await service.connect(_sim);
       await connected();
       service.watchSignals({
-        for (var i = 0; i < 130; i++)
+        for (var i = 0; i < 514; i++)
           'sim/cockpit2/engine/actuators/throttle_ratio[${i * 2}]': 5,
       });
       await waitFor(
-        () => server.stream.subscriptionCount == 128,
-        what: '128 subscriptions',
+        () => server.stream.subscriptionCount == 512,
+        what: '512 subscriptions',
       );
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(server.stream.subscriptionCount, 128);
+      expect(server.stream.subscriptionCount, 512);
     });
 
     test('consecutive elements share one range subscription', () async {

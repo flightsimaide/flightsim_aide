@@ -338,7 +338,7 @@ TEST_CASE("a stalled reader does not block another client") {
   // The stalled client subscribes to the maximum and then stops reading.
   auto stalled = WsClient::connect(r.port());
   REQUIRE(stalled != nullptr);
-  for (int i = 1; i <= 128; ++i) stalled->send(sub(i, kOnGround, 60));
+  for (int i = 1; i <= 512; ++i) stalled->send(sub(i, kOnGround, 60));
   REQUIRE(stalled->waitForText("\"v\":{"));
   stalled->setBlocking(true);
 

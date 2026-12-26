@@ -6,7 +6,7 @@
 
 namespace flightsim_aide {
 
-const char* pluginVersion() { return "0.13.0"; }
+const char* pluginVersion() { return "0.14.0"; }
 
 const char* hostOsName() {
 #if defined(_WIN32)

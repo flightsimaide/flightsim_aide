@@ -8,7 +8,7 @@ import '../../tools/protocol_contract.dart';
 
 // AC-22: HTTP security cases against the Dart fake
 // AC-29: stream contract cases against the Dart fake
-// AC-42: the stream cases (array elements, the cap of 128) against the Dart fake
+// AC-42: the stream cases (array elements, the cap of 512) against the Dart fake
 
 const _fixtures = 'testing/fixtures/protocol';
 

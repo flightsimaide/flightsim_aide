@@ -35,7 +35,7 @@ class StreamHub {
   /// A `hb` goes out when no `values` or `hb` frame did for this long.
   static constexpr std::chrono::seconds kHeartbeatAfter{1};
   /// Bounds against a stalled sim thread or a client that never reads.
-  static constexpr size_t kMaxQueuedCommands = 1024;
+  static constexpr size_t kMaxQueuedCommands = 2048;  // a full set of unsubscribes and subscribes fits
   static constexpr size_t kMaxQueuedFrames = 1000;
 
   struct Outgoing {

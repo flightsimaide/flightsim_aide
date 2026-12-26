@@ -180,12 +180,12 @@ void main() {
       expect((await set)['code'], 'unsupported');
     });
 
-    test('the 129th subscription is over the limit', () async {
+    test('the 513th subscription is over the limit', () async {
       final c = await connect();
-      for (var i = 1; i <= 129; i++) {
+      for (var i = 1; i <= 513; i++) {
         sub(c, i, _onGround, 1);
       }
-      expect((await c.next({'op': 'error', 'id': 129}))['code'], 'limit');
+      expect((await c.next({'op': 'error', 'id': 513}))['code'], 'limit');
     });
 
     test('fifth client gets 503', () async {

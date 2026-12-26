@@ -52,7 +52,7 @@ void main() {
           simVersion: '12.1.4',
           os: 'windows',
           pluginVersion: '0.1.0',
-          maxSubscriptions: 128,
+          maxSubscriptions: 512,
         ),
       );
     });
