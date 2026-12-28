@@ -454,14 +454,14 @@ void main() {
       expect(ids, ['1', '2', '3', '4', '5', '6']);
     });
 
-    test('513th subscription is over the limit, a replaced id is not', () {
-      for (var i = 1; i <= 512; i++) {
+    test('1025th subscription is over the limit, a replaced id is not', () {
+      for (var i = 1; i <= 1024; i++) {
         sub(i, _onGround, 1);
       }
       expect(out, isEmpty);
-      sub(513, _onGround, 1);
+      sub(1025, _onGround, 1);
       expect(out.single['code'], 'limit');
-      expect(out.single['id'], 513);
+      expect(out.single['id'], 1025);
       out.clear();
       sub(1, _onGround, 2);
       expect(out, isEmpty);

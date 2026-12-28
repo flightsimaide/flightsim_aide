@@ -599,15 +599,15 @@ void main() {
       await service.connect(_sim);
       await connected();
       service.watchSignals({
-        for (var i = 0; i < 514; i++)
+        for (var i = 0; i < 1026; i++)
           'sim/cockpit2/engine/actuators/throttle_ratio[${i * 2}]': 5,
       });
       await waitFor(
-        () => server.stream.subscriptionCount == 512,
-        what: '512 subscriptions',
+        () => server.stream.subscriptionCount == 1024,
+        what: '1024 subscriptions',
       );
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(server.stream.subscriptionCount, 512);
+      expect(server.stream.subscriptionCount, 1024);
     });
 
     test('consecutive elements share one range subscription', () async {

@@ -142,7 +142,7 @@ Five extensions were added to the stream after the first version. `protocolVersi
 | Change | Before | Now |
 |---|---|---|
 | Array element name | not available | `name[n]` in the subscribe `name` |
-| Subscriptions per connection | 32 | **128** (512 from plugin 0.14.0, D-106) |
+| Subscriptions per connection | 32 | **128** (512 from plugin 0.14.0, D-106; 1024 from plugin 0.16.0, D-109) |
 | Numeric kinds | int, float, double | int, float, double, and one element of an int array or a float array |
 
 **Changed values only (plugin 0.11.0, D-103).** After `subscribed` the plugin sends the current value once. From then on a subscription is in a `values` frame only when its value differs from the one last sent on it (the same number, or both `null`, is the same; a range `name[a..b]` is sent whole when any element differs). `hz` stays the fastest a change goes out: a change waits at most one period, and a value that changes and returns inside one period sends nothing. Replacing a subscription (the same `id` again) sends its value at once. `hb` is unchanged, so a quiet panel costs the link one tiny frame a second and the client's 3 s staleness rule still holds. The exception is `flightsim_aide/aircraft_generation`, which keeps coming at its period: the app retries a failed `GET /v1/aircraft` on its next value. An older client keeps working (it judges staleness by frame arrival and keeps the last value it got), and an older plugin simply keeps repeating values.
@@ -161,7 +161,7 @@ Five extensions were added to the stream after the first version. `protocolVersi
 | Limit | Value |
 |---|---|
 | Stream clients at once | 4 |
-| Subscriptions per connection | 512 (128 before plugin 0.14.0), advertised as `maxSubscriptions` in `GET /v1/hello` (the next one past it is `limit`; a repeated `id` replaces and never counts) |
+| Subscriptions per connection | 1024 (512 before plugin 0.16.0, 128 before plugin 0.14.0), advertised as `maxSubscriptions` in `GET /v1/hello` (the next one past it is `limit`; a repeated `id` replaces and never counts) |
 | Client frame size | 4 096 bytes |
 | `hz` | 1 to 60 |
 | Name length | 1 to 200 characters |
@@ -174,7 +174,7 @@ Five extensions were added to the stream after the first version. `protocolVersi
 | `{"op":"error","id":5,"code":"bad_request"}` | for `x/y[`, `x/y[a]` |
 | `{"op":"error","id":6,"code":"unknown_name"}` | for `no/such[0]` or `sim/flightmodel/failures/onground_any[0]` |
 | `{"op":"values","t":1761206400123,"v":{"7":null}}` | subscription 7 is `x/y[99]`, past the end |
-| `{"op":"error","id":513,"code":"limit"}` | the 513th distinct id on one connection |
+| `{"op":"error","id":1025,"code":"limit"}` | the 1025th distinct id on one connection |
 
 ## 10. Range subscriptions
 

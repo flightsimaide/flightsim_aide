@@ -251,20 +251,20 @@
     ]
   },
   {
-    "name": "the 513th subscription is over the limit",
+    "name": "the 1025th subscription is over the limit",
     "steps": [
       {
         "subscribeMany": {
           "name": "sim/flightmodel/failures/onground_any",
           "hz": 1,
           "firstId": 1,
-          "count": 513
+          "count": 1025
         }
       },
       {
         "expect": {
           "op": "error",
-          "id": 513,
+          "id": 1025,
           "code": "limit"
         },
         "withinMs": 1500
@@ -275,8 +275,8 @@
             "op": "subscribed"
           },
           "forMs": 1500,
-          "min": 512,
-          "max": 512
+          "min": 1024,
+          "max": 1024
         }
       }
     ]
@@ -289,7 +289,7 @@
           "name": "sim/flightmodel/failures/onground_any",
           "hz": 1,
           "firstId": 1,
-          "count": 512
+          "count": 1024
         }
       },
       {

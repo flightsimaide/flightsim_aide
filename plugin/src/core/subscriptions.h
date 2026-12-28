@@ -24,7 +24,7 @@ class SubscriptionTable {
   using ClientId = uint64_t;
 
   static constexpr size_t kMaxClients = 4;
-  static constexpr size_t kMaxSubscriptionsPerClient = 512;
+  static constexpr size_t kMaxSubscriptionsPerClient = 1024;
 
   enum class AddResult { added, replaced, limit, unknownClient };
 

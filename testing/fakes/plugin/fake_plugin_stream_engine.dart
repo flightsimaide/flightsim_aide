@@ -68,7 +68,7 @@ class FakePluginStreamEngine {
        unsupported = {...?unsupported};
 
   /// Subscriptions per connection (`plugin/PROTOCOL.md` section 9).
-  static const defaultMaxSubscriptions = 512;
+  static const defaultMaxSubscriptions = 1024;
 
   /// The most elements one range may cover (`plugin/PROTOCOL.md` section 10).
   static const maxRangeElements = 128;
