@@ -60,10 +60,6 @@ class ChecklistDetailScreen extends StatelessWidget {
 /// The snackbar text shown when the last item is checked and all are green.
 const completeNoticeText = 'Checklist is complete.';
 
-/// The snackbar text shown when an untick in Auto mode switches to Manual.
-const manualNoticeText =
-    'Unticking an item in Auto mode switches this checklist to Manual mode.';
-
 /// Finds the red dialog for a tick against the aircraft, for tests.
 const tickWarningDialogKey = ValueKey<String>('tick-warning-dialog');
 
@@ -89,7 +85,6 @@ class _ContinueListener extends StatefulWidget {
 
 class _ContinueListenerState extends State<_ContinueListener> {
   StreamSubscription<TickWarning>? _warnings;
-  StreamSubscription<void>? _notices;
 
   @override
   void initState() {
@@ -98,12 +93,6 @@ class _ContinueListenerState extends State<_ContinueListener> {
     _warnings = cubit.tickWarnings.listen((warning) {
       if (!mounted) return;
       unawaited(_showWarning(warning));
-    });
-    _notices = cubit.manualNotices.listen((_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text(manualNoticeText)));
     });
   }
 
@@ -143,7 +132,6 @@ class _ContinueListenerState extends State<_ContinueListener> {
   @override
   void dispose() {
     unawaited(_warnings?.cancel());
-    unawaited(_notices?.cancel());
     super.dispose();
   }
 

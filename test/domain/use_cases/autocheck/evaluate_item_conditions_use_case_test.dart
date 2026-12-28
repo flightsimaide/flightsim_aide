@@ -102,6 +102,62 @@ void main() {
     });
   });
 
+  group('a held item (D-112)', () {
+    final list = _list([
+      _check('gear', _is('g', 1)),
+      _check('flaps', _is('f', 1)),
+      _check('manual'),
+    ]);
+
+    test('is never ticked, and nothing below it is', () {
+      final use = EvaluateItemConditionsUseCase();
+      final r = use.evaluate(
+        checklist: list,
+        values: const MapValues({'g': 1, 'f': 1}),
+        progress: ChecklistProgress(),
+        hold: 0,
+      );
+      expect(r.toCheck, isEmpty);
+      expect(r.holdReleased, isFalse);
+      expect(r.cursor, 0);
+    });
+
+    test('a condition that is not met releases it', () {
+      final use = EvaluateItemConditionsUseCase();
+      final r = use.evaluate(
+        checklist: list,
+        values: const MapValues({'g': 0, 'f': 1}),
+        progress: ChecklistProgress(),
+        hold: 0,
+      );
+      expect(r.toCheck, isEmpty);
+      expect(r.holdReleased, isTrue);
+    });
+
+    test('an unknown value keeps the hold', () {
+      final use = EvaluateItemConditionsUseCase();
+      final r = use.evaluate(
+        checklist: list,
+        values: const MapValues({'f': 1}),
+        progress: ChecklistProgress(),
+        hold: 0,
+      );
+      expect(r.holdReleased, isFalse);
+    });
+
+    test('items above the held one are still ticked', () {
+      final use = EvaluateItemConditionsUseCase();
+      final r = use.evaluate(
+        checklist: list,
+        values: const MapValues({'g': 1, 'f': 1}),
+        progress: ChecklistProgress(),
+        hold: 1,
+      );
+      expect(r.toCheck, {0});
+      expect(r.cursor, 1);
+    });
+  });
+
   group('change conditions keep their baseline per item', () {
     test('the second evaluation sees the change', () {
       final use = EvaluateItemConditionsUseCase();

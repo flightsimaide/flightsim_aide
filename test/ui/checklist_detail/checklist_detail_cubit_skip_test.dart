@@ -142,27 +142,12 @@ void main() {
       expect(settings.options.autoMode, isTrue);
     });
 
-    test('Reset goes manual for the session and saves nothing', () async {
+    test('Reset keeps the mode and saves nothing', () async {
       withSettings = open();
       withSettings.reset();
       expect(settings.options.autoMode, isTrue, reason: 'the choice is kept');
-      expect(progress.isManual('Start'), isTrue);
-      expect((withSettings.state as ChecklistDetailLoaded).auto, isFalse);
-    });
-
-    test('the button after Reset ends the override and goes to auto', () async {
-      withSettings = open();
-      withSettings.reset();
-      await withSettings.toggleAuto();
       expect(progress.isManual('Start'), isFalse);
-      expect(settings.options.autoMode, isTrue);
       expect((withSettings.state as ChecklistDetailLoaded).auto, isTrue);
-    });
-
-    test('another checklist is not affected by Reset in this one', () async {
-      withSettings = open();
-      withSettings.reset();
-      expect(progress.isManual('Other'), isFalse);
     });
   });
 }

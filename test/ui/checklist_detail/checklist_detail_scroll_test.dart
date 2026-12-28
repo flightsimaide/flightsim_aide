@@ -216,7 +216,7 @@ void main() {
     expect(find.text('Auto'), findsOneWidget);
   });
 
-  testWidgets('Reset clears the ticks, goes to Manual and scrolls to the top', (
+  testWidgets('Reset clears the ticks, keeps Auto and scrolls to the top', (
     tester,
   ) async {
     await pump(tester);
@@ -234,7 +234,7 @@ void main() {
     for (var f = 0; f < 6; f++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Manual'), findsOneWidget);
+    expect(find.text('Auto'), findsOneWidget);
     expect(find.text('0/$_count'), findsOneWidget);
     expect(list.position.pixels, 0);
   });

@@ -189,7 +189,7 @@ void main() {
       expect(loaded().resets, 0);
     });
 
-    test('reset clears the ticks and switches to manual', () async {
+    test('reset clears the ticks and keeps auto, holding item 1', () async {
       cubit = open('Start');
       setValues({'a/gear': 1});
       await tick();
@@ -197,7 +197,7 @@ void main() {
       cubit.reset();
       await pumpEventQueue();
       expect(loaded().done, 0);
-      expect(loaded().auto, isFalse);
+      expect(loaded().auto, isTrue);
       expect(loaded().resets, 1);
     });
 
@@ -220,17 +220,18 @@ void main() {
       expect(loaded().rows[0].checked, isTrue);
     });
 
-    test('switching back to auto checks what is met', () async {
+    test('after a reset the pilot ticks item 1, then auto goes on', () async {
       cubit = open('Start');
-      setValues({'a/gear': 1});
+      setValues({'a/gear': 1, 'a/flaps': 1});
       await tick();
       cubit.reset();
       await tick();
       expect(loaded().done, 0);
-      await cubit.toggleAuto();
+      cubit.toggle(0);
       await tick();
       expect(loaded().auto, isTrue);
       expect(loaded().rows[0].checked, isTrue);
+      expect(loaded().rows[1].checked, isTrue);
     });
 
     test('toggleAuto flips the mode both ways', () async {
@@ -241,22 +242,9 @@ void main() {
       expect(loaded().auto, isTrue);
     });
 
-    test('leaving the page ends the manual mode set by Reset', () async {
-      cubit = open('Start');
-      setValues({'a/gear': 1});
-      await tick();
-      cubit.reset();
-      await tick();
-      expect(loaded().auto, isFalse);
-      await cubit.close();
-
-      cubit = open('Start');
-      expect(loaded().auto, isTrue);
-    });
-
     test('the mode belongs to one checklist', () async {
       cubit = open('Start');
-      cubit.reset();
+      progress.setManual('Start', manual: true);
       await cubit.close();
       cubit = open('Taxi');
       expect(loaded().auto, isTrue);
@@ -266,7 +254,7 @@ void main() {
       'loading another aircraft puts every checklist back to auto',
       () async {
         cubit = open('Start');
-        cubit.reset();
+        progress.setManual('Start', manual: true);
         await cubit.close();
         await progress.attach(
           checklists.current!,

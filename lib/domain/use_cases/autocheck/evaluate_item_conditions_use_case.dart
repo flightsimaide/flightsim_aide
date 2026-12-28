@@ -11,6 +11,7 @@ class AutoCheckResult {
     this.toCheck = const {},
     this.cursor = 0,
     this.continueTo,
+    this.holdReleased = false,
   });
 
   /// The result of each item auto looked at in this step, by item index: the
@@ -29,6 +30,10 @@ class AutoCheckResult {
   /// The name of the checklist to go to, when the checklist is complete and a
   /// `sw_continue` link matched (`GRAMMAR.md` J2); null otherwise.
   final String? continueTo;
+
+  /// True when the held item (D-112) was reached and its condition is no longer
+  /// true, so the hold ends and the item is an ordinary auto item again.
+  final bool holdReleased;
 }
 
 /// The one-way auto-check of an open checklist, one step ahead of the pilot
@@ -105,12 +110,19 @@ class EvaluateItemConditionsUseCase {
   ///
   /// [checklists] is the document in file order, needed to resolve a bare
   /// `sw_continue` to the next checklist.
+  ///
+  /// [hold] is the index of the held item (D-112), the item the pilot unticked
+  /// or Reset left first: auto looks at its condition but never ticks it, and
+  /// so ticks nothing after it. When that condition is not met the result says
+  /// [AutoCheckResult.holdReleased].
   AutoCheckResult evaluate({
     required Checklist checklist,
     required ValueLookup values,
     required ChecklistProgress progress,
     List<Checklist> checklists = const [],
+    int? hold,
   }) {
+    var released = false;
     final results = <int, Tri>{};
     final toCheck = <int>{};
     var i = progress.cursorOf(checklist.name);
@@ -136,6 +148,11 @@ class EvaluateItemConditionsUseCase {
         nowSeconds: _nowSeconds(),
       );
       results[i] = tri;
+      if (i == hold) {
+        // Held: the pilot decides. A condition that went false ends the hold.
+        released = tri == Tri.notMet;
+        break;
+      }
       if (tri != Tri.met) break;
       toCheck.add(i);
       i++;
@@ -162,6 +179,7 @@ class EvaluateItemConditionsUseCase {
       continueTo: complete
           ? _continueTarget(checklist, values, checklists)
           : null,
+      holdReleased: released,
     );
   }
 

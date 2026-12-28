@@ -54,7 +54,6 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   final EvaluateItemConditionsUseCase _autoCheck;
   final CalculateLineValueUseCase _calculate;
   final _tickWarnings = StreamController<TickWarning>.broadcast();
-  final _manualNotices = StreamController<void>.broadcast();
   final _watchSubscriptions = <StreamSubscription<Object?>>[];
   Timer? _clock;
   DatarefWatch? _watch;
@@ -65,6 +64,12 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   /// Auto-check is held while it is set, so nothing below the ticked item is
   /// ticked before the user has decided to keep or cancel that tick.
   bool _warningOpen = false;
+
+  /// The held item (D-112): the topmost item with a condition that the pilot
+  /// unticked, or the first item after Reset. Auto looks at it but does not
+  /// tick it, and so ticks nothing below it, until the pilot ticks or skips it
+  /// or its condition goes false. Kept only while this page is open.
+  int? _hold;
 
   /// Whether auto-check is on for this checklist: the user's own choice (kept
   /// in the settings) unless Reset put this checklist in manual for the
@@ -104,10 +109,6 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   /// met. The tick stands and the item is marked; the screen asks the user to
   /// acknowledge (D-71).
   Stream<TickWarning> get tickWarnings => _tickWarnings.stream;
-
-  /// Emitted when an untick in auto mode switched this checklist to manual
-  /// (D-78), so the screen can tell the user.
-  Stream<void> get manualNotices => _manualNotices.stream;
 
   void _startWatching() {
     final flightSim = _flightSim;
@@ -211,6 +212,12 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
       if (flightSim.current is! ConnectionConnected) return;
       final progress = _progressRepository.current;
       if (!_hadBatch && !progress.isComplete(checklist)) return;
+      final held = _hold;
+      if (held != null &&
+          (progress.isChecked(_checklistName, held) ||
+              progress.isSkipped(_checklistName, held))) {
+        _hold = null;
+      }
       final result = _autoCheck.evaluate(
         checklist: checklist,
         values: MapValues({
@@ -218,7 +225,9 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
         }),
         progress: progress,
         checklists: document.checklists,
+        hold: _hold,
       );
+      if (result.holdReleased) _hold = null;
       // The repository ignores a step that changes nothing and moves the
       // cursor only forward. In manual mode nothing is ticked.
       if (_auto) {
@@ -263,11 +272,15 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
     // An untick starts the conditions again from this item on (a crossing that
     // already fired must not tick it again at once).
     if (!ticking) _autoCheck.resetFrom(_checklistName, index);
-    if (!ticking && _auto) {
-      // An untick in auto mode would be undone at once by the sim value, so
-      // it switches this checklist to manual for the session, as Reset does.
-      _progressRepository.setManual(_checklistName, manual: true);
-      _manualNotices.add(null);
+    final held = _hold;
+    if (ticking) {
+      // A tick by hand at or below the held item ends the hold (D-112).
+      if (held != null && index >= held) _hold = null;
+    } else if (checklist.items[index].condition != null &&
+        (held == null || index < held)) {
+      // The topmost unticked item with a condition is held, so auto does not
+      // tick it again at once (D-112).
+      _hold = index;
     }
     final disagrees = ticking && _sayswrong(checklist, index);
     final before = _progressRepository.current;
@@ -345,7 +358,10 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
     final checklist = _find();
     if (checklist == null) return;
     final index = _pointer(checklist, _progressRepository.current);
-    if (index != null) _progressRepository.skip(_checklistName, index);
+    if (index == null) return;
+    final held = _hold;
+    if (held != null && index >= held) _hold = null;
+    _progressRepository.skip(_checklistName, index);
   }
 
   bool _canSkip(Checklist checklist, ChecklistProgress progress) =>
@@ -392,14 +408,13 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   /// Clears every check in this checklist and starts the conditions over: the
   /// change baselines are taken again and the continue result is dropped.
   ///
-  /// It also puts this checklist in manual mode for the session only, so the
-  /// values already met in the sim do not tick the items again. The user's own
-  /// choice in the settings is not changed; [toggleAuto] turns auto-check back
-  /// on.
+  /// It holds the first item (D-112), so the values already met in the sim do
+  /// not tick the items again: auto waits until the pilot ticks it. The mode is
+  /// not changed.
   void reset() {
     _autoCheck.resetChecklist(_checklistName);
     _continueTo = null;
-    _progressRepository.setManual(_checklistName, manual: true);
+    _hold = _firstConditioned();
     _resets++;
     _progressRepository.reset(_checklistName);
     _emitState();
@@ -417,6 +432,20 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
     if (isClosed) return;
     _emitState();
     if (_auto) _evaluate();
+  }
+
+  /// The first check item that is shown, when it has a condition; null when
+  /// it has none (auto waits on it anyway).
+  int? _firstConditioned() {
+    final checklist = _find();
+    if (checklist == null) return null;
+    final progress = _progressRepository.current;
+    for (var i = 0; i < checklist.items.length; i++) {
+      if (checklist.items[i].isCheckable && progress.isEnabled(checklist, i)) {
+        return checklist.items[i].condition == null ? null : i;
+      }
+    }
+    return null;
   }
 
   Checklist? _find() {
@@ -546,7 +575,6 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
     }
     _watch?.release();
     await _tickWarnings.close();
-    await _manualNotices.close();
     await _progressSubscription?.cancel();
     await _documentSubscription?.cancel();
     // Manual mode set by Reset or an untick lasts only while the page is open.
