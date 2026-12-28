@@ -21,6 +21,7 @@ class StatusColors extends ThemeExtension<StatusColors> {
     required this.error,
     required this.info,
     this.cautionFill,
+    this.manualItem = const Color(0xFF00E5FF),
   });
 
   /// Defaults that read well on a dark surface.
@@ -59,6 +60,11 @@ class StatusColors extends ThemeExtension<StatusColors> {
   /// means [caution] is used.
   final Color? cautionFill;
 
+  /// The fill of an open row that auto-check cannot tick (a manual item): a
+  /// vivid cyan, bright enough not to be mistaken for a ticked row, in both
+  /// themes. Text on it is black or white by contrast.
+  final Color manualItem;
+
   /// The colour for a caution background.
   Color get cautionBackground => cautionFill ?? caution;
 
@@ -81,12 +87,14 @@ class StatusColors extends ThemeExtension<StatusColors> {
     Color? error,
     Color? info,
     Color? cautionFill,
+    Color? manualItem,
   }) => StatusColors(
     success: success ?? this.success,
     caution: caution ?? this.caution,
     error: error ?? this.error,
     info: info ?? this.info,
     cautionFill: cautionFill ?? this.cautionFill,
+    manualItem: manualItem ?? this.manualItem,
   );
 
   @override
@@ -98,6 +106,7 @@ class StatusColors extends ThemeExtension<StatusColors> {
       error: Color.lerp(error, other.error, t)!,
       info: Color.lerp(info, other.info, t)!,
       cautionFill: Color.lerp(cautionFill, other.cautionFill, t),
+      manualItem: Color.lerp(manualItem, other.manualItem, t)!,
     );
   }
 }

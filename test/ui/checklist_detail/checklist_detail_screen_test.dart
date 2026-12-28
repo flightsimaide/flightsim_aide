@@ -131,7 +131,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, _minimal(), 'Prepare');
-      final flagged = find.text('manual item');
+      final flagged = find.text('Manual item');
       final before = flagged.evaluate().length;
       await tester.tap(find.text('Auto'));
       await tester.pump();

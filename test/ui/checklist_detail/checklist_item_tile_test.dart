@@ -485,38 +485,46 @@ void main() {
       tester,
     ) async {
       await _pump(tester, _manual, autoOn: true);
-      expect(find.text('manual item'), findsOneWidget);
+      expect(find.text('Manual item'), findsOneWidget);
     });
 
     testWidgets('with auto off nothing is flagged', (tester) async {
       await _pump(tester, _manual);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
     });
 
     testWidgets('item with a condition has no label', (tester) async {
       await _pump(tester, withCondition, autoOn: true);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
     });
 
-    testWidgets('a flagged row keeps the normal tint (it joins its details)', (
+    testWidgets('a manual row is vivid cyan, not the plain row colour', (
       tester,
     ) async {
       await _pump(tester, withCondition, autoOn: true);
       final plain = _rowColour(tester);
       await _pump(tester, _manual, autoOn: true);
-      expect(_rowColour(tester), plain);
+      expect(_rowColour(tester), isNot(plain));
+      expect(_rowColour(tester), StatusColors.light.manualItem);
+    });
+
+    testWidgets('a manual row is not the ticked-row colour', (tester) async {
+      await _pump(tester, _manual, checked: true, autoOn: true);
+      final ticked = _rowColour(tester);
+      await _pump(tester, _manual, autoOn: true);
+      expect(_rowColour(tester), isNot(ticked));
     });
 
     testWidgets('checked and skipped rows do not show it', (tester) async {
       await _pump(tester, _manual, checked: true, autoOn: true);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
       await _pump(tester, _manual, skipped: true, autoOn: true);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
     });
 
     testWidgets('notes do not show it', (tester) async {
       await _pump(tester, _note, autoOn: true);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
     });
 
     for (final theme in [AppTheme.light, AppTheme.dark]) {
@@ -536,20 +544,8 @@ void main() {
             ),
           ),
         );
-        final label = tester.widget<Text>(find.text('manual item'));
-        final fill =
-            (tester
-                        .widget<DecoratedBox>(
-                          find
-                              .ancestor(
-                                of: find.text('manual item'),
-                                matching: find.byType(DecoratedBox),
-                              )
-                              .first,
-                        )
-                        .decoration
-                    as BoxDecoration)
-                .color!;
+        final label = tester.widget<Text>(find.text('Manual item'));
+        final fill = _rowColour(tester)!;
         expect(
           contrastRatio(label.style!.color!, fill),
           greaterThanOrEqualTo(4.5),

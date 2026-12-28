@@ -6,7 +6,6 @@ import '../../../domain/models/checklist/colour_run.dart';
 import '../../../domain/models/checklist/flight_mark.dart';
 import '../../core/themes/status_colors.dart';
 import '../../core/widgets/flight_mark_badge.dart';
-import '../../core/widgets/status_pill.dart';
 import 'run_colours.dart';
 
 /// Finds the switch of a switch row, for tests.
@@ -61,8 +60,8 @@ class ChecklistItemTile extends StatelessWidget {
   final bool disagreed;
 
   /// Whether auto-check is on for the checklist. Only then is an open item
-  /// with no condition flagged "manual item" (a darker fill and a cyan pill):
-  /// it is the one the pilot must do by hand while auto runs.
+  /// with no condition is flagged "Manual item" (a cyan tint and a small
+  /// centred word): it is the one the pilot must do by hand while auto runs.
   final bool autoOn;
 
   /// For a switch row: whether the switch is on.
@@ -205,8 +204,7 @@ class ChecklistItemTile extends StatelessWidget {
               ? (status?.cautionBackground ?? scheme.error)
               : null);
     // While auto is on, an open check row with no condition can never be
-    // ticked by auto: a "manual item" pill marks it. The row keeps the normal
-    // fill so it still reads as one block with the details line under it.
+    // ticked by auto: a vivid cyan fill and a small "Manual item" mark it.
     final isOption = item.type == ChecklistItemType.option;
     final manual =
         autoOn &&
@@ -214,24 +212,28 @@ class ChecklistItemTile extends StatelessWidget {
         !checked &&
         !skipped &&
         statusBackground == null;
-    final tint =
+    // The fill that replaces the normal colours of the text: a status colour,
+    // or the manual-item cyan.
+    final fill =
         statusBackground ??
-        (checked ? scheme.primaryContainer : rowColour(scheme));
+        (manual ? (status?.manualItem ?? scheme.secondary) : null);
+    final tint =
+        fill ?? (checked ? scheme.primaryContainer : rowColour(scheme));
     final normal = scheme.onSurface;
-    final foreground = statusBackground == null
+    final foreground = fill == null
         ? normal
-        : contrastRatio(normal, statusBackground) >= minRunContrast
+        : contrastRatio(normal, fill) >= minRunContrast
         ? normal
-        : (contrastRatio(Colors.black, statusBackground) >=
-                  contrastRatio(Colors.white, statusBackground)
+        : (contrastRatio(Colors.black, fill) >=
+                  contrastRatio(Colors.white, fill)
               ? Colors.black
               : Colors.white);
     final style = theme.textTheme.bodyLarge?.copyWith(
-      color: statusBackground == null ? null : foreground,
+      color: fill == null ? null : foreground,
       fontWeight: isOption ? FontWeight.bold : null,
     );
     final resultStyle = style?.copyWith(
-      color: statusBackground == null ? scheme.onSurfaceVariant : foreground,
+      color: fill == null ? scheme.onSurfaceVariant : foreground,
     );
     final side = BorderSide(color: scheme.outlineVariant);
     final spoken = [
@@ -265,86 +267,94 @@ class ChecklistItemTile extends StatelessWidget {
             children: [
               _hairline(side),
               ConstrainedBox(
-                // A flagged row is taller already (the pill), so it drops the minimum:
-                // the space above the pill then equals the space below it.
-                constraints: BoxConstraints(minHeight: manual ? 0 : 58),
+                constraints: const BoxConstraints(minHeight: 58),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 16, 8),
+                  padding: EdgeInsets.fromLTRB(18, manual ? 14 : 8, 16, 8),
                   child: LayoutBuilder(
-                    builder: (context, box) => Row(
+                    builder: (context, box) => Stack(
+                      clipBehavior: Clip.none,
                       children: [
-                        if (showRed)
-                          Icon(
-                            Icons.error,
-                            key: disagreedMarkerKey,
-                            size: ChecklistMarker.size,
-                            color: foreground,
-                          )
-                        else
-                          ChecklistMarker(
-                            checked: checked,
-                            skipped: skipped,
-                            checkedColour: status?.success ?? scheme.primary,
-                            skippedColour: foreground,
-                            openColour: scheme.outline,
-                            checkColour: scheme.surface,
-                          ),
-                        const SizedBox(width: 10),
-                        if (item.flightMark case final mark?) ...[
-                          FlightMarkBadge(mark: mark),
-                          const SizedBox(width: 8),
-                        ],
-                        Expanded(
-                          child: _text(context, style, true, background: tint),
+                        Row(
+                          children: [
+                            if (showRed)
+                              Icon(
+                                Icons.error,
+                                key: disagreedMarkerKey,
+                                size: ChecklistMarker.size,
+                                color: foreground,
+                              )
+                            else
+                              ChecklistMarker(
+                                checked: checked,
+                                skipped: skipped,
+                                checkedColour:
+                                    status?.success ?? scheme.primary,
+                                skippedColour: foreground,
+                                openColour: fill == null
+                                    ? scheme.outline
+                                    : foreground,
+                                checkColour: scheme.surface,
+                              ),
+                            const SizedBox(width: 10),
+                            if (item.flightMark case final mark?) ...[
+                              FlightMarkBadge(mark: mark),
+                              const SizedBox(width: 8),
+                            ],
+                            Expanded(
+                              child: _text(
+                                context,
+                                style,
+                                true,
+                                background: tint,
+                              ),
+                            ),
+                            if (isOption) ...[
+                              const SizedBox(width: 12),
+                              Switch(
+                                key: optionSwitchKey,
+                                value: optionOn,
+                                onChanged: (_) => onSwitch?.call(),
+                              ),
+                            ] else if (item.result.isNotEmpty) ...[
+                              const SizedBox(width: 12),
+                              // At most 45% of the row, so a long label still wraps.
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: box.maxWidth * 0.45,
+                                ),
+                                child: _text(
+                                  context,
+                                  resultStyle,
+                                  false,
+                                  background: tint,
+                                  capitals: true,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                        if (isOption) ...[
-                          const SizedBox(width: 12),
-                          Switch(
-                            key: optionSwitchKey,
-                            value: optionOn,
-                            onChanged: (_) => onSwitch?.call(),
-                          ),
-                        ] else if (item.result.isNotEmpty) ...[
-                          const SizedBox(width: 12),
-                          // At most 45% of the row, so a long label still wraps.
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: box.maxWidth * 0.45,
-                            ),
-                            child: _text(
-                              context,
-                              resultStyle,
-                              false,
-                              background: tint,
-                              capitals: true,
+                        if (manual)
+                          Positioned(
+                            top: -12,
+                            left: 0,
+                            right: 0,
+                            child: IgnorePointer(
+                              child: Text(
+                                'Manual item',
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                  color: foreground,
+                                ),
+                              ),
                             ),
                           ),
-                        ],
                       ],
                     ),
                   ),
                 ),
               ),
-              if (manual)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    18 + ChecklistMarker.size + 10,
-                    0,
-                    16,
-                    8,
-                  ),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: StatusPill(
-                      status: PillStatus.info,
-                      text: 'manual item',
-                      showIcon: false,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),

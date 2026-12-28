@@ -97,9 +97,9 @@ void main() {
 
     testWidgets('is flagged as a manual item while auto is on', (tester) async {
       await _pump(tester, _switchRow, autoOn: true);
-      expect(find.text('manual item'), findsOneWidget);
+      expect(find.text('Manual item'), findsOneWidget);
       await _pump(tester, _switchRow);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
     });
 
     testWidgets('is as tall as a check row and has a line on top', (
