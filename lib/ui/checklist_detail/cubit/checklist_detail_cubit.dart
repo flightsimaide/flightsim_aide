@@ -19,7 +19,9 @@ import '../../../domain/models/settings/user_options.dart';
 import '../../../domain/use_cases/autocheck/condition_evaluator.dart';
 import '../../../domain/use_cases/autocheck/evaluate_item_conditions_use_case.dart';
 import '../../../domain/use_cases/autocheck/signals_for.dart';
+import '../../../domain/use_cases/autocheck/undo_history.dart';
 import '../../../domain/use_cases/calculate/calculate_line_value_use_case.dart';
+import '../../../utils/result.dart';
 import 'checklist_detail_state.dart';
 
 /// Shows one checklist of the current document and edits its progress.
@@ -54,6 +56,8 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   final EvaluateItemConditionsUseCase _autoCheck;
   final CalculateLineValueUseCase _calculate;
   final _tickWarnings = StreamController<TickWarning>.broadcast();
+  final _undoNotices = StreamController<String>.broadcast();
+  final _history = UndoHistory();
   final _watchSubscriptions = <StreamSubscription<Object?>>[];
   Timer? _clock;
   DatarefWatch? _watch;
@@ -109,6 +113,10 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   /// met. The tick stands and the item is marked; the screen asks the user to
   /// acknowledge (D-71).
   Stream<TickWarning> get tickWarnings => _tickWarnings.stream;
+
+  /// Said when an untick could not put the sim back (D-113): writes are off,
+  /// or the plugin refused one. The screen shows it in a snackbar.
+  Stream<String> get undoNotices => _undoNotices.stream;
 
   void _startWatching() {
     final flightSim = _flightSim;
@@ -218,11 +226,13 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
               progress.isSkipped(_checklistName, held))) {
         _hold = null;
       }
+      final values = MapValues({
+        for (final e in watch.current.entries) e.key.wireName: e.value.number,
+      });
+      _observe(checklist, values);
       final result = _autoCheck.evaluate(
         checklist: checklist,
-        values: MapValues({
-          for (final e in watch.current.entries) e.key.wireName: e.value.number,
-        }),
+        values: values,
         progress: progress,
         checklists: document.checklists,
         hold: _hold,
@@ -236,10 +246,67 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
           result.toCheck,
           cursor: result.cursor,
         );
+        _observe(checklist, values);
       }
       _setContinue(result.continueTo, checklist);
     } finally {
       _evaluating = false;
+    }
+  }
+
+  /// Keeps the undo history up to date with what the sim says now (D-113).
+  void _observe(Checklist checklist, ValueLookup values) {
+    final progress = _progressRepository.current;
+    _history.observe(
+      checklist: checklist,
+      progress: progress,
+      values: values,
+      pointer: _pointer(checklist, progress),
+    );
+  }
+
+  /// Puts back the datarefs item [index] changed while it was open, when the
+  /// user turned that option on (D-113). Nothing is written when the item
+  /// changed nothing.
+  Future<void> _undo(Checklist checklist, int index) async {
+    final record = _history.take(_checklistName, index);
+    final flightSim = _flightSim;
+    if (record.isEmpty ||
+        flightSim == null ||
+        !(_settings?.options.undoOnUntick ?? false)) {
+      return;
+    }
+    if (!flightSim.writesAllowed) {
+      _undoNotices.add(
+        'Undo is on, but the sim does not accept writes. Switch on Allow '
+        "writes in X-Plane's Plugins menu.",
+      );
+      return;
+    }
+    final written = <String, double>{};
+    final refused = <String>[];
+    for (final entry in record.entries) {
+      final result = await flightSim.setDataref(entry.key, entry.value);
+      if (result is Ok<void>) {
+        written[entry.key] = entry.value;
+      } else {
+        refused.add(entry.key);
+      }
+    }
+    if (isClosed) return;
+    final watch = _watch;
+    if (watch != null && written.isNotEmpty) {
+      _history.rebase(
+        checklist,
+        index,
+        MapValues({
+          for (final e in watch.current.entries) e.key.wireName: e.value.number,
+        }),
+        written,
+      );
+    }
+    if (refused.isNotEmpty) {
+      _undoNotices.add('The sim did not accept ${refused.join(', ')}.');
     }
   }
 
@@ -282,6 +349,7 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
       // tick it again at once (D-112).
       _hold = index;
     }
+    if (!ticking) unawaited(_undo(checklist, index));
     final disagrees = ticking && _sayswrong(checklist, index);
     final before = _progressRepository.current;
     if (disagrees) _warningOpen = true;
@@ -413,6 +481,7 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   /// not changed.
   void reset() {
     _autoCheck.resetChecklist(_checklistName);
+    _history.resetChecklist(_checklistName);
     _continueTo = null;
     _hold = _firstConditioned();
     _resets++;
@@ -575,6 +644,7 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
     }
     _watch?.release();
     await _tickWarnings.close();
+    await _undoNotices.close();
     await _progressSubscription?.cancel();
     await _documentSubscription?.cancel();
     // Manual mode set by Reset or an untick lasts only while the page is open.

@@ -69,6 +69,15 @@ abstract class FlightSimRepository {
   /// done.
   DatarefWatch watch(Iterable<Dataref> datarefs);
 
+  /// Whether the plugin lets the app write to the sim right now (X-Plane's
+  /// Plugins > FlightSim Aide > Allow writes). False when it does not, when the
+  /// link is down, and before the first connection.
+  bool get writesAllowed;
+
+  /// Sets the dataref [name] to [value]. Never throws: a refusal, a dropped
+  /// link or no answer is an [Error] holding a [SimWriteRefused].
+  Future<Result<void>> setDataref(String name, num value);
+
   /// Starts looking for the simulator (or connects to the stored manual IP).
   Future<void> start();
 

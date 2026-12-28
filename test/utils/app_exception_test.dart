@@ -38,6 +38,7 @@ void main() {
     expect(PluginUnreachable().toString(), contains('PluginUnreachable'));
     expect(NoChecklistForAircraft().message, isNotEmpty);
     expect(SpeechUnavailable().message, isNotEmpty);
+    expect(SimWriteRefused('forbidden').message, contains('forbidden'));
   });
 
   test('AppException switch is exhaustive without default', () {
@@ -52,6 +53,7 @@ void main() {
       ProtocolError() => 'protocol',
       InvalidManualIp() => 'ip',
       SpeechUnavailable() => 'speech',
+      SimWriteRefused() => 'write',
     };
     expect(name(PluginUnreachable()), 'unreachable');
   });

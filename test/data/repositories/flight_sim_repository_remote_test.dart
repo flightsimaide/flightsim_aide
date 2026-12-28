@@ -6,6 +6,7 @@ import 'package:flightsim_aide/data/services/flight_sim/model/raw_aircraft_info.
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_hello.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/signal_spec.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/sim_endpoint.dart';
+import 'package:flightsim_aide/data/services/flight_sim/model/write_result.dart';
 import 'package:flightsim_aide/data/services/flight_sim/plugin_state.dart';
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
@@ -1024,6 +1025,29 @@ void main() {
       await settle();
       expect(repo.currentSwitchOffer, isNull);
       expect(flightSim.connects.single.host, '192.168.1.117');
+    });
+  });
+
+  group('writes (D-113)', () {
+    test('a write the plugin ran is Ok and goes to the service', () async {
+      final result = await repo.setDataref('a/b', 1);
+      expect(result, isA<Ok<void>>());
+      expect(flightSim.sets, [('a/b', 1)]);
+    });
+
+    test('a refusal is an Error holding the plugin code', () async {
+      flightSim.writeResult = const WriteRefused('forbidden');
+      final result = await repo.setDataref('a/b', 1);
+      expect(result, isA<Error<void>>());
+      expect(
+        ((result as Error<void>).error as SimWriteRefused).code,
+        'forbidden',
+      );
+    });
+
+    test('writes are not allowed before the link is up', () {
+      flightSim.writesAllowed = true;
+      expect(repo.writesAllowed, isFalse);
     });
   });
 }

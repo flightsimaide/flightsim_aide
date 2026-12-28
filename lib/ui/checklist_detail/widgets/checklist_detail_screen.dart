@@ -85,15 +85,25 @@ class _ContinueListener extends StatefulWidget {
 
 class _ContinueListenerState extends State<_ContinueListener> {
   StreamSubscription<TickWarning>? _warnings;
+  StreamSubscription<String>? _undoNotices;
 
   @override
   void initState() {
     super.initState();
     final cubit = context.read<ChecklistDetailCubit>();
+    _undoNotices = cubit.undoNotices.listen((text) {
+      if (mounted) unawaited(_showUndoNotice(text));
+    });
     _warnings = cubit.tickWarnings.listen((warning) {
       if (!mounted) return;
       unawaited(_showWarning(warning));
     });
+  }
+
+  Future<void> _showUndoNotice(String text) async {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _showWarning(TickWarning warning) async {
@@ -132,6 +142,7 @@ class _ContinueListenerState extends State<_ContinueListener> {
   @override
   void dispose() {
     unawaited(_warnings?.cancel());
+    unawaited(_undoNotices?.cancel());
     super.dispose();
   }
 

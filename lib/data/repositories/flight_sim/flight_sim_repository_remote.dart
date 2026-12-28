@@ -15,6 +15,7 @@ import '../../services/flight_sim/model/plugin_session.dart';
 import '../../services/flight_sim/model/raw_signal_message.dart';
 import '../../services/flight_sim/model/signal_spec.dart';
 import '../../services/flight_sim/model/sim_endpoint.dart';
+import '../../services/flight_sim/model/write_result.dart';
 import '../../services/flight_sim/network_status_service.dart';
 import '../../services/flight_sim/plugin_session_source.dart';
 import '../../services/flight_sim/plugin_state.dart';
@@ -418,6 +419,19 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
 
   @override
   DatarefWatch watch(Iterable<Dataref> datarefs) => _hub.watch(datarefs);
+
+  @override
+  bool get writesAllowed =>
+      flightSim.writesAllowed == true && current is ConnectionConnected;
+
+  @override
+  Future<Result<void>> setDataref(String name, num value) async {
+    final result = await flightSim.setDataref(name, value);
+    return switch (result) {
+      WriteRefused(:final code) => Error(SimWriteRefused(code)),
+      _ => const Ok(null),
+    };
+  }
 
   @override
   Future<void> pause() async {

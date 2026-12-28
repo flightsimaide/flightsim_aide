@@ -116,3 +116,17 @@ class SpeechUnavailable extends AppException {
   @override
   String get message => 'Speech recognition is not available';
 }
+
+/// The plugin, or the link, refused a write to the simulator. [code] is the
+/// plugin's error code (`forbidden`, `unknown_name`, `unsupported`,
+/// `bad_request`, `limit`) or `not_connected` / `timeout` from the app.
+class SimWriteRefused extends AppException {
+  /// Creates the failure.
+  SimWriteRefused(this.code);
+
+  /// Why it was refused.
+  final String code;
+
+  @override
+  String get message => 'The simulator did not accept the write ($code)';
+}

@@ -45,6 +45,27 @@ class FlightSimRepositoryLocal implements FlightSimRepository {
     )).watch(datarefs);
   }
 
+  /// Whether [writesAllowed] answers true; a test changes it.
+  bool writes = true;
+
+  /// The refusal code the next writes answer with, or null to accept them.
+  String? refuseWritesWith;
+
+  /// Every write passed to [setDataref], in order.
+  final List<(String, num)> sets = [];
+
+  @override
+  bool get writesAllowed => writes;
+
+  @override
+  Future<Result<void>> setDataref(String name, num value) async {
+    sets.add((name, value));
+    final refuse = refuseWritesWith;
+    if (refuse != null) return Error(SimWriteRefused(refuse));
+    signals.setValue(name, value.toDouble());
+    return const Ok(null);
+  }
+
   final _status = StreamController<ConnectionStatus>.broadcast();
   final _aircraft = StreamController<AircraftIdentity?>.broadcast();
   final _onGround = StreamController<bool?>.broadcast();

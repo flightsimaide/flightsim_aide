@@ -88,12 +88,18 @@ class UserOptions extends Equatable {
   /// Whether the voice speaks for challenge rows (D-84). Off by default.
   static const voiceChallengesOption = BoolOption('voice_challenges', false);
 
+  /// Whether unticking an item puts back the datarefs that made its condition
+  /// true (D-113). Off by default: it writes to the sim, which also needs the
+  /// plugin's Allow writes switch.
+  static const undoOnUntickOption = BoolOption('undo_on_untick', false);
+
   /// The options the app ships.
   static const List<OptionDef<Object>> definitions = [
     streamRateHzOption,
     autoModeOption,
     voiceFlowsOption,
     voiceChallengesOption,
+    undoOnUntickOption,
   ];
 
   final Map<OptionDef<Object>, Object> _values;
@@ -120,6 +126,9 @@ class UserOptions extends Equatable {
 
   /// Whether auto-check is on, as the user last chose it.
   bool get autoMode => get(autoModeOption);
+
+  /// Whether an untick puts back the datarefs of the item (D-113).
+  bool get undoOnUntick => get(undoOnUntickOption);
 
   /// Which kinds of row the voice speaks for.
   VoiceSettings get voice => VoiceSettings(

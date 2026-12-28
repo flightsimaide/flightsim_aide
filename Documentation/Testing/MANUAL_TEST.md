@@ -610,3 +610,16 @@ Device: iPhone 16, release build, PC 192.168.1.10, X-Plane 12 with the real plug
 Pass line: all seven hold.
 
 Result: NOT RUN
+
+## Undo on untick (D-113)
+
+**Steps.** X-Plane with plugin 0.17.0 or later, an aircraft whose checklist has items with simple dataref conditions on writable datarefs (not the CL650 `_value` ones), the app connected.
+1. Settings > Checklists: Undo on untick is off. In X-Plane, Plugins > FlightSim Aide > Allow writes is off.
+2. Open a checklist with Auto on and move a switch for item 1, then item 2, so both tick. Untick item 2: nothing moves in the sim (the option is off).
+3. Tick item 2 again, turn Undo on untick on, then untick item 2: the switch for item 2 goes back to where it was; item 1's did not move. A snackbar says Allow writes is off.
+4. Switch Allow writes on, set item 2 again so it ticks, and untick it: its switch goes back. Untick item 1: its switch goes back too.
+5. Untick an item with no condition: nothing moves.
+
+Pass line: all five hold.
+
+Result: NOT RUN

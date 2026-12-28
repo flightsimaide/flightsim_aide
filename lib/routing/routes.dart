@@ -15,6 +15,9 @@ abstract final class Routes {
   /// Voice screen, under Settings.
   static const voice = '/settings/voice';
 
+  /// Checklists screen (undo on untick), under Settings.
+  static const checklistSettings = '/settings/checklists';
+
   /// Checklist detail route pattern; the `:name` segment is URL-encoded.
   static const detail = '/checklists/:name';
 

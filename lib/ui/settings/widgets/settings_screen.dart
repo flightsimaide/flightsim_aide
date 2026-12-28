@@ -27,6 +27,14 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => context.push(Routes.appearance),
           ),
           ListTile(
+            key: const Key('settings-checklists'),
+            leading: const Icon(Icons.undo),
+            title: const Text('Checklists'),
+            subtitle: const Text('Undo on untick'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push(Routes.checklistSettings),
+          ),
+          ListTile(
             key: const Key('settings-voice'),
             leading: const Icon(Icons.record_voice_over_outlined),
             title: const Text('Voice'),
