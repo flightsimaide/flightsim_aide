@@ -196,6 +196,10 @@ sw_item_action:command CL650/pedestal/gear/anti_skid
 | FA6 | The parser keeps the actions and the flag on the item and does not judge them: whether the plugin accepts a name (the denied areas, CL650 `_value`) is the plugin's answer (D-107) when the FO runs it. A file with these lines still parses with no new warnings in an old reader. | **Design** | same |
 | FA7 | A line inside a switch block (section 5b) or a challenge block (section 5d) follows the row above it: it is dropped with the row when the branch is not taken, and it does not change whether the row is a challenge row. | **Design** | same |
 
+### 5f. Flight marks (D-111)
+
+A step the QRH marks "1" is done on the first flight of the day only; a step marked "2", on the last flight only. Hot Start writes the first as `>*<`. In an item's label or result, `>*<` (first flight) and `<*>` (last flight) are display marks: the app removes the text and the spaces after it, shows a small badge (sunrise icon and "First Flight", moon icon and "Last Flight") before the label, and does not read it aloud. The marks stay in the file text, so other tools still read the file, and the label the progress and fingerprint use is unchanged. A file with no marks is unaffected.
+
 ## 6. Colour markers
 
 | # | Rule | Status | Evidence |

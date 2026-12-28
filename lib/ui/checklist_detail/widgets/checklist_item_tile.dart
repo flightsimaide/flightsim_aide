@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../../domain/models/checklist/checklist_colour.dart';
 import '../../../domain/models/checklist/checklist_item.dart';
 import '../../../domain/models/checklist/colour_run.dart';
+import '../../../domain/models/checklist/flight_mark.dart';
 import '../../core/themes/status_colors.dart';
+import '../../core/widgets/flight_mark_badge.dart';
 import '../../core/widgets/status_pill.dart';
 import 'run_colours.dart';
 
@@ -90,7 +92,7 @@ class ChecklistItemTile extends StatelessWidget {
     Color? force,
   }) {
     final base = background ?? Theme.of(context).colorScheme.surface;
-    var parts = isLabel ? item.labelParts : item.resultParts;
+    var parts = isLabel ? item.displayLabelParts : item.displayResultParts;
     if (capitals) {
       parts = [
         for (final part in parts)
@@ -233,8 +235,8 @@ class ChecklistItemTile extends StatelessWidget {
     );
     final side = BorderSide(color: scheme.outlineVariant);
     final spoken = [
-      item.label,
-      if (item.result.isNotEmpty) item.result,
+      FlightMark.strip(item.label),
+      if (item.result.isNotEmpty) FlightMark.strip(item.result),
       checked
           ? (showRed
                 ? 'checked, but the aircraft says it is not set'
@@ -244,6 +246,8 @@ class ChecklistItemTile extends StatelessWidget {
           : skipped
           ? 'skipped'
           : 'unchecked',
+      if (item.flightMark == FlightMark.first) 'first flight of the day only',
+      if (item.flightMark == FlightMark.last) 'last flight of the day only',
       if (manual) 'manual item',
       if (isOption) 'switch ${optionOn ? 'on' : 'off'}',
     ].join(', ');
@@ -286,6 +290,10 @@ class ChecklistItemTile extends StatelessWidget {
                             checkColour: scheme.surface,
                           ),
                         const SizedBox(width: 10),
+                        if (item.flightMark case final mark?) ...[
+                          FlightMarkBadge(mark: mark),
+                          const SizedBox(width: 8),
+                        ],
                         Expanded(
                           child: _text(context, style, true, background: tint),
                         ),

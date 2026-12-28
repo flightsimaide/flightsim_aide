@@ -88,6 +88,11 @@ void main() {
       expect(after(c, done([0])).waitingFor, 2);
     });
 
+    test('a flight mark is not read out', () {
+      final p = after(list('sw_item:>*< FUEL SYSTEM|CHECK'), done([]));
+      expect(p.text, 'fuel system');
+    });
+
     test('a row with no result is read as its label', () {
       expect(after(list('sw_item:Doors'), done([])).text, 'Doors');
     });

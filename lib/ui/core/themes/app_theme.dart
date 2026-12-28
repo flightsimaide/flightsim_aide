@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_palette.dart';
+import 'flight_mark_colors.dart';
 import 'status_colors.dart';
 
 /// Material 3 themes with large, easy-to-tap checklist rows.
@@ -48,7 +49,12 @@ abstract final class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: palette.background,
       materialTapTargetSize: MaterialTapTargetSize.padded,
-      extensions: [status],
+      extensions: [
+        status,
+        brightness == Brightness.dark
+            ? FlightMarkColors.dark
+            : FlightMarkColors.light,
+      ],
     );
     return base.copyWith(
       textTheme: base.textTheme.copyWith(
