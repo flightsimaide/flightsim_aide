@@ -2,6 +2,7 @@
 
 #include <cstdio>
 
+#include "diagnostics.h"
 #include "etag.h"
 #include "json_parser.h"
 #include "json_writer.h"
@@ -41,6 +42,15 @@ Response handleHello(const Request& request, const ServerInfo& info) {
   h.writes = info.writes == nullptr ? -1 : (info.writes->load() ? 1 : 0);
   h.maxSubscriptions = static_cast<int>(SubscriptionTable::kMaxSubscriptionsPerClient);
   return jsonResponse(request, 200, helloJson(h));
+}
+
+Response handleDiag(const Request& request, const ServerInfo& info) {
+  if (info.diagnostics == nullptr) {
+    const std::string body = errorJson("not_found", "No such path.");
+    Response r = jsonResponse(request, 404, body);
+    return r;
+  }
+  return jsonResponse(request, 200, info.diagnostics->statusJson());
 }
 
 Response handleAircraft(const Request& request, const CacheData& cache) {

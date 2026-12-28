@@ -66,6 +66,9 @@ struct Server::Impl {
     Impl* self = static_cast<Impl*>(userData);
     const mg_request_info* info = mg_get_request_info(conn);
 
+    Diagnostics* diag = self->owner->config_.diagnostics;
+    const std::string peer = info->remote_addr;
+
     Request request;
     request.method = info->request_method ? info->request_method : "";
     // The raw request target: never decoded, never normalised.
@@ -86,6 +89,7 @@ struct Server::Impl {
                      {"Content-Length", std::to_string(body.size())}};
         r.body = body;
         self->send(conn, r);
+        if (diag != nullptr) diag->onRequest(peer, request.method, request.path, r.status);
         return r.status;
       }
       // A body of known length, or a chunked one (content_length is -1): read until
@@ -108,6 +112,7 @@ struct Server::Impl {
                        {"Content-Length", std::to_string(body.size())}};
           r.body = body;
           self->send(conn, r);
+          if (diag != nullptr) diag->onRequest(peer, request.method, request.path, r.status);
           return r.status;
         }
         request.body.assign(buf, got);
@@ -122,6 +127,7 @@ struct Server::Impl {
     serverInfo.pluginVersion = self->owner->config_.pluginVersion;
     serverInfo.runId = self->owner->config_.runId;
     serverInfo.writes = self->owner->config_.writesAllowed;
+    serverInfo.diagnostics = diag;
 
     // The checklist file's size and time must be current: ask the sim thread to
     // re-check the file now instead of waiting for its next scheduled look.
@@ -129,7 +135,23 @@ struct Server::Impl {
 
     const Response response = route(request, self->owner->cache_.snapshot(), serverInfo, self->owner->config_.choice);
     self->send(conn, response);
+    if (diag != nullptr) diag->onRequest(peer, request.method, request.path, response.status);
     return response.status;
+  }
+
+  // CivetWeb's own messages: a refused address, a socket error. Called with a context-only
+  // connection, so nothing but the user data is read from it.
+  static int logMessage(const mg_connection* conn, const char* message) {
+    mg_context* ctx = conn != nullptr ? mg_get_context(conn) : nullptr;
+    Impl* self = ctx != nullptr ? static_cast<Impl*>(mg_get_user_data(ctx)) : nullptr;
+    if (self == nullptr || self->owner == nullptr || self->owner->config_.diagnostics == nullptr) return 0;
+    const std::string text = message != nullptr ? message : "";
+    if (text.find("is not allowed to connect") != std::string::npos) {
+      self->owner->config_.diagnostics->onRefused(text);
+    } else {
+      self->owner->config_.diagnostics->onServerMessage(text);
+    }
+    return 1;  // handled: nothing more is printed
   }
 
   static void send(mg_connection* conn, const Response& r) {
@@ -150,7 +172,9 @@ struct Server::Impl {
     Impl* self = static_cast<Impl*>(userData);
     mg_connection* conn = const_cast<mg_connection*>(connConst);
     const std::optional<StreamHub::ClientId> id = self->owner->hub_.connect(monotonicNow());
+    const std::string peer = mg_get_request_info(conn)->remote_addr;
     if (!id) {
+      if (self->owner->config_.diagnostics != nullptr) self->owner->config_.diagnostics->onStreamRefused(peer);
       const std::string body = errorJson("limit", "At most 4 stream clients at once.");
       mg_printf(conn,
                 "HTTP/1.1 503 Service Unavailable\r\n"
@@ -170,6 +194,7 @@ struct Server::Impl {
       self->clients[*id] = std::move(client);
     }
     mg_set_user_connection_data(conn, raw);
+    if (self->owner->config_.diagnostics != nullptr) self->owner->config_.diagnostics->onStreamOpen(*id, peer);
     return 0;
   }
 
@@ -219,6 +244,7 @@ struct Server::Impl {
     // must be gone first.
     if (client->writer.joinable()) client->writer.join();
     self->owner->hub_.disconnect(client->id);
+    if (self->owner->config_.diagnostics != nullptr) self->owner->config_.diagnostics->onStreamClose(client->id);
     mg_set_user_connection_data(conn, nullptr);
     std::lock_guard<std::mutex> lock(self->clientsMutex);
     self->clients.erase(client->id);  // destroys *client
@@ -286,6 +312,7 @@ std::unique_ptr<Server> Server::start(const ServerConfig& config, Cache& cache, 
 
   mg_callbacks callbacks;
   std::memset(&callbacks, 0, sizeof callbacks);
+  callbacks.log_message = &Impl::logMessage;
   impl->ctx = mg_start(&callbacks, impl, options.data());
   if (impl->ctx == nullptr) {
     if (error != nullptr) *error = "Could not listen on " + listen + ".";

@@ -9,6 +9,10 @@ namespace flightsim_aide {
 /// `GET /v1/hello` and `HEAD /v1/hello` (plugin/PROTOCOL.md section 2).
 Response handleHello(const Request& request, const ServerInfo& info);
 
+/// `GET /v1/diag` and `HEAD` (plugin/PROTOCOL.md section 13): what the server saw on the
+/// network. 404 when the server records nothing.
+Response handleDiag(const Request& request, const ServerInfo& info);
+
 /// `GET /v1/aircraft` and `HEAD`.
 Response handleAircraft(const Request& request, const CacheData& cache);
 

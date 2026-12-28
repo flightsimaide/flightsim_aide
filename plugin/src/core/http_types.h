@@ -9,6 +9,8 @@
 
 namespace flightsim_aide {
 
+class Diagnostics;
+
 /// The longest request body the server reads (only `POST /v1/checklist-choice`
 /// has one); a longer one is refused with 413.
 constexpr size_t kMaxRequestBody = 1024;
@@ -73,6 +75,8 @@ struct ServerInfo {
   std::string runId;
   /// The write switch; null when this companion cannot write.
   const std::atomic<bool>* writes = nullptr;
+  /// What the server saw on the network (`GET /v1/diag`); null leaves the path out.
+  const Diagnostics* diagnostics = nullptr;
 };
 
 }  // namespace flightsim_aide

@@ -314,3 +314,34 @@ Until 0.15.0 nothing a client sent changed the simulator. Now a client on the LA
 **Held commands.** The plugin ends every command a client began and did not end: when its connection closes, and 10 seconds after the `begin`. This also happens when writes have been switched off in the meantime.
 
 **Safety.** The LAN-only rule of section 3 still applies and there is still no authentication, so anyone on the LAN who can reach the port can write while the switch is on. That is why it starts off.
+
+## 13. Network diagnostics: `GET /v1/diag` (X-Plane, plugin 0.17.0, D-110)
+
+What the plugin saw on the network, so a lost connection can be told apart: no request at all (the network or the
+other device), a refused address (section 3), or a server that is not listening. It never changes the simulator.
+`GET` and `HEAD` only; the path exists when the companion records (the X-Plane plugin does, the Microsoft Flight Simulator
+one does not and answers 404). `protocolVersion` does not change.
+
+The answer is one JSON object, `Cache-Control: no-store`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `listening` | boolean | The server holds its port |
+| `address`, `port`, `upSeconds` | string, integer, integer | Only when listening |
+| `bindFailures` | integer | Ports that could not be bound at the last start |
+| `requests` | integer | Plain HTTP requests answered since the plugin started or the counters were reset (this call is counted after it answers) |
+| `byStatus` | object | The same, by status: `{"200":12,"404":1}` |
+| `lastRequest` | object | `secondsAgo`, `peer`, `method`, `path` (no query), `status`; left out before the first request |
+| `refused` | integer | Connections the address filter turned away before any request |
+| `lastRefusedSecondsAgo` | integer | Only when `refused` is above 0 |
+| `serverMessages` | integer | Other messages the web server logged (a socket error) |
+| `stream` | object | `open`, `opened`, `closed`, `turnedAway` (the fifth client) |
+| `clients` | array | The last 32 addresses seen: `peer`, `requests`, `secondsAgo` |
+| `verbose` | boolean | Whether every request is written to `Log.txt` |
+
+**Without a network.** The same facts are written as plain text to `flightsim_aide_status.txt` next to
+X-Plane's preferences, only when something happened (a request, a refusal, a stream client, a change of network
+adapter) and at most every 2 seconds, with an "as of" time; an idle plugin writes nothing. They are also written by **Plugins > FlightSim Aide > Show status in Log.txt**. The text also lists every network
+adapter with its IPv4 address and warns when none is up with a LAN address (10.x, 172.16 to 172.31, 192.168), which is
+the usual reason no device can reach the plugin. The menu also has **Verbose connection log** (kept in
+`flightsim_aide_diag.txt`), **Restart the server** (rebinds the port range) and **Reset counters**.

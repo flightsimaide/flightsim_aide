@@ -10,6 +10,7 @@
 
 #include "cache.h"
 #include "checklist_choice.h"
+#include "diagnostics.h"
 #include "http_types.h"
 #include "stream_hub.h"
 
@@ -46,6 +47,10 @@ struct ServerConfig {
   /// reports as `writes`. Null: this companion cannot write (the MSFS one).
   /// Not owned; it must outlive the server.
   const std::atomic<bool>* writesAllowed = nullptr;
+  /// Records what the server sees (requests, refusals, stream clients) and
+  /// answers `GET /v1/diag`. Null: nothing is recorded. Not owned; it must
+  /// outlive the server.
+  Diagnostics* diagnostics = nullptr;
 };
 
 /// The HTTP and WebSocket server (plugin/PROTOCOL.md sections 3 to 7) on top

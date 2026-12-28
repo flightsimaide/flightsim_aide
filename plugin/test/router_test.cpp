@@ -1,3 +1,4 @@
+#include "diagnostics.h"
 #include "doctest.h"
 #include "router.h"
 #include "test_util.h"
@@ -126,4 +127,18 @@ TEST_CASE("error responses are json and not cached") {
   CHECK(r.header("Content-Type") == "application/json; charset=utf-8");
   CHECK(r.header("Cache-Control") == "no-store");
   CHECK(r.header("Content-Length") == std::to_string(r.body.size()));
+}
+
+TEST_CASE("/v1/diag exists only when the server records what it sees") {
+  CHECK(go("GET", "/v1/diag").status == 404);
+  Diagnostics diag;
+  diag.onRequest("192.168.50.20", "GET", "/v1/hello", 200);
+  ServerInfo i = info();
+  i.diagnostics = &diag;
+  const Response r = route(req("GET", "/v1/diag"), cessna(), i);
+  CHECK(r.status == 200);
+  CHECK(r.body == diag.statusJson());
+  CHECK(r.body.find("\"requests\":1") != std::string::npos);
+  CHECK(route(req("HEAD", "/v1/diag"), cessna(), i).body.empty());
+  CHECK(route(req("POST", "/v1/diag"), cessna(), i).status == 405);
 }

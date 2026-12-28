@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <memory>
 #include <string>
 
@@ -17,8 +18,11 @@
 #include "aircraft_info.h"
 #include "cache.h"
 #include "checklist_watcher.h"
+#include "diagnostics.h"
 #include "loop_timer.h"
+#include "network_info.h"
 #include "server_lifecycle.h"
+#include "status_file.h"
 #include "value_source_xplm.h"
 #include "version.h"
 #include "writes_setting.h"
@@ -36,6 +40,10 @@ using flightsim_aide::CacheData;
 
 // How often the aircraft/file housekeeping runs; the stream tick runs every frame.
 constexpr int64_t kHousekeepingMs = 1000;
+// The status file is written only when something happened, and at most this often; the
+// adapter list is read again this often.
+constexpr int64_t kStatusFileMs = 2000;
+constexpr int64_t kAdaptersMs = 30000;
 
 Cache gCache;
 std::unique_ptr<flightsim_aide::ServerLifecycle> gServer;
@@ -63,6 +71,87 @@ int64_t nowMs() {
 
 void logLine(const std::string& s) { XPLMDebugString(("flightsim_aide: " + s + "\n").c_str()); }
 
+// What the server sees on the network (D-110). Its lines go to Log.txt.
+flightsim_aide::Diagnostics gDiag(logLine);
+std::string gStatusFile;
+std::string gDiagSettingFile;
+std::string gAdaptersText;
+int64_t gLastStatusFileMs = 0;
+int64_t gLastAdaptersMs = 0;
+uint64_t gStatusWrittenAt = 0;  // the Diagnostics change count the file shows
+bool gStatusStale = true;       // something other than a diagnostics event changed
+
+// Several lines to Log.txt, one logLine each.
+void logLines(const std::string& text) {
+  size_t from = 0;
+  while (from < text.size()) {
+    size_t to = text.find('\n', from);
+    if (to == std::string::npos) to = text.size();
+    if (to > from) logLine(text.substr(from, to - from));
+    from = to + 1;
+  }
+}
+
+void refreshAdapters() {
+  std::string text = flightsim_aide::describeNetAdapters(flightsim_aide::listNetAdapters());
+  if (text != gAdaptersText) {
+    gAdaptersText = std::move(text);
+    gStatusStale = true;
+  }
+}
+
+// "2026-12-28 07:41:05", the computer's local time, so a person reading the file later knows how old it is.
+std::string localTimeText() {
+  const std::time_t t = std::time(nullptr);
+  std::tm tmv{};
+#if IBM
+  localtime_s(&tmv, &t);
+#else
+  localtime_r(&t, &tmv);
+#endif
+  char buf[32];
+  std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M:%S", &tmv);
+  return buf;
+}
+
+std::string statusText() {
+  const std::string header = std::string("FlightSim Aide ") + flightsim_aide::pluginVersion() + ", run " + gRunId +
+                             ", writes " + (gWritesAllowed.load() ? "allowed" : "off");
+  return gDiag.statusText(header + "\nas of " + localTimeText() + " (the \"ago\" times below are as of then)", gAdaptersText);
+}
+
+void writeStatus() {
+  gStatusWrittenAt = gDiag.changes();
+  gStatusStale = false;
+  if (!gStatusFile.empty()) flightsim_aide::writeStatusFile(gStatusFile, statusText());
+}
+
+// Builds the server with the saved choices and starts it on the first free port.
+void startServer() {
+  int major = 0;
+  int xplm = 0;
+  XPLMHostApplicationID host = 0;
+  XPLMGetVersions(&major, &xplm, &host);
+
+  flightsim_aide::ServerConfig config;
+  config.simVersion = std::to_string(major);
+  config.os = flightsim_aide::hostOsName();
+  config.pluginVersion = flightsim_aide::pluginVersion();
+  config.runId = gRunId;
+  config.choice = gChecklists.get();
+  config.writesAllowed = &gWritesAllowed;
+  config.diagnostics = &gDiag;
+  gServer = std::make_unique<flightsim_aide::ServerLifecycle>(gCache, config);
+  if (gServer->start()) {
+    logLine("listening on port " + std::to_string(gServer->port()));
+  } else {
+    logLine(gServer->failureReason());
+  }
+  refreshAdapters();
+  logLines(gAdaptersText);
+  writeStatus();
+}
+
 // Rebuilds the aircraft part of the cache and rereads its checklist, then bumps
 // the generation if an aircraft was loaded. The bump comes last so that a client
 // that sees the new generation never gets the previous aircraft's data (the
@@ -88,8 +177,50 @@ void rebuildCache() {
           (now.hasChecklist ? "" : " (not loaded)"));
 }
 
+// Menu items, in order: the value is the item's number plus one.
+constexpr intptr_t kMenuWrites = 1;
+constexpr intptr_t kMenuShowStatus = 2;
+constexpr intptr_t kMenuVerbose = 3;
+constexpr intptr_t kMenuRestart = 4;
+constexpr intptr_t kMenuReset = 5;
+
 void menuHandler(void*, void* item) {
-  if (reinterpret_cast<intptr_t>(item) != 1) return;
+  const intptr_t which = reinterpret_cast<intptr_t>(item);
+  if (which == kMenuShowStatus) {
+    refreshAdapters();
+    logLine("---- status ----");
+    logLines(statusText());
+    logLine("---- end of status ----");
+    writeStatus();
+    return;
+  }
+  if (which == kMenuVerbose) {
+    const bool verbose = !gDiag.verbose();
+    gDiag.setVerbose(verbose);
+    XPLMCheckMenuItem(gMenu, 2, verbose ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    if (!gDiagSettingFile.empty() && !flightsim_aide::saveVerboseSetting(gDiagSettingFile, verbose)) {
+      logLine("could not save the Verbose connection log choice to " + gDiagSettingFile);
+    }
+    logLine(verbose ? "verbose connection log: every request is logged" : "verbose connection log: off");
+    return;
+  }
+  if (which == kMenuRestart) {
+    logLine("restarting the server (menu)");
+    if (gServer) {
+      gServer->stop();
+      gServer.reset();
+    }
+    gCache.enableRefreshRequests();
+    startServer();
+    return;
+  }
+  if (which == kMenuReset) {
+    gDiag.reset();
+    logLine("counters reset");
+    writeStatus();
+    return;
+  }
+  if (which != kMenuWrites) return;
   const bool allowed = !gWritesAllowed.load();
   gWritesAllowed.store(allowed);
   XPLMCheckMenuItem(gMenu, 0, allowed ? xplm_Menu_Checked : xplm_Menu_Unchecked);
@@ -116,6 +247,16 @@ float flightLoopBody(int64_t now) {
     } else if (gWatcher && gWatcher->poll()) {
       logLine("checklist file changed on disk, reread (generation unchanged)");
     }
+  }
+  if (now - gLastAdaptersMs >= kAdaptersMs) {
+    gLastAdaptersMs = now;
+    refreshAdapters();
+  }
+  // Only when something happened since the last write (a request, a refusal, a stream client, an
+  // adapter change), so an idle plugin writes nothing.
+  if ((gStatusStale || gDiag.changes() != gStatusWrittenAt) && now - gLastStatusFileMs >= kStatusFileMs) {
+    gLastStatusFileMs = now;
+    writeStatus();
   }
   if (gServer) gServer->tick(gSource);
   return -1.0f;  // every frame; the hub paces each subscription itself
@@ -158,6 +299,9 @@ XCL_API int XPluginStart(char* name, char* sig, char* desc) {
       gChecklists = std::make_unique<flightsim_aide::AircraftChecklists>(gCache, book, logLine);
       gWritesFile = book.substr(0, cut + 1) + flightsim_aide::writesSettingFileName();
       gWritesAllowed.store(flightsim_aide::loadWritesSetting(gWritesFile));
+      gStatusFile = book.substr(0, cut + 1) + flightsim_aide::statusFileName();
+      gDiagSettingFile = book.substr(0, cut + 1) + flightsim_aide::diagSettingFileName();
+      gDiag.setVerbose(flightsim_aide::loadVerboseSetting(gDiagSettingFile));
     }
   }
   {
@@ -165,6 +309,11 @@ XCL_API int XPluginStart(char* name, char* sig, char* desc) {
     gMenu = XPLMCreateMenu("FlightSim Aide", XPLMFindPluginsMenu(), slot, menuHandler, nullptr);
     XPLMAppendMenuItem(gMenu, "Allow writes", reinterpret_cast<void*>(static_cast<intptr_t>(1)), 1);
     XPLMCheckMenuItem(gMenu, 0, gWritesAllowed.load() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    XPLMAppendMenuItem(gMenu, "Show status in Log.txt", reinterpret_cast<void*>(kMenuShowStatus), 1);
+    XPLMAppendMenuItem(gMenu, "Verbose connection log", reinterpret_cast<void*>(kMenuVerbose), 1);
+    XPLMCheckMenuItem(gMenu, 2, gDiag.verbose() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    XPLMAppendMenuItem(gMenu, "Restart the server", reinterpret_cast<void*>(kMenuRestart), 1);
+    XPLMAppendMenuItem(gMenu, "Reset counters", reinterpret_cast<void*>(kMenuReset), 1);
   }
   XPLMCreateFlightLoop_t fl = {};
   fl.structSize = sizeof(fl);
@@ -191,25 +340,8 @@ XCL_API void XPluginStop(void) {
 }
 
 XCL_API int XPluginEnable(void) {
-  int major = 0;
-  int xplm = 0;
-  XPLMHostApplicationID host = 0;
-  XPLMGetVersions(&major, &xplm, &host);
-
-  flightsim_aide::ServerConfig config;
-  config.simVersion = std::to_string(major);
-  config.os = flightsim_aide::hostOsName();
-  config.pluginVersion = flightsim_aide::pluginVersion();
-  config.runId = gRunId;
-  config.choice = gChecklists.get();
-  config.writesAllowed = &gWritesAllowed;
   gCache.enableRefreshRequests();  // the flight loop serves them every frame
-  gServer = std::make_unique<flightsim_aide::ServerLifecycle>(gCache, config);
-  if (gServer->start()) {
-    logLine("listening on port " + std::to_string(gServer->port()));
-  } else {
-    logLine(gServer->failureReason());
-  }
+  startServer();
   gDirty = true;
   if (gLoop != nullptr) XPLMScheduleFlightLoop(gLoop, -1.0f, 1);
   return 1;
@@ -221,6 +353,8 @@ XCL_API void XPluginDisable(void) {
     gServer->stop();
     gServer.reset();
     logLine("server stopped");
+    refreshAdapters();
+    writeStatus();
   }
 }
 

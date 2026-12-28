@@ -494,3 +494,66 @@ TEST_CASE("without a ChecklistChoice the two extra paths are 404 over a real soc
   CHECK(httpGet(r.port(), "/v1/checklists").status == 404);
   CHECK(httpPost(r.port(), "/v1/checklist-choice", "{\"checklist\":\"a\"}").status == 404);
 }
+
+TEST_CASE("the diagnostics see requests, a stream client and its close") {
+  Cache cache;
+  cache.update(cessna());
+  FakeSource source;
+  Diagnostics diag;
+  ServerConfig config;
+  config.bindAddress = "127.0.0.1";
+  config.diagnostics = &diag;
+  std::string error;
+  auto server = Server::start(config, cache, &error);
+  REQUIRE_MESSAGE(server != nullptr, error);
+  TickThread ticker(*server, source, 10ms);
+
+  CHECK(httpGet(server->port(), "/v1/hello").status == 200);
+  CHECK(httpGet(server->port(), "/v1/nothing").status == 404);
+  const HttpResult d = httpGet(server->port(), "/v1/diag");
+  CHECK(d.status == 200);
+  CHECK(d.body.find("\"requests\":2") != std::string::npos);  // the call itself is recorded after it answers
+  CHECK(d.body.find("\"byStatus\":{\"200\":1,\"404\":1}") != std::string::npos);
+
+  {
+    auto client = WsClient::connect(server->port());
+    REQUIRE(client != nullptr);
+    bool seen = false;
+    for (int i = 0; i < 50 && !seen; ++i) {
+      std::this_thread::sleep_for(50ms);
+      seen = diag.statusText("", "").find("stream clients: 1 open") != std::string::npos;
+    }
+    CHECK(seen);
+    CHECK(diag.statusText("", "").find("from 127.0.0.1") != std::string::npos);
+  }
+  bool closed = false;
+  for (int i = 0; i < 50 && !closed; ++i) {
+    std::this_thread::sleep_for(50ms);
+    closed = diag.statusText("", "").find("stream clients: 0 open, 1 opened, 1 closed") != std::string::npos;
+  }
+  CHECK(closed);
+  ticker.stop();
+  server->stop();
+}
+
+TEST_CASE("a connection the address filter refuses is counted") {
+  Cache cache;
+  Diagnostics diag;
+  ServerConfig config;
+  config.bindAddress = "127.0.0.1";
+  config.diagnostics = &diag;
+  config.accessControlList = "-0.0.0.0/0,+10.0.0.0/8,+192.168.0.0/16";  // loopback left out
+  std::string error;
+  auto server = Server::start(config, cache, &error);
+  REQUIRE_MESSAGE(server != nullptr, error);
+  CHECK(httpGet(server->port(), "/v1/hello").status != 200);
+  bool counted = false;
+  for (int i = 0; i < 50 && !counted; ++i) {
+    std::this_thread::sleep_for(50ms);
+    counted = diag.statusText("", "").find("refused connections: 1") != std::string::npos ||
+              diag.statusText("", "").find("refused connections: 2") != std::string::npos;
+  }
+  CHECK(counted);
+  CHECK(diag.statusText("", "").find("is not allowed to connect") != std::string::npos);
+  server->stop();
+}

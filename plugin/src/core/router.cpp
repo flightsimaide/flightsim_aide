@@ -23,7 +23,7 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
   // The query string is ignored; the rest of the path is compared verbatim.
   const std::string path = request.path.substr(0, request.path.find('?'));
 
-  enum class Target { hello, aircraft, checklist, checklists, choice, stream, none };
+  enum class Target { hello, aircraft, checklist, checklists, choice, stream, diag, none };
   Target target = Target::none;
   if (path == "/v1/hello") {
     target = Target::hello;
@@ -33,6 +33,8 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
     target = Target::checklist;
   } else if (path == "/v1/stream") {
     target = Target::stream;
+  } else if (path == "/v1/diag" && info.diagnostics != nullptr) {
+    target = Target::diag;
   } else if (path == "/v1/checklists" && choice != nullptr) {
     target = Target::checklists;
   } else if (path == "/v1/checklist-choice" && choice != nullptr) {
@@ -58,6 +60,8 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
   switch (target) {
     case Target::hello:
       return handleHello(request, info);
+    case Target::diag:
+      return handleDiag(request, info);
     case Target::aircraft:
       return handleAircraft(request, cache);
     case Target::checklist:

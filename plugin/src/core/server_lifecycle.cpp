@@ -25,6 +25,9 @@ bool ServerLifecycle::start() {
     attempt.port = port;
     std::string error;
     std::unique_ptr<Server> server = bind_(attempt, cache_, &error);
+    if (config_.diagnostics != nullptr) {
+      config_.diagnostics->onBindAttempt(attempt.bindAddress, port, server != nullptr, error);
+    }
     if (server != nullptr) {
       server_ = std::move(server);
       return true;
@@ -41,6 +44,7 @@ void ServerLifecycle::stop() {
   if (server_ == nullptr) return;
   server_->stop();
   server_.reset();
+  if (config_.diagnostics != nullptr) config_.diagnostics->onServerStopped();
 }
 
 void ServerLifecycle::tick(ValueSource& source) {
