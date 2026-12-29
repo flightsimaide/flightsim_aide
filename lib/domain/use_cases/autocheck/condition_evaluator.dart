@@ -52,6 +52,7 @@ class ConditionState {
   final Map<int, double?> _baselines = {};
   final Map<int, _Cross> _crossings = {};
   final Map<int, int> _stages = {};
+  final Set<int> _seen = {};
 
   /// The step of a [SequenceCondition] being waited for, and when it began
   /// (seconds). A plain condition begins at its first evaluation.
@@ -69,6 +70,7 @@ class ConditionState {
     _baselines.removeWhere((key, _) => inStep(key));
     _crossings.removeWhere((key, _) => inStep(key));
     _stages.removeWhere((key, _) => inStep(key));
+    _seen.removeWhere(inStep);
   }
 }
 
@@ -157,6 +159,13 @@ class ConditionEvaluator {
         if (now == null) return Tri.unknown;
         final began = state._stepStartedAt ??= now;
         return _tri(now - began >= seconds);
+      case SeenCondition(:final inner):
+        // The inner condition is always evaluated, so its own memory moves on.
+        final key = counter.next();
+        final r = _node(inner, values, state, counter);
+        if (r == Tri.met) state._seen.add(key);
+        if (state._seen.contains(key)) return Tri.met;
+        return r;
       case SequenceCondition(:final steps):
         return _sequence(steps, values, state);
       case ChangeCondition(:final left, :final op, :final amount):

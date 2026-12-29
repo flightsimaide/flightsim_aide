@@ -161,6 +161,17 @@ void main() {
       );
     });
 
+    test('SEEN wraps a condition, alone or as a step (O13)', () {
+      final one = _ok('SEEN(a:1&&b:1)');
+      expect(one, isA<SeenCondition>());
+      final seq = _ok('SEEN(a:1)&&SEEN(b:1)->a:0&&b:0');
+      expect(seq, isA<SequenceCondition>());
+      expect(
+        const ConditionExpressionParser().parse('SEEN(a:1').failed,
+        isTrue,
+      );
+    });
+
     test('subtraction still reads as before', () {
       expect(
         _ok('x:10-2'),
