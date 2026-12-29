@@ -248,7 +248,9 @@ class FlightSimConnectionService implements FlightSimService {
     for (final e in watched.entries) {
       final dataref = _noRanges ? null : Dataref.tryParse(e.key);
       final index = dataref?.index;
-      if (dataref == null || index == null) {
+      // A bit of a byte is its own subscription; only plain elements join a
+      // range.
+      if (dataref == null || index == null || dataref.bit != null) {
         plan[e.key] = (hz: e.value, members: [e.key]);
         continue;
       }

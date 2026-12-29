@@ -59,6 +59,16 @@ class FakeSource : public ValueSource {
     return r;
   }
 
+  Resolution resolveBit(const std::string& base, int index, int bit) override {
+    check();
+    Resolution r;
+    if (byteData.count(base) == 0) return r;  // unknown
+    r.status = Resolution::Status::ok;
+    r.handle = std::hash<std::string>()(base + "[" + std::to_string(index) + "]." + std::to_string(bit));
+    bits[r.handle] = {base, index, bit};
+    return r;
+  }
+
   void readRange(uint64_t handle, std::vector<double>& out) override {
     check();
     out.clear();
@@ -72,6 +82,13 @@ class FakeSource : public ValueSource {
 
   double read(uint64_t handle) override {
     check();
+    const auto b = bits.find(handle);
+    if (b != bits.end()) {
+      const auto& [base, index, bit] = b->second;
+      const auto& list = arrays.at(base);
+      const size_t i = static_cast<size_t>(index);
+      return i < list.size() ? static_cast<double>((static_cast<int>(list[i]) >> bit) & 1) : std::nan("");
+    }
     const std::string& name = byHandle.at(handle);
     ++readCount[name];
     if (changing) values[name] += 1;  // a new value at every read
@@ -112,7 +129,10 @@ class FakeSource : public ValueSource {
 
   bool changing = false;
   std::map<std::string, double> values{{kOnGround, 1}, {kRunning, 100.5}};
-  std::map<std::string, std::vector<double>> arrays{{"arr/float", {0.25, 0.5}}, {"arr/int", {3, 0}}};
+  std::map<std::string, std::vector<double>> arrays{
+      {"arr/float", {0.25, 0.5}}, {"arr/int", {3, 0}}, {"data/bytes", {4, 2, 160, 2}}};
+  std::set<std::string> byteData{"data/bytes"};
+  std::map<uint64_t, std::tuple<std::string, int, int>> bits;
   std::map<uint64_t, std::pair<std::string, int>> elements;
   std::map<uint64_t, std::tuple<std::string, int, int>> ranges;
   int rangeResolves = 0;
@@ -549,6 +569,57 @@ TEST_CASE("a range is one subscription and one list of values") {
   CHECK(frames[0] == "{\"op\":\"subscribed\",\"id\":5}");
   CHECK(frames[1].find("\"v\":{\"5\":[1,1,1,0]}") != std::string::npos);
   CHECK(r.source.rangeResolves == 1);
+  CHECK(r.source.wrongThread == 0);
+}
+
+TEST_CASE("a byte of a byte dataref is read like an array element") {
+  Rig r;
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, sub(1, "data/bytes[2]", 1), r.now);
+  r.hub.onClientMessage(c, sub(2, "data/bytes[0..3]", 1), r.now);
+  r.tick();
+  const auto frames = r.hub.collectOutgoing(c, r.now).frames;
+  CHECK(count(frames, "subscribed") == 2);
+  for (const std::string& f : frames) {
+    if (f.find("\"op\":\"values\"") == std::string::npos) continue;
+    CHECK(f.find("\"1\":160") != std::string::npos);
+    CHECK(f.find("\"2\":[4,2,160,2]") != std::string::npos);
+  }
+}
+
+TEST_CASE("a bit of a byte is 0 or 1, and a byte past the end is null") {
+  Rig r;
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, sub(1, "data/bytes[3].1", 1), r.now);  // 2 = 0b10: bit 1 set
+  r.hub.onClientMessage(c, sub(2, "data/bytes[3].0", 1), r.now);
+  r.hub.onClientMessage(c, sub(3, "data/bytes[2].7", 1), r.now);  // 160 = 0b10100000
+  r.hub.onClientMessage(c, sub(4, "data/bytes[9].0", 1), r.now);
+  r.tick();
+  const auto frames = r.hub.collectOutgoing(c, r.now).frames;
+  CHECK(count(frames, "subscribed") == 4);
+  bool found = false;
+  for (const std::string& f : frames) {
+    if (f.find("\"op\":\"values\"") == std::string::npos) continue;
+    found = true;
+    CHECK(f.find("\"1\":1") != std::string::npos);
+    CHECK(f.find("\"2\":0") != std::string::npos);
+    CHECK(f.find("\"3\":1") != std::string::npos);
+    CHECK(f.find("\"4\":null") != std::string::npos);
+  }
+  CHECK(found);
+  CHECK(r.source.wrongThread == 0);
+}
+
+TEST_CASE("a bit of a name that is not a byte dataref is unknown_name, and a bad bit never reaches the sim") {
+  Rig r;
+  const auto c = r.hub.connect(r.now).value();
+  r.hub.onClientMessage(c, sub(1, "arr/int[0].1", 1), r.now);
+  r.hub.onClientMessage(c, sub(2, "no/such[0].1", 1), r.now);
+  r.hub.onClientMessage(c, sub(3, "data/bytes[0].8", 1), r.now);
+  r.hub.onClientMessage(c, sub(4, "data/bytes[0..1].1", 1), r.now);
+  r.tick();
+  const auto frames = r.hub.collectOutgoing(c, r.now).frames;
+  CHECK(count(frames, "error") == 4);
   CHECK(r.source.wrongThread == 0);
 }
 

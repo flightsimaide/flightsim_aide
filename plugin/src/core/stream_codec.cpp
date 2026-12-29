@@ -62,7 +62,9 @@ ClientFrame parseClientFrame(const std::string& text) {
     f.name = target->text;
     if (isSet) {
       const std::optional<SignalName> parsed = parseSignalName(f.name);
-      if (!parsed || parsed->isRange()) return bad(id, "set takes one dataref or one array element.");
+      if (!parsed || parsed->isRange() || parsed->isBit()) {
+        return bad(id, "set takes one dataref or one array element.");
+      }
       const JsonValue* value = root.find("value");
       if (value == nullptr || value->kind != JsonValue::Kind::number || !std::isfinite(value->number)) {
         return bad(id, "set needs a finite number as value.");

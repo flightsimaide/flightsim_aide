@@ -19,6 +19,8 @@ Resolution ValueSourceXplm::resolve(const std::string& base, int index) {
       type = xplmType_FloatArray;
     } else if ((types & xplmType_IntArray) != 0) {
       type = xplmType_IntArray;
+    } else if ((types & xplmType_Data) != 0) {
+      type = xplmType_Data;  // one byte
     } else {
       return r;  // not an array: unknown
     }
@@ -50,10 +52,23 @@ Resolution ValueSourceXplm::resolveRange(const std::string& base, int first, int
     type = xplmType_FloatArray;
   } else if ((types & xplmType_IntArray) != 0) {
     type = xplmType_IntArray;
+  } else if ((types & xplmType_Data) != 0) {
+    type = xplmType_Data;  // bytes
   } else {
     return r;  // not an array: unknown
   }
   entries_.push_back({ref, type, first, last - first + 1});
+  r.status = Resolution::Status::ok;
+  r.handle = entries_.size() - 1;
+  return r;
+}
+
+Resolution ValueSourceXplm::resolveBit(const std::string& base, int index, int bit) {
+  Resolution r;
+  const XPLMDataRef ref = XPLMFindDataRef(base.c_str());
+  if (ref == nullptr) return r;  // unknown
+  if ((XPLMGetDataRefTypes(ref) & xplmType_Data) == 0) return r;  // not bytes: unknown
+  entries_.push_back({ref, xplmType_Data, index, 1, bit});
   r.status = Resolution::Status::ok;
   r.handle = entries_.size() - 1;
   return r;
@@ -74,6 +89,10 @@ void ValueSourceXplm::readRange(uint64_t handle, std::vector<double>& out) {
   } else if (e.type == xplmType_IntArray) {
     std::vector<int> buffer(count);
     const int n = XPLMGetDatavi(ref, buffer.data(), e.index, e.count);
+    for (int i = 0; i < n && static_cast<size_t>(i) < count; ++i) out.push_back(static_cast<double>(buffer[i]));
+  } else if (e.type == xplmType_Data) {
+    std::vector<unsigned char> buffer(count);
+    const int n = XPLMGetDatab(ref, buffer.data(), e.index, e.count);
     for (int i = 0; i < n && static_cast<size_t>(i) < count; ++i) out.push_back(static_cast<double>(buffer[i]));
   }
 }
@@ -98,6 +117,11 @@ double ValueSourceXplm::read(uint64_t handle) {
       int v = 0;
       return XPLMGetDatavi(ref, &v, e.index, 1) == 1 ? static_cast<double>(v) : nan;
     }
+    case xplmType_Data: {
+      unsigned char v = 0;
+      if (XPLMGetDatab(ref, &v, e.index, 1) != 1) return nan;
+      return e.bit < 0 ? static_cast<double>(v) : static_cast<double>((v >> e.bit) & 1);
+    }
     default:
       return nan;
   }
@@ -119,6 +143,7 @@ WriteStatus ValueSourceXplm::write(const std::string& base, int index, double va
       XPLMSetDatavi(ref, &v, index, 1);
       return WriteStatus::ok;
     }
+    if ((types & xplmType_Data) != 0) return WriteStatus::unsupported;  // bytes cannot be written
     return WriteStatus::unknown;  // not an array
   }
   if ((types & xplmType_Double) != 0) {

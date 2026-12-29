@@ -342,6 +342,31 @@ void main() {
     });
   });
 
+  group('a bit of a byte name[n].b (D-114)', () {
+    test('is a plain atom on that bit', () {
+      expect(
+        _ok('abus/x/MSGSET2[3].1:1'),
+        CompareCondition(
+          const DatarefExpr(Dataref('abus/x/MSGSET2', 3, 1)),
+          CompareOp.equal,
+          _n(1),
+        ),
+      );
+    });
+
+    test('reads in && and in a sequence', () {
+      const a = DatarefExpr(Dataref('m', 0, 1));
+      const b = DatarefExpr(Dataref('m', 1, 2));
+      expect(
+        _ok('m[0].1:1&&m[1].2:1'),
+        AndCondition([
+          CompareCondition(a, CompareOp.equal, _n(1)),
+          CompareCondition(b, CompareOp.equal, _n(1)),
+        ]),
+      );
+    });
+  });
+
   group('array ranges name[a..b] (app extension, all elements)', () {
     CompareCondition el(
       int i, [

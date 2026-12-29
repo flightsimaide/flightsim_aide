@@ -6,6 +6,9 @@
 //       [--bus L-DCU-2] [--api http://127.0.0.1:8086]
 //   dart run tools/cl650_cas.dart --aircraft <CL650 folder>
 //       --snapshot <file.json>      (a file made by tools/dataref_diff.dart)
+//   dart run tools/cl650_cas.dart --aircraft <CL650 folder> --name "<MESSAGE>"
+//       prints the dataref name of that message's bit, for a checklist
+//       condition (`GRAMMAR.md` N8, plugin 0.18.0): 1 while it is active.
 //
 // How it is decoded (measured on the aircraft, 2026-12-29):
 //  * The DCUs publish the active messages on `EICAS/1/MSGSET0` to `MSGSET7` of
@@ -16,6 +19,9 @@
 //    is bit `i mod 62` of word `i div 62`, bit 0 being the lowest bit of the
 //    first byte. A set bit is an active message, including the ones the CAS
 //    button hides.
+//  * Bit 62 of each word is the freshness flag: clear while the data is live,
+//    set while the buffer is stale (the unpowered aircraft reads all ones). A
+//    stale word is not read as messages.
 //  * The severity comes from the list: WARN red, CAUT yellow, ADV green,
 //    INFO white.
 //
@@ -58,8 +64,20 @@ List<CasMessage> readList(String text) {
   return out;
 }
 
-/// The indexes of the set bits of the eight base64 words.
-Set<int> activeIndexes(List<String> words) {
+/// Whether any of the eight base64 words has its freshness bit (62) set: the
+/// buffer is stale and its message bits mean nothing.
+bool isStale(List<String> words) {
+  for (final w in words) {
+    final bytes = base64Decode(w);
+    if (bytes.length < 8 || (bytes[7] >> 6) & 1 == 1) return true;
+  }
+  return false;
+}
+
+/// The indexes of the set bits of the eight base64 words, or null when the
+/// words are stale.
+Set<int>? activeIndexes(List<String> words) {
+  if (isStale(words)) return null;
   final out = <int>{};
   for (var s = 0; s < words.length; s++) {
     final bytes = base64Decode(words[s]);
@@ -68,6 +86,14 @@ Set<int> activeIndexes(List<String> words) {
     }
   }
   return out;
+}
+
+/// The plugin's name for the bit of message [index] (`PROTOCOL.md` section 9,
+/// `name[byte].bit`): 1 while the message is active.
+String bitName(String bus, int index) {
+  final word = index ~/ _perWord;
+  final k = index % _perWord;
+  return '${_name(bus, word)}[${k >> 3}].${k & 7}';
 }
 
 String _name(String bus, int word) =>
@@ -79,6 +105,7 @@ Future<void> main(List<String> args) async {
   var bus = 'L-DCU-2';
   var api = 'http://127.0.0.1:8086';
   var watch = false;
+  String? message;
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
       case '--aircraft' when i + 1 < args.length:
@@ -89,6 +116,8 @@ Future<void> main(List<String> args) async {
         bus = args[++i];
       case '--api' when i + 1 < args.length:
         api = args[++i];
+      case '--name' when i + 1 < args.length:
+        message = args[++i];
       case '--watch':
         watch = true;
       default:
@@ -104,6 +133,20 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
   final list = readList(confFile.readAsStringSync());
+  final wanted = message;
+  if (wanted != null) {
+    final hits = list.where(
+      (m) => m.name.toLowerCase() == wanted.trim().toLowerCase(),
+    );
+    if (hits.isEmpty) {
+      stderr.writeln('No message "$wanted" in the aircraft list.');
+      exit(1);
+    }
+    for (final m in hits) {
+      stdout.writeln('${bitName(bus, m.index)}\t${m.name} (${m.colour})');
+    }
+    return;
+  }
   stdout.writeln('${list.length} messages in the aircraft list.');
 
   Future<List<String>> read;
@@ -147,6 +190,9 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
 
+  /// The active messages now; null when a word could not be read. A stale
+  /// buffer gives an empty set and [stale] is true.
+  var stale = false;
   Future<Set<int>?> now() async {
     final words = <String>[];
     for (final id in ids) {
@@ -154,7 +200,9 @@ Future<void> main(List<String> args) async {
       if (v is! String) return null;
       words.add(v);
     }
-    return activeIndexes(words);
+    final active = activeIndexes(words);
+    stale = active == null;
+    return active ?? <int>{};
   }
 
   var active = await now();
@@ -162,7 +210,7 @@ Future<void> main(List<String> args) async {
     stderr.writeln('The message words could not be read.');
     exit(1);
   }
-  _print(list, active);
+  _print(list, active, stale: stale);
   if (!watch) {
     client.close();
     return;
@@ -172,6 +220,9 @@ Future<void> main(List<String> args) async {
     await Future<void>.delayed(const Duration(seconds: 1));
     final next = await now();
     if (next == null) continue;
+    if (stale) {
+      stdout.writeln('! the message buffer is stale');
+    }
     for (final i in next.difference(active!).toList()..sort()) {
       stdout.writeln('+ ${_label(list, i)}');
     }
@@ -186,7 +237,11 @@ String _label(List<CasMessage> list, int i) => i < list.length
     ? '${list[i].name} (${list[i].colour})'
     : 'message $i (not in the list)';
 
-void _print(List<CasMessage> list, Set<int> active) {
+void _print(List<CasMessage> list, Set<int>? active, {bool stale = false}) {
+  if (active == null || stale) {
+    stdout.writeln('The message buffer is stale (freshness bit set): no data.');
+    return;
+  }
   const order = ['WARN', 'CAUT', 'ADV', 'INFO'];
   final known = [
     for (final i in active)
@@ -213,7 +268,8 @@ void _print(List<CasMessage> list, Set<int> active) {
 Never _usage() {
   stderr.writeln(
     'usage: dart run tools/cl650_cas.dart --aircraft <CL650 folder> '
-    '[--watch] [--bus L-DCU-2] [--api url] [--snapshot file.json]',
+    '[--watch] [--bus L-DCU-2] [--api url] [--snapshot file.json] '
+    '[--name "MESSAGE"]',
   );
   exit(64);
 }

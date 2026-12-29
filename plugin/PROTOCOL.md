@@ -154,7 +154,7 @@ Five extensions were added to the stream after the first version. `protocolVersi
 - A malformed bracket form (`x[`, `x[]`, `x[a]`, `x[-1]`, `x[1]y`, `x[1][2]`) is `bad_request`.
 - A well-formed index on a name that is not an array, or a base name the sim does not have, is `unknown_name`.
 - An index at or past the end of the array is **accepted** (`subscribed`) and every `values` frame carries `null` for it, because the size of an array can change with the aircraft. The app treats `null` as a missing value (the whole condition is `unknown`).
-- The whole array without an index (`.../throttle_ratio`) stays `unsupported`. Strings and byte arrays stay `unsupported`.
+- The whole array without an index (`.../throttle_ratio`) stays `unsupported`. A whole string or byte dataref stays `unsupported`; one byte, a range of bytes or one bit of a byte can be read (plugin 0.18.0, below).
 
 **Limits.**
 
@@ -179,6 +179,13 @@ Five extensions were added to the stream after the first version. `protocolVersi
 ## 10. Range subscriptions
 
 `protocolVersion` **stays 1**: a range is an optional extension of the subscribe `name`. A plugin that does not support ranges answers it `bad_request` (a malformed index), and a client then subscribes the elements one by one.
+
+**Byte datarefs (plugin 0.18.0, D-114).** A byte (`data`) dataref is read byte by byte, so that bytes a simulator or an aircraft keeps in a buffer can be watched without sending the whole buffer. Three forms, all optional extensions of the names above (`protocolVersion` stays 1; an earlier plugin answers `unknown_name` or `bad_request`):
+- `base[n]` is byte `n` as a number 0 to 255. Example: `abus/CL650/ARINC429/L-DCU-2/words/EICAS/1/MSGSET2[3]` gives `2`.
+- `base[a..b]` is a range of bytes, as for the array types (at most 128 bytes): `[4,2,160,2]`.
+- `base[n].b` is bit `b` of byte `n`: `b` is one digit 0 to 7, 0 being the lowest bit (value 1), and the value is `0` or `1`. It is only valid after a single index, never after a range or on its own. Example: `…/MSGSET2[3].1` gives `1` when the byte is `2`. A bit of a name that is not a byte dataref is `unknown_name`; a malformed bit (`[3].8`, `[3].`, `[1..2].1`) is `bad_request`.
+
+A byte past the end of the buffer is accepted and reads `null`, as for an array. Bytes are never written: `set` of one is `unsupported`, and `set` of a bit is `bad_request`.
 
 **Range names.** `base[a..b]` is a base dataref name followed by a bracketed range of zero-based indexes, `a` and `b` each 1 to 6 decimal digits (no sign, no spaces), `a <= b`, at most 128 elements. The dataref must be an int array or a float array. One range is **one** subscription and counts once against the 128. Example: `{"op":"subscribe","id":4,"name":"sim/flightmodel2/gear/on_ground[0..3]","hz":5}`, answered `{"op":"subscribed","id":4}` and then `{"op":"values","t":1761206400123,"v":{"4":[1,1,1,0]}}`.
 

@@ -151,7 +151,9 @@ void StreamHub::tick(ValueSource& source, int64_t generation, Instant now, int64
       WriteStatus status = WriteStatus::unsupported;
       if (cmd.kind == FrameKind::set) {
         const std::optional<SignalName> parsed = parseSignalName(cmd.name);
-        if (parsed && !parsed->isRange()) status = source.write(parsed->base, parsed->index, cmd.value);
+        if (parsed && !parsed->isRange() && !parsed->isBit()) {
+          status = source.write(parsed->base, parsed->index, cmd.value);
+        }
       } else {
         status = source.command(cmd.name, cmd.phase);
         if (status == WriteStatus::ok && cmd.phase == CommandPhase::begin) {
@@ -187,6 +189,8 @@ void StreamHub::tick(ValueSource& source, int64_t generation, Instant now, int64
       Resolution r;
       if (parsed && parsed->isRange()) {
         r = source.resolveRange(parsed->base, parsed->index, parsed->last);
+      } else if (parsed && parsed->isBit()) {
+        r = source.resolveBit(parsed->base, parsed->index, parsed->bit);
       } else if (parsed) {
         r = source.resolve(parsed->base, parsed->index);
       }

@@ -16,6 +16,33 @@ void main() {
       expect(Dataref.tryParse(d.wireName), d);
     });
 
+    test('name[3].1 is bit 1 of byte 3 and round-trips', () {
+      final d = Dataref.tryParse('abus/x/MSGSET2[3].1');
+      expect(d, const Dataref('abus/x/MSGSET2', 3, 1));
+      expect(d!.index, 3);
+      expect(d.bit, 1);
+      expect(d.wireName, 'abus/x/MSGSET2[3].1');
+      expect(Dataref.tryParse(d.wireName), d);
+      expect(const Dataref('a', 3, 1), isNot(const Dataref('a', 3)));
+      expect(Dataref.tryParse('a[0].0'), const Dataref('a', 0, 0));
+      expect(Dataref.tryParse('a[0].7'), const Dataref('a', 0, 7));
+    });
+
+    test('a malformed bit is refused', () {
+      for (final bad in [
+        'a[0].8',
+        'a[0].',
+        'a[0].10',
+        'a[0].-1',
+        'a[0].x',
+        'a[0]. 1',
+        'a[0].1x',
+        'a[0..1].1',
+      ]) {
+        expect(Dataref.tryParse(bad), isNull, reason: bad);
+      }
+    });
+
     test('equality is by name and index', () {
       expect(const Dataref('a', 1), const Dataref('a', 1));
       expect(const Dataref('a', 1), isNot(const Dataref('a', 2)));

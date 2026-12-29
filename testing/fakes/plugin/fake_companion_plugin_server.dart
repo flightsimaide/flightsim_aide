@@ -52,7 +52,11 @@ class FakeCompanionPluginServer {
         for (final e
             in (values['arrays'] as Map<String, Object?>? ?? {}).entries)
           e.key: (e.value! as List<Object?>).cast<num>(),
+        for (final e
+            in (values['bytes'] as Map<String, Object?>? ?? {}).entries)
+          e.key: (e.value! as List<Object?>).cast<num>(),
       },
+      byteArrays: (values['bytes'] as Map<String, Object?>? ?? {}).keys.toSet(),
       unsupported: (values['unsupported']! as List<Object?>)
           .cast<String>()
           .toSet(),

@@ -60,11 +60,13 @@ class FakePluginStreamEngine {
     Now? now,
     Map<String, num>? signals,
     Map<String, List<num>>? arrays,
+    Set<String>? byteArrays,
     Set<String>? unsupported,
     this.maxSubscriptions = defaultMaxSubscriptions,
   }) : _now = now ?? DateTime.now,
        signals = {...?signals},
        arrays = {...?arrays},
+       byteArrays = {...?byteArrays},
        unsupported = {...?unsupported};
 
   /// Subscriptions per connection (`plugin/PROTOCOL.md` section 9).
@@ -87,6 +89,10 @@ class FakePluginStreamEngine {
   /// end is accepted and reads `null`; the bare base name is `unsupported`.
   /// `base[a..b]` reads the list of those elements that exist.
   final Map<String, List<num>> arrays;
+
+  /// The arrays that are byte datarefs (a subset of the names of [arrays]):
+  /// `base[n].b` is the bit b of byte n, and only for these.
+  final Set<String> byteArrays;
 
   /// Names the plugin knows but cannot read as one number.
   final Set<String> unsupported;
@@ -354,7 +360,9 @@ class FakePluginStreamEngine {
         final parsed = _parseName(p.name);
         final known = parsed.index == null
             ? signals.containsKey(p.name)
-            : arrays.containsKey(parsed.base);
+            : parsed.bit == null
+            ? arrays.containsKey(parsed.base)
+            : byteArrays.contains(parsed.base);
         if (parsed.index == null &&
             (unsupported.contains(p.name) || arrays.containsKey(p.name))) {
           _error(c, p.id, 'unsupported', 'Not a single number.');
@@ -394,21 +402,24 @@ class FakePluginStreamEngine {
   /// `base`, `base[n]` and the range `base[a..b]` (decimal digits, at most 6
   /// each, `a <= b`, at most 128 elements); anything else with a bracket in
   /// it is not [ok].
-  static ({bool ok, String base, int? index, int? last}) _parseName(
+  static ({bool ok, String base, int? index, int? last, int? bit}) _parseName(
     String name,
   ) {
-    final m = RegExp(r'^(.*)\[(\d{1,6})(?:\.\.(\d{1,6}))?\]$').firstMatch(name);
+    const bad = (ok: false, base: '', index: null, last: null, bit: null);
+    final m = RegExp(r'^(.*)\[(\d{1,6})(?:\.\.(\d{1,6}))?\](?:\.([0-7]))?$')
+        .firstMatch(name);
     final base = m == null ? name : m.group(1)!;
     if (base.contains('[') || base.contains(']')) {
-      return (ok: false, base: name, index: null, last: null);
+      return (ok: false, base: name, index: null, last: null, bit: null);
     }
     final first = m == null ? null : int.parse(m.group(2)!);
     final last = m?.group(3) == null ? null : int.parse(m!.group(3)!);
+    final bit = m?.group(4) == null ? null : int.parse(m!.group(4)!);
     if (last != null &&
-        (last < first! || last - first + 1 > maxRangeElements)) {
-      return (ok: false, base: name, index: null, last: null);
+        (last < first! || last - first + 1 > maxRangeElements || bit != null)) {
+      return bad;
     }
-    return (ok: true, base: base, index: first, last: last);
+    return (ok: true, base: base, index: first, last: last, bit: bit);
   }
 
   Object? _read(String name) {
@@ -422,7 +433,11 @@ class FakePluginStreamEngine {
           _number(list[i]),
       ];
     }
-    return p.index! < list.length ? _number(list[p.index!]) : null;
+    if (p.index! >= list.length) return null;
+    final bit = p.bit;
+    return bit == null
+        ? _number(list[p.index!])
+        : (list[p.index!].toInt() >> bit) & 1;
   }
 
   /// Sends [v] as one `values` frame, or as several when it would pass
