@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../testing/fakes/repositories/fake_checklist_repository.dart';
+import '../../../testing/tick_area.dart';
 
 // AC-54: the items of the branch a switch hides are not shown and not
 // counted; the total changes with the switch; the switch row is an item
@@ -95,7 +96,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('0/5'), findsOneWidget);
     expect(labels(tester), ['Before', 'Use GPU', 'GPU', 'GPU power', 'After']);
-    await tester.tap(find.text('GPU power'));
+    await tester.tap(tickAreaOf('GPU power'));
     await tester.pump();
     expect(find.text('1/5'), findsOneWidget);
     // Off again: the tick of its item is gone and the total drops.
@@ -109,7 +110,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await tester.tap(find.text('Use GPU'));
+    await tester.tap(tickAreaOf('Use GPU'));
     await tester.pump();
     expect(progress.current.checked['Prepare'], {1});
     expect(tester.widget<Switch>(find.byKey(optionSwitchKey)).value, isFalse);

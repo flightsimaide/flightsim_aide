@@ -5,6 +5,8 @@ import 'package:flightsim_aide/ui/core/themes/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../testing/tick_area.dart';
+
 // Switches (D-82): the switch row.
 
 const _switchRow = ChecklistItem(
@@ -69,7 +71,7 @@ void main() {
         onTap: () => taps++,
         onSwitch: () => flips++,
       );
-      await tester.tap(find.text('Use GPU'));
+      await tester.tap(tickAreaOf('Use GPU'));
       expect([taps, flips], [1, 0]);
       await tester.tap(find.byKey(optionSwitchKey));
       expect([taps, flips], [1, 1]);

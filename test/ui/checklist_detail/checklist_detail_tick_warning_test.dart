@@ -23,6 +23,7 @@ import '../../../testing/fakes/repositories/fake_checklist_repository.dart';
 import '../../../testing/fakes/repositories/fake_flight_sim_repository.dart';
 import '../../../testing/fakes/repositories/fake_settings_repository.dart';
 import '../../../testing/fakes/services/manual_clock.dart';
+import '../../../testing/tick_area.dart';
 
 // AC-34: a tick against the dataref opens a red dialog that needs an acknowledge press, and the row stays red
 
@@ -172,7 +173,7 @@ void main() {
       await pump(tester);
       sim.signals.setValue('a/gear', 0);
       await advance(tester);
-      await tester.tap(find.text('Gear'));
+      await tester.tap(tickAreaOf('Gear'));
       await tester.pump();
       await tester.pump();
       expect(find.byKey(tickWarningDialogKey), findsOneWidget);
@@ -191,7 +192,7 @@ void main() {
         await pump(tester);
         sim.signals.setValue('a/gear', 0);
         await advance(tester);
-        await tester.tap(find.text('Gear'));
+        await tester.tap(tickAreaOf('Gear'));
         await tester.pump();
         await tester.pump();
         await tester.tapAt(const Offset(2, 2));
@@ -210,7 +211,7 @@ void main() {
       await pump(tester);
       sim.signals.setValue('a/gear', 0);
       await advance(tester);
-      await tester.tap(find.text('Gear'));
+      await tester.tap(tickAreaOf('Gear'));
       await tester.pump();
       await tester.pump();
       await tester.tap(find.byKey(tickWarningAcknowledgeKey));
@@ -225,7 +226,7 @@ void main() {
       await pump(tester);
       sim.signals.setValue('a/gear', 0);
       await advance(tester);
-      await tester.tap(find.text('Gear'));
+      await tester.tap(tickAreaOf('Gear'));
       await tester.pump();
       await tester.pump();
       expect(find.byKey(tickWarningCancelKey), findsOneWidget);
@@ -242,12 +243,12 @@ void main() {
       await pump(tester);
       sim.signals.setValue('a/gear', 0);
       await advance(tester);
-      await tester.tap(find.text('Gear'));
+      await tester.tap(tickAreaOf('Gear'));
       await tester.pump();
       await tester.pump();
       await tester.tap(find.byKey(tickWarningAcknowledgeKey));
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.text('Gear'));
+      await tester.tap(tickAreaOf('Gear'));
       await tester.pump();
       await tester.pump();
       expect(find.byKey(tickWarningDialogKey), findsNothing);
@@ -260,11 +261,11 @@ void main() {
       await pump(tester);
       sim.signals.setValue('a/flaps', 1);
       await advance(tester);
-      await tester.tap(find.text('Flaps')); // agrees
+      await tester.tap(tickAreaOf('Flaps')); // agrees
       await tester.pump();
       await tester.tap(find.text('Manual')); // no condition
       await tester.pump();
-      await tester.tap(find.text('Gear')); // no value yet
+      await tester.tap(tickAreaOf('Gear')); // no value yet
       await tester.pump();
       await tester.pump();
       expect(find.byKey(tickWarningDialogKey), findsNothing);

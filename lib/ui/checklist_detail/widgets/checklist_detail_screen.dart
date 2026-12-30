@@ -9,6 +9,8 @@ import '../../../data/repositories/checklist/checklist_progress_repository.dart'
 import '../../../data/repositories/checklist/checklist_repository.dart';
 import '../../../data/repositories/flight_sim/flight_sim_repository.dart';
 import '../../../data/repositories/settings/settings_repository.dart';
+import '../../../domain/models/checklist/checklist_item.dart';
+import '../../../domain/models/settings/user_options.dart';
 import '../../../routing/routes.dart';
 import '../../connection/widgets/connection_status_indicator.dart';
 import '../../core/themes/status_colors.dart';
@@ -409,6 +411,19 @@ class _LoadedBodyState extends State<_LoadedBody> {
   final Map<int, GlobalKey> _keys = {};
   final _scroll = ScrollController();
 
+  /// Whether the checklist opened with the training text shown, as the user's
+  /// setting was then. Kept for the life of the page.
+  late final bool _showTraining;
+
+  /// The user's options, kept up to date while the page is open: the
+  /// expanded-details switch and the look of the mark apply at once.
+  late UserOptions _options;
+  StreamSubscription<UserOptions>? _optionsSub;
+
+  /// The items whose training text the pilot flipped since the page opened:
+  /// shown when the setting says hidden, hidden when it says shown.
+  final Set<int> _flipped = {};
+
   /// The row the pilot last acted on (a tap, Check or Skip). When auto-check
   /// then ticks several items in a row, the list never scrolls past it, so the
   /// pilot keeps their place and can read what auto checked. Null until the
@@ -427,6 +442,7 @@ class _LoadedBodyState extends State<_LoadedBody> {
 
   @override
   void dispose() {
+    unawaited(_optionsSub?.cancel());
     _scroll.dispose();
     super.dispose();
   }
@@ -434,7 +450,49 @@ class _LoadedBodyState extends State<_LoadedBody> {
   @override
   void initState() {
     super.initState();
+    SettingsRepository? settings;
+    try {
+      settings = context.read<SettingsRepository>();
+    } on ProviderNotFoundException {
+      settings = null;
+    }
+    _options = settings?.options ?? UserOptions.defaults;
+    _showTraining = _options.showTrainingText;
+    _optionsSub = settings?.optionsChanges.listen((o) {
+      if (mounted) setState(() => _options = o);
+    });
     _scrollToNext();
+  }
+
+  /// Shown from the start and not allowed to be hidden: no tap in the middle,
+  /// no click spot.
+  bool get _locked => _showTraining && !_options.expandedAllowToggle;
+
+  bool _isOpen(int owner) =>
+      _locked || _showTraining != _flipped.contains(owner);
+
+  void _flip(int owner) => setState(() {
+    if (!_flipped.remove(owner)) _flipped.add(owner);
+  });
+
+  /// For each details line of a check or switch item, the item it belongs to:
+  /// the nearest item above it with nothing else between.
+  static Map<int, int> _owners(ChecklistDetailLoaded state) {
+    final owners = <int, int>{};
+    int? owner;
+    for (var i = 0; i < state.rows.length; i++) {
+      final row = state.rows[i];
+      if (!row.enabled) continue;
+      switch (row.item.type) {
+        case ChecklistItemType.check || ChecklistItemType.option:
+          owner = i;
+        case ChecklistItemType.details:
+          if (owner != null) owners[i] = owner;
+        case ChecklistItemType.note || ChecklistItemType.heading:
+          owner = null;
+      }
+    }
+    return owners;
   }
 
   @override
@@ -575,17 +633,35 @@ class _LoadedBodyState extends State<_LoadedBody> {
     });
   }
 
-  /// The rows the list shows: those the switches have not hidden (D-82).
-  static List<int> _shownRows(ChecklistDetailLoaded state) => [
-    for (var i = 0; i < state.rows.length; i++)
-      if (state.rows[i].enabled) i,
-  ];
+  /// The rows the list shows: those the switches have not hidden (D-82), and
+  /// not the training text of an item whose text is hidden.
+  List<int> _shownRows(ChecklistDetailLoaded state) {
+    final owners = _owners(state);
+    return [
+      for (var i = 0; i < state.rows.length; i++)
+        if (state.rows[i].enabled &&
+            (state.rows[i].item.type != ChecklistItemType.details ||
+                (_options.expandedDetails &&
+                    (owners[i] == null || _isOpen(owners[i]!)))))
+          i,
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
     final cubit = context.read<ChecklistDetailCubit>();
     final shown = _shownRows(state);
+    final owners = _owners(state);
+    final withDetails = _options.expandedDetails
+        ? owners.values.toSet()
+        : <int>{};
+    final locked = _locked;
+    final mark = _options.expandedMarkHidden || locked
+        ? ExpandedMark.none
+        : _options.expandedMarkCaret
+        ? ExpandedMark.caret
+        : ExpandedMark.full;
     return Column(
       children: [
         Semantics(
@@ -625,6 +701,16 @@ class _LoadedBodyState extends State<_LoadedBody> {
                     skipped: state.rows[i].skipped,
                     autoOn: state.auto,
                     optionOn: state.rows[i].optionOn,
+                    hasDetails: !locked && withDetails.contains(i),
+                    mark: mark,
+                    detailsOpen: _isOpen(i),
+                    onDetails: locked
+                        ? null
+                        : switch (owners[i]) {
+                            final owner? => () => _flip(owner),
+                            null =>
+                              withDetails.contains(i) ? () => _flip(i) : null,
+                          },
                     colours: state.colours,
                     onTap: () {
                       _anchor = i;

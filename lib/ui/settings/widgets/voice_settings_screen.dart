@@ -30,7 +30,7 @@ class _VoiceSettingsView extends StatelessWidget {
     final cubit = context.read<VoiceSettingsCubit>();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Voice'),
+        title: const Text('Voice Options'),
         actions: [const ConnectionStatusIndicator()],
       ),
       body: BlocBuilder<VoiceSettingsCubit, VoiceSettings>(

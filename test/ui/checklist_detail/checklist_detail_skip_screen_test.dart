@@ -21,6 +21,7 @@ import '../../../testing/fakes/repositories/fake_checklist_repository.dart';
 import '../../../testing/fakes/repositories/fake_flight_sim_repository.dart';
 import '../../../testing/fakes/repositories/fake_settings_repository.dart';
 import '../../../testing/fakes/services/manual_clock.dart';
+import '../../../testing/tick_area.dart';
 
 // Task 0.24: Skip button, "n skipped", and the Continue caution dialog
 
@@ -102,7 +103,7 @@ void main() {
     await tester.tap(find.byKey(checkKey));
     await settle(tester);
     expect(find.text('Auto'), findsOneWidget);
-    await tester.tap(find.text('A'));
+    await tester.tap(tickAreaOf('A'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Auto'), findsOneWidget);

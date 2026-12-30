@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../testing/fakes/repositories/fake_checklist_repository.dart';
+import '../../../testing/tick_area.dart';
 
 ChecklistDocument _minimal() => const AircraftWorkflowParser().parse(
   File('testing/fixtures/minimal.txt').readAsStringSync(),
@@ -227,7 +228,7 @@ void main() {
 
     testWidgets('tap updates the count to "1/3"', (tester) async {
       await pump(tester, _minimal(), 'Prepare');
-      await tester.tap(find.text('Parking brake'));
+      await tester.tap(tickAreaOf('Parking brake'));
       await tester.pump();
       expect(find.text('1/3'), findsOneWidget);
       expect(find.text('0/3'), findsNothing);
@@ -239,15 +240,15 @@ void main() {
           .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
           .value!;
       expect(value(), 0);
-      await tester.tap(find.text('Parking brake'));
+      await tester.tap(tickAreaOf('Parking brake'));
       await tester.pump();
       expect(value(), closeTo(1 / 3, 0.0001));
     });
 
     testWidgets('complete absent at 2/3', (tester) async {
       await pump(tester, _minimal(), 'Prepare');
-      await tester.tap(find.text('Parking brake'));
-      await tester.tap(find.text('Batteries'));
+      await tester.tap(tickAreaOf('Parking brake'));
+      await tester.tap(tickAreaOf('Batteries'));
       await tester.pump();
       expect(find.text('2/3'), findsOneWidget);
       expect(find.text('Complete'), findsNothing);
@@ -256,7 +257,7 @@ void main() {
     testWidgets('complete banner present at 3/3', (tester) async {
       await pump(tester, _minimal(), 'Prepare');
       for (final label in ['Parking brake', 'Batteries', 'Flight plan']) {
-        await tester.tap(find.text(label));
+        await tester.tap(tickAreaOf(label));
       }
       await tester.pump();
       // 3/3 stays, and a green "Complete" follows it.
@@ -282,10 +283,10 @@ void main() {
     testWidgets('banner disappears after an uncheck', (tester) async {
       await pump(tester, _minimal(), 'Prepare');
       for (final label in ['Parking brake', 'Batteries', 'Flight plan']) {
-        await tester.tap(find.text(label));
+        await tester.tap(tickAreaOf(label));
       }
       await tester.pump();
-      await tester.tap(find.text('Flight plan'));
+      await tester.tap(tickAreaOf('Flight plan'));
       await tester.pump();
       expect(find.text('Complete'), findsNothing);
     });
@@ -337,7 +338,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, _twoLists(), 'one');
-      await tester.tap(find.text('A'));
+      await tester.tap(tickAreaOf('A'));
       await tester.pump();
       expect(find.text('Complete'), findsOneWidget);
       expect(find.textContaining('Next:'), findsNothing);
@@ -348,7 +349,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, _twoLists(), 'two');
-      await tester.tap(find.text('B'));
+      await tester.tap(tickAreaOf('B'));
       await tester.pump();
       expect(find.text('Complete'), findsOneWidget);
       expect(find.textContaining('Next:'), findsNothing);
@@ -357,8 +358,8 @@ void main() {
 
   group('reset', () {
     Future<void> checkTwo(WidgetTester tester) async {
-      await tester.tap(find.text('Parking brake'));
-      await tester.tap(find.text('Batteries'));
+      await tester.tap(tickAreaOf('Parking brake'));
+      await tester.tap(tickAreaOf('Batteries'));
       await tester.pump();
     }
 

@@ -93,6 +93,38 @@ class UserOptions extends Equatable {
   /// plugin's Allow writes switch.
   static const undoOnUntickOption = BoolOption('undo_on_untick', false);
 
+  /// Whether expanded details (the training text under an item, D-116) are
+  /// available at all. On by default. Off: the details lines are left out of
+  /// every checklist, with no mark and nothing to tap.
+  static const expandedDetailsOption = BoolOption('expanded_details', true);
+
+  /// Whether expanded details that open shown can be hidden again (and so
+  /// have a click spot). On by default. Off: with "show the expanded details"
+  /// on, the text stays shown and nothing hides it.
+  static const expandedAllowToggleOption = BoolOption(
+    'expanded_allow_toggle',
+    true,
+  );
+
+  /// Whether the "Expanded details" mark is left off the rows. Off by default:
+  /// the mark shows. The middle of the row still shows and hides the text.
+  static const expandedMarkHiddenOption = BoolOption(
+    'expanded_mark_hidden',
+    false,
+  );
+
+  /// Whether the click spot is only the arrow (true, the default) or the full
+  /// outlined button with its words (false). Used when the spot shows.
+  static const expandedMarkCaretOption = BoolOption(
+    'expanded_mark_caret',
+    true,
+  );
+
+  /// Whether a checklist opens with the training text (the details lines
+  /// under an item) shown. Off by default: the text is hidden, and a tap in the
+  /// middle of an item shows or hides it for that item.
+  static const showTrainingTextOption = BoolOption('show_training_text', false);
+
   /// The options the app ships.
   static const List<OptionDef<Object>> definitions = [
     streamRateHzOption,
@@ -100,6 +132,11 @@ class UserOptions extends Equatable {
     voiceFlowsOption,
     voiceChallengesOption,
     undoOnUntickOption,
+    showTrainingTextOption,
+    expandedDetailsOption,
+    expandedMarkHiddenOption,
+    expandedMarkCaretOption,
+    expandedAllowToggleOption,
   ];
 
   final Map<OptionDef<Object>, Object> _values;
@@ -129,6 +166,21 @@ class UserOptions extends Equatable {
 
   /// Whether an untick puts back the datarefs of the item (D-113).
   bool get undoOnUntick => get(undoOnUntickOption);
+
+  /// Whether expanded details are available.
+  bool get expandedDetails => get(expandedDetailsOption);
+
+  /// Whether shown expanded details can be hidden again.
+  bool get expandedAllowToggle => get(expandedAllowToggleOption);
+
+  /// Whether the "Expanded details" mark is left off the rows.
+  bool get expandedMarkHidden => get(expandedMarkHiddenOption);
+
+  /// Whether the mark is only the arrow.
+  bool get expandedMarkCaret => get(expandedMarkCaretOption);
+
+  /// Whether a checklist opens with the training text shown.
+  bool get showTrainingText => get(showTrainingTextOption);
 
   /// Which kinds of row the voice speaks for.
   VoiceSettings get voice => VoiceSettings(

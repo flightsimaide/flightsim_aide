@@ -22,6 +22,7 @@ import '../../../testing/fakes/repositories/fake_checklist_repository.dart';
 import '../../../testing/fakes/repositories/fake_flight_sim_repository.dart';
 import '../../../testing/fakes/repositories/fake_settings_repository.dart';
 import '../../../testing/fakes/services/manual_clock.dart';
+import '../../../testing/tick_area.dart';
 
 const _count = 40;
 
@@ -102,7 +103,7 @@ void main() {
 
   Future<void> tick(WidgetTester tester, int from, int to) async {
     for (var i = from; i <= to; i++) {
-      await tester.tap(find.text('Item $i'));
+      await tester.tap(tickAreaOf('Item $i'));
       // The scroll starts on the frame after the tap, then runs 250 ms.
       for (var f = 0; f < 6; f++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -206,7 +207,7 @@ void main() {
     // Rows with no condition are taller now; bring the whole row into view.
     await tester.ensureVisible(find.text('Item 20'));
     await tester.pump();
-    await tester.tap(find.text('Item 20'));
+    await tester.tap(tickAreaOf('Item 20'));
     await settle(tester);
     for (var i = 21; i <= _count; i++) {
       await tester.tap(find.byKey(checkKey));
