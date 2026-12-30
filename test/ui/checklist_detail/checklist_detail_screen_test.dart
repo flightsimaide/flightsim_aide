@@ -93,6 +93,38 @@ void main() {
       expect(appBarText('Prepare for flight'), findsOneWidget);
     });
 
+    testWidgets(
+      'the page draws a spinner first and the rows on the next frame',
+      (tester) async {
+        repository = FakeChecklistRepository(current: _minimal());
+        progress = ChecklistProgressRepositoryImpl();
+        router = createRouter(initialLocation: Routes.list);
+        addTearDown(router.dispose);
+        addTearDown(repository.dispose);
+        addTearDown(progress.dispose);
+        await tester.pumpWidget(
+          MultiRepositoryProvider(
+            providers: [
+              RepositoryProvider<ChecklistRepository>.value(value: repository),
+              RepositoryProvider<ChecklistProgressRepository>.value(
+                value: progress,
+              ),
+            ],
+            child: MaterialApp.router(
+              theme: AppTheme.light,
+              routerConfig: router,
+            ),
+          ),
+        );
+        unawaited(router.push(Routes.detailPath('Prepare')));
+        await tester.pump();
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(rows(), findsNothing);
+        await tester.pump();
+        expect(rows(), findsNWidgets(4));
+      },
+    );
+
     testWidgets('the bottom button row shows four buttons laid out in a row', (
       tester,
     ) async {
@@ -295,6 +327,7 @@ void main() {
           ),
         ),
       );
+      await tester.pump();
       await tester.tap(find.text('Back'));
       await tester.pumpAndSettle();
       expect(find.byType(ChecklistListScreen), findsOneWidget);

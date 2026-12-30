@@ -1,8 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart'
-    show RenderAbstractViewport, ScrollCacheExtent;
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -34,13 +33,22 @@ class ChecklistDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider<ChecklistDetailCubit>(
-      create: (context) => ChecklistDetailCubit(
-        checklistName: checklistName,
-        checklistRepository: context.read<ChecklistRepository>(),
-        progressRepository: context.read<ChecklistProgressRepository>(),
-        flightSim: _optional<FlightSimRepository>(context),
-        settings: _optional<SettingsRepository>(context),
-      )..load(),
+      create: (context) {
+        final cubit = ChecklistDetailCubit(
+          checklistName: checklistName,
+          checklistRepository: context.read<ChecklistRepository>(),
+          progressRepository: context.read<ChecklistProgressRepository>(),
+          flightSim: _optional<FlightSimRepository>(context),
+          settings: _optional<SettingsRepository>(context),
+        );
+        // Let the page draw its spinner first. Loading builds the rows and
+        // subscribes to the sim, which takes seconds on a slow tablet, and a
+        // page that is still the old screen looks stalled.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!cubit.isClosed) cubit.load();
+        });
+        return cubit;
+      },
       child: VoiceScope(
         checklistName: checklistName,
         child: const _ContinueListener(child: _ChecklistDetailView()),
@@ -395,8 +403,9 @@ class _LoadedBody extends StatefulWidget {
 }
 
 class _LoadedBodyState extends State<_LoadedBody> {
-  /// One key per row, so the next item can be scrolled into view. The list is
-  /// built ahead (`cacheExtent`), so every row has a context.
+  /// One key per row, so the next item can be scrolled into view. The list
+  /// builds only the rows near the screen, so a row far away has no context
+  /// until the list has been moved close to it.
   final Map<int, GlobalKey> _keys = {};
   final _scroll = ScrollController();
 
@@ -502,13 +511,31 @@ class _LoadedBodyState extends State<_LoadedBody> {
 
   /// Does nothing while the next item is fully visible. Otherwise scrolls so
   /// that the item sits a third of the way down the viewport.
-  void _scrollToNext() {
+  ///
+  /// A row that is not built yet (far from the screen) is reached by jumping
+  /// to where it should be, then trying again on the next frame, up to four
+  /// times.
+  void _scrollToNext([int tries = 0]) {
     final next = _nextIndex(widget.state);
     if (next == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
       final target = _keys[next]?.currentContext;
-      if (!mounted || target == null || !target.mounted) return;
-      if (!_scroll.hasClients) return;
+      if (target == null || !target.mounted) {
+        if (tries >= 4) return;
+        final shown = _shownRows(widget.state);
+        final at = shown.indexOf(next);
+        if (at < 0) return;
+        final position = _scroll.position;
+        _scroll.jumpTo(
+          (position.maxScrollExtent * at / shown.length).clamp(
+            position.minScrollExtent,
+            position.maxScrollExtent,
+          ),
+        );
+        _scrollToNext(tries + 1);
+        return;
+      }
       final object = target.findRenderObject();
       if (object == null) return;
       final viewport = RenderAbstractViewport.maybeOf(object);
@@ -548,10 +575,17 @@ class _LoadedBodyState extends State<_LoadedBody> {
     });
   }
 
+  /// The rows the list shows: those the switches have not hidden (D-82).
+  static List<int> _shownRows(ChecklistDetailLoaded state) => [
+    for (var i = 0; i < state.rows.length; i++)
+      if (state.rows[i].enabled) i,
+  ];
+
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
     final cubit = context.read<ChecklistDetailCubit>();
+    final shown = _shownRows(state);
     return Column(
       children: [
         Semantics(
@@ -566,15 +600,22 @@ class _LoadedBodyState extends State<_LoadedBody> {
         _StatusRow(state: state),
         if (state.stayManual > 0) ManualItemsNotice(count: state.stayManual),
         Expanded(
-          child: ListView(
+          // Built as the pilot scrolls: a checklist has a few dozen rows, and
+          // building them all at once froze a slow tablet for seconds.
+          child: ListView.builder(
             controller: _scroll,
-            // A checklist has a few dozen rows. Building them all gives every
-            // row a context, so the pointer item far below can be scrolled to.
-            scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
-            children: [
-              // A row of the branch a switch hides is not built at all (D-82).
-              for (var i = 0; i < state.rows.length; i++)
-                if (state.rows[i].enabled) ...[
+            itemCount: shown.length + (state.checklists.length > 1 ? 1 : 0),
+            itemBuilder: (context, position) {
+              if (position == shown.length) {
+                return _ChecklistButtons(
+                  state: state,
+                  onOpen: (target) =>
+                      unawaited(_continue(context, state, target, warn: false)),
+                );
+              }
+              final i = shown[position];
+              return Column(
+                children: [
                   ChecklistItemTile(
                     key: _keys.putIfAbsent(i, GlobalKey.new),
                     item: state.rows[i].item,
@@ -604,13 +645,8 @@ class _LoadedBodyState extends State<_LoadedBody> {
                       values: state.rows[i].calculated,
                     ),
                 ],
-              if (state.checklists.length > 1)
-                _ChecklistButtons(
-                  state: state,
-                  onOpen: (target) =>
-                      unawaited(_continue(context, state, target, warn: false)),
-                ),
-            ],
+              );
+            },
           ),
         ),
         if (state.continueTo case final target? when state.showContinue)

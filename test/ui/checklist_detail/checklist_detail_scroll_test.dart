@@ -178,6 +178,23 @@ void main() {
     expect(last.bottom, lessThanOrEqualTo(viewport.bottom));
   });
 
+  testWidgets('a next item far below, not built yet, is still reached', (
+    tester,
+  ) async {
+    await pump(tester);
+    // Check 30 items without waiting for the list to follow, as auto does:
+    // item 31 is then far from what the list has built.
+    for (var i = 1; i <= 30; i++) {
+      await tester.tap(find.byKey(checkKey));
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    await settle(tester);
+    final viewport = tester.getRect(find.byType(ListView));
+    final next = tester.getRect(find.text('Item 31'));
+    expect(next.top, greaterThanOrEqualTo(viewport.top));
+    expect(next.bottom, lessThanOrEqualTo(viewport.bottom));
+  });
+
   testWidgets('items left open above a tick in the middle: still scrolls to '
       'the end when the rest is checked', (tester) async {
     await pump(tester);

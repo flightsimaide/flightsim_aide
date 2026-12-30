@@ -104,6 +104,8 @@ void main() {
             checklistName: checklist.name,
           ),
         );
+        // The page draws its spinner first and loads on the next frame.
+        await tester.pump();
         final texts = _visibleTexts(tester);
         expectNoDataref(texts);
         expect(find.textContaining('sim/'), findsNothing);
