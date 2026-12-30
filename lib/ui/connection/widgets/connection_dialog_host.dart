@@ -20,6 +20,12 @@ const notifyQuestion =
     'Do you want to continue to be notified of lost '
     'connections?';
 
+/// TEMPORARY, for finding why the link drops: with
+/// `--dart-define=HOLD_CONNECTION_LOG=true`, when the "not responding" dialog
+/// closes by itself a second dialog with the connection log opens and stays
+/// until the user closes it. Off by default; a test turns it on.
+bool holdConnectionLog = const bool.fromEnvironment('HOLD_CONNECTION_LOG');
+
 /// Opens and closes the connection dialogs on top of whatever page is shown,
 /// as [ConnectionDialogCubit] decides (task 0.14). Needs a [ConnectionCubit]
 /// and a [ConnectionDialogCubit] above it, and a [Navigator] above it.
@@ -36,6 +42,7 @@ class ConnectionDialogHost extends StatefulWidget {
 
 class _ConnectionDialogHostState extends State<ConnectionDialogHost> {
   Route<void>? _connectionRoute;
+  Route<void>? _logRoute;
   Route<void>? _askRoute;
   Route<void>? _aircraftRoute;
   Route<void>? _switchRoute;
@@ -54,6 +61,7 @@ class _ConnectionDialogHostState extends State<ConnectionDialogHost> {
   @override
   void dispose() {
     _remove(_connectionRoute);
+    _remove(_logRoute);
     _remove(_askRoute);
     _remove(_aircraftRoute);
     _remove(_switchRoute);
@@ -82,8 +90,12 @@ class _ConnectionDialogHostState extends State<ConnectionDialogHost> {
         ),
       );
     } else if (!wantConnection) {
+      final wasOpen = _connectionRoute?.isActive ?? false;
       _remove(_connectionRoute);
       _connectionRoute = null;
+      if (wasOpen && holdConnectionLog && !(_logRoute?.isActive ?? false)) {
+        _logRoute = _pushLog();
+      }
     }
     final live = state.live;
     if (!(state.kind == ConnectionDialogKind.aircraftChanged &&
@@ -153,6 +165,32 @@ class _ConnectionDialogHostState extends State<ConnectionDialogHost> {
     final home = context.read<HomeCubit>();
     context.go(Routes.home);
     home.load();
+  }
+
+  /// The connection log, kept on screen until the user closes it
+  /// ([holdConnectionLog]).
+  Route<void> _pushLog() {
+    final text = connectionLogText(
+      context.read<ConnectionCubit>().connectionEvents,
+    );
+    final route = DialogRoute<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Connection log'),
+        content: SingleChildScrollView(
+          child: Text(text, key: const Key('connection-log-dialog-text')),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('connection-log-close'),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+    Navigator.of(context).push(route);
+    return route;
   }
 
   /// Pushes a dialog that cannot be dismissed. The providers are passed on

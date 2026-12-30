@@ -7,6 +7,7 @@ import 'package:flightsim_aide/data/services/flight_sim/model/raw_signal_message
 import 'package:flightsim_aide/data/services/flight_sim/model/sim_endpoint.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/write_result.dart';
 import 'package:flightsim_aide/data/services/flight_sim/plugin_state.dart';
+import 'package:flightsim_aide/domain/models/flight_sim/connection_event.dart';
 
 /// A [FlightSimService] a test drives by hand. It opens no socket.
 class FakeFlightSimService implements FlightSimService {
@@ -26,6 +27,9 @@ class FakeFlightSimService implements FlightSimService {
 
   @override
   String? simKind;
+
+  @override
+  final List<ConnectionEvent> connectionEvents = [];
 
   @override
   bool? writesAllowed;

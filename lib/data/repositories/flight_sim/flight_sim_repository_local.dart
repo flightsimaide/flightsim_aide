@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../domain/models/aircraft/aircraft_identity.dart';
+import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/connection_status.dart';
 import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
@@ -53,6 +54,12 @@ class FlightSimRepositoryLocal implements FlightSimRepository {
 
   /// Every write passed to [setDataref], in order.
   final List<(String, num)> sets = [];
+
+  /// What [connectionEvents] answers; a test fills it.
+  final List<ConnectionEvent> events = [];
+
+  @override
+  List<ConnectionEvent> get connectionEvents => List.unmodifiable(events);
 
   @override
   bool get writesAllowed => writes;
@@ -212,9 +219,13 @@ class FlightSimRepositoryLocal implements FlightSimRepository {
   @override
   Future<void> selectSim(DiscoveredSim sim) async => selectedSim = sim;
 
+  /// When set, [reload] waits for it first; a test holds a reload open.
+  Future<void>? holdReload;
+
   @override
   Future<Result<AircraftIdentity>> reload() async {
     reloads++;
+    await holdReload;
     final aircraft = _currentAircraft;
     return aircraft == null ? Error(PluginNotDetected()) : Ok(aircraft);
   }

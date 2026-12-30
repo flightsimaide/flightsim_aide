@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../domain/models/aircraft/aircraft_identity.dart';
+import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/connection_status.dart';
 import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
@@ -419,6 +420,9 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
 
   @override
   DatarefWatch watch(Iterable<Dataref> datarefs) => _hub.watch(datarefs);
+
+  @override
+  List<ConnectionEvent> get connectionEvents => flightSim.connectionEvents;
 
   @override
   bool get writesAllowed =>

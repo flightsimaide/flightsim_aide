@@ -9,6 +9,7 @@ import 'package:flightsim_aide/data/services/flight_sim/model/signal_spec.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/sim_endpoint.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/write_result.dart';
 import 'package:flightsim_aide/data/services/flight_sim/plugin_state.dart';
+import 'package:flightsim_aide/domain/models/flight_sim/connection_event.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -408,6 +409,11 @@ void main() {
         what: 'notDetected',
       );
       await waitFor(() => clock.pendingTimers > 0, what: 'the next probe');
+      expect(service.connectionEvents, isNotEmpty);
+      expect(
+        service.connectionEvents.last.kind,
+        ConnectionEventKind.probeFailed,
+      );
       ports.add(server.port);
       clock.advance(const Duration(seconds: 5));
       await waitFor(
@@ -462,6 +468,11 @@ void main() {
       await connected();
       await server.dropStreamConnections();
       await waitFor(() => !service.isStreamConnected, what: 'closed');
+      expect(
+        service.connectionEvents.single.kind,
+        ConnectionEventKind.streamClosed,
+      );
+      expect(service.connectionEvents.single.detail, contains('frames'));
       clock.advance(const Duration(seconds: 1));
       await connected();
       expect(server.stream.clientCount, 1);
@@ -474,9 +485,30 @@ void main() {
       server.silence();
       clock.advance(const Duration(seconds: 3));
       await waitFor(() => !service.isStreamConnected, what: 'stale');
+      final stale = service.connectionEvents.single;
+      expect(stale.kind, ConnectionEventKind.streamStale);
+      expect(stale.detail, contains('no frame for'));
+      expect(stale.detail, contains('longest gap'));
       server.stream.silenced = false;
       clock.advance(const Duration(seconds: 1));
       await connected();
+    });
+
+    test('a frozen app is not blamed on the stream', () async {
+      await service.connect(_sim);
+      await connected();
+      await waitFor(() => messages.isNotEmpty, what: 'first values');
+      clock.stall(const Duration(seconds: 5));
+      expect(service.isStreamConnected, isTrue);
+      expect(service.connectionEvents.single.kind, ConnectionEventKind.appBusy);
+      // The fresh window still catches a stream that really is silent.
+      server.silence();
+      clock.advance(const Duration(seconds: 3));
+      await waitFor(() => !service.isStreamConnected, what: 'stale');
+      expect(
+        service.connectionEvents.last.kind,
+        ConnectionEventKind.streamStale,
+      );
     });
 
     test('heartbeat keeps the stream fresh', () async {
@@ -742,6 +774,10 @@ void main() {
       await service.pause();
       await waitFor(() => server.stream.clientCount == 0, what: 'closed');
       expect(service.isStreamConnected, isFalse);
+      expect(
+        service.connectionEvents.single.kind,
+        ConnectionEventKind.appPaused,
+      );
     });
 
     test('resume resubscribes', () async {
@@ -752,6 +788,15 @@ void main() {
       await service.resume();
       await connected();
       expect(server.stream.clientCount, 1);
+      expect(service.connectionEvents.map((e) => e.kind), [
+        ConnectionEventKind.appPaused,
+        ConnectionEventKind.appResumed,
+        ConnectionEventKind.streamUp,
+      ]);
+      expect(
+        service.connectionEvents.last.detail,
+        contains('after the stream'),
+      );
     });
 
     test('pause twice is harmless', () async {

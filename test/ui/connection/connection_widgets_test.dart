@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flightsim_aide/data/repositories/flight_sim/flight_sim_repository_local.dart';
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
+import 'package:flightsim_aide/domain/models/flight_sim/connection_event.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/discovered_sim.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/simulator.dart';
@@ -150,13 +153,14 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('other-computers')), findsOneWidget);
       await tester.tap(find.text('MAC'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
       expect(
         find.textContaining('You were connected to X-Plane on WIN'),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const Key('switch-from-list-yes')));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
       expect(sim.selectedSim?.name, 'MAC');
     });
 
@@ -358,12 +362,13 @@ void main() {
       sim.setStatus(const ConnectionSimUnreachable());
       await settle(tester);
       await tester.tap(find.text('Enter IP address'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.enterText(find.byType(TextField), '10.0.0.5');
       await tester.pump();
       await tester.tap(find.text('Try'));
       await tester.runAsync(pumpEventQueue);
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
       expect(sim.manualIp, '10.0.0.5');
     });
 
@@ -389,14 +394,55 @@ void main() {
       expect(find.text('Enter IP address'), findsNothing);
     });
 
-    testWidgets('X-Plane is not responding has Retry and Enter IP address '
-        'but no Details', (tester) async {
+    testWidgets('X-Plane is not responding has Retry, Enter IP address '
+        'and Details with the connection log', (tester) async {
+      sim.events.add(
+        ConnectionEvent(
+          at: DateTime(2026, 12, 30, 7, 5, 9),
+          kind: ConnectionEventKind.streamStale,
+          detail:
+              'no frame for 3.1 s; open 72.0 s, 410 frames, longest gap 1.0 s.',
+        ),
+      );
       await pumpPanel(tester);
       sim.setStatus(const ConnectionSimUnreachable());
       await settle(tester);
       expect(find.text('Retry'), findsOneWidget);
       expect(find.text('Enter IP address'), findsOneWidget);
-      expect(find.text('Details'), findsNothing);
+      expect(find.text('Details'), findsOneWidget);
+      expect(find.byKey(const Key('connection-details')), findsNothing);
+      await tester.tap(find.text('Details'));
+      await tester.pump();
+      final details = tester.widget<Text>(
+        find.byKey(const Key('connection-details')),
+      );
+      expect(details.data, contains('Stream silent'));
+      expect(details.data, contains('no frame for 3.1 s'));
+    });
+
+    testWidgets('Reload shows that it is working until the answer comes', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      sim.holdReload = gate.future;
+      sim.setAircraft(
+        const AircraftIdentity(
+          icao: 'PA28',
+          description: 'Piper Archer',
+          aircraftPath: 'b.acf',
+        ),
+      );
+      sim.setStatus(const ConnectionConnected());
+      await pumpPanel(tester);
+      await tester.tap(find.text('Reload'));
+      await tester.pump();
+      expect(find.byKey(const Key('reload-progress')), findsOneWidget);
+      expect(find.text('Reloading'), findsOneWidget);
+      expect(find.text('Reload'), findsNothing);
+      gate.complete();
+      await settle(tester);
+      expect(find.byKey(const Key('reload-progress')), findsNothing);
+      expect(find.text('Reload'), findsOneWidget);
     });
 
     testWidgets('no network shows the message and no buttons', (tester) async {

@@ -106,11 +106,22 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
     if (count != _checklistCount) setState(() => _checklistCount = count);
   }
 
+  /// Whether a Reload is under way: the button shows it, so a slow answer
+  /// does not look like a frozen app.
+  bool _reloading = false;
+
   /// Reloads, then tells the user for a few seconds that it is done.
   Future<void> _reload(ConnectionCubit cubit) async {
+    if (_reloading) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     unawaited(_countChecklists());
-    final worked = await cubit.reload();
+    setState(() => _reloading = true);
+    final bool worked;
+    try {
+      worked = await cubit.reload();
+    } finally {
+      if (mounted) setState(() => _reloading = false);
+    }
     if (!worked || messenger == null) return;
     messenger
       ..hideCurrentSnackBar()
@@ -300,8 +311,25 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                     if (_isConnected(state)) _selectButton(context, state),
                     if (message.offersReload)
                       OutlinedButton(
-                        onPressed: () => unawaited(_reload(cubit)),
-                        child: const Text('Reload'),
+                        onPressed: _reloading
+                            ? null
+                            : () => unawaited(_reload(cubit)),
+                        child: _reloading
+                            ? const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox.square(
+                                    dimension: 16,
+                                    child: CircularProgressIndicator(
+                                      key: Key('reload-progress'),
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text('Reloading'),
+                                ],
+                              )
+                            : const Text('Reload'),
                       ),
                     if (message.offersRetry)
                       FilledButton(
@@ -339,7 +367,14 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                 ],
                 if (_details && message.offersDetails) ...[
                   const SizedBox(height: 24),
-                  _DetailsBox(color: theme.colorScheme.primary),
+                  _DetailsBox(
+                    color: theme.colorScheme.primary,
+                    text: state is LinkSimUnreachable
+                        ? connectionLogText(
+                            context.read<ConnectionCubit>().connectionEvents,
+                          )
+                        : noActivityDetails,
+                  ),
                 ],
               ],
             ),
@@ -366,9 +401,12 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
 
 /// The hidden Details section: a box whose outline breaks for its title.
 class _DetailsBox extends StatelessWidget {
-  const _DetailsBox({required this.color});
+  const _DetailsBox({required this.color, required this.text});
 
   final Color color;
+
+  /// What the box says.
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -387,7 +425,7 @@ class _DetailsBox extends StatelessWidget {
         contentPadding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
       ),
       child: Text(
-        noActivityDetails,
+        text,
         key: const Key('connection-details'),
         style: Theme.of(context).textTheme.bodyMedium,
       ),

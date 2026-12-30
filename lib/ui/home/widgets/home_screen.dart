@@ -62,6 +62,10 @@ class _HomeView extends StatelessWidget {
             final network = _hasConnection(context);
             return Column(
               children: [
+                // Always in view, unlike the spinner under the cards, which
+                // scrolls away on a small screen.
+                if (loading)
+                  const LinearProgressIndicator(key: Key('home-progress')),
                 if (state is HomeFailure)
                   ErrorBanner(
                     message: state.message,

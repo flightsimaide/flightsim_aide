@@ -36,6 +36,18 @@ class ManualClock implements Clock {
     return timer;
   }
 
+  /// Moves time forward by [by] as if the app were frozen: every timer that
+  /// fell due fires once, late, and its next turn is a period after now.
+  void stall(Duration by) {
+    _now = _now.add(by);
+    for (final t in List.of(_timers)) {
+      if (t.isActive && !t.due.isAfter(_now)) {
+        t.due = _now;
+        t.fire();
+      }
+    }
+  }
+
   /// Moves time forward by [by], firing every timer that falls due.
   void advance(Duration by) {
     final target = _now.add(by);

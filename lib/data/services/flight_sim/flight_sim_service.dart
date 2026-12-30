@@ -1,3 +1,4 @@
+import '../../../domain/models/flight_sim/connection_event.dart';
 import 'model/plugin_endpoint.dart';
 import 'model/raw_hello.dart';
 import 'model/raw_signal_message.dart';
@@ -32,6 +33,10 @@ abstract class FlightSimService implements SignalSource {
   /// `unsupported`). Emitted once per name; not an error.
   @override
   Stream<String> get unavailableSignals;
+
+  /// What cost the link its plugin lately (a stale or closed stream, a failed
+  /// probe), newest last, at most 20. For the Details section only.
+  List<ConnectionEvent> get connectionEvents;
 
   /// Where the plugin was found, once it has been.
   PluginEndpoint? get pluginEndpoint;

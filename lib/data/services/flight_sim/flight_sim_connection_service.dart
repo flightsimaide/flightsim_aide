@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:math';
 
+import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../utils/app_exception.dart';
 import '../../../utils/clock.dart';
@@ -113,6 +115,16 @@ class FlightSimConnectionService implements FlightSimService {
   WebSocket? _socket;
   StreamSubscription<Object?>? _socketSubscription;
   Timer? _staleTimer;
+
+  // The connection log (Details), and what the open stream has seen so far.
+  static const _maxEvents = 20;
+  final List<ConnectionEvent> _events = [];
+  DateTime? _openedAt;
+  DateTime? _downAt;
+  DateTime? _lastFrameAt;
+  DateTime? _lastTickAt;
+  Duration _longestGap = Duration.zero;
+  int _frames = 0;
   Timer? _retryTimer;
   Timer? _notDetectedTimer;
 
@@ -365,6 +377,10 @@ class FlightSimConnectionService implements FlightSimService {
   Future<void> pause() async {
     if (_paused) return;
     _paused = true;
+    _record(
+      ConnectionEventKind.appPaused,
+      'the app went to the background; the link is closed on purpose',
+    );
     await _stop();
   }
 
@@ -372,6 +388,7 @@ class FlightSimConnectionService implements FlightSimService {
   Future<void> resume() async {
     if (_disposed || !_paused || _sim == null) return;
     _paused = false;
+    _record(ConnectionEventKind.appResumed, 'the app came back; reconnecting');
     await _begin();
   }
 
@@ -415,6 +432,12 @@ class FlightSimConnectionService implements FlightSimService {
       }
     }
     if (found == null || host == null) {
+      _record(
+        ConnectionEventKind.probeFailed,
+        'no plugin answered /v1/hello within ${_seconds(probeTimeout)} '
+        '(${sim.hosts.length} address${sim.hosts.length == 1 ? '' : 'es'}, '
+        '${ports.length} ports)',
+      );
       if (_state is PluginStateReady) {
         _tracker.lostPlugin();
         _armNotDetected();
@@ -432,8 +455,15 @@ class FlightSimConnectionService implements FlightSimService {
       socket = await _connectWebSocket(
         Uri(scheme: 'ws', host: host, port: port, path: hello.streamPath),
       );
-    } on Object {
-      if (_alive(token)) _scheduleRetry();
+    } on Object catch (error) {
+      if (_alive(token)) {
+        _record(
+          ConnectionEventKind.connectFailed,
+          'the plugin answered on port $port but the stream did not open: '
+          '$error',
+        );
+        _scheduleRetry();
+      }
       return;
     }
     if (!_alive(token)) {
@@ -447,6 +477,11 @@ class FlightSimConnectionService implements FlightSimService {
     writesAllowed = hello.writes;
     _socket = socket;
     _tracker.onFrame();
+    _openedAt = clock.now();
+    _lastFrameAt = _openedAt;
+    _longestGap = Duration.zero;
+    _frames = 0;
+    _lastTickAt = _openedAt;
     _unavailableNames.clear();
     _watchedIds.clear();
     _idNames.clear();
@@ -461,13 +496,88 @@ class FlightSimConnectionService implements FlightSimService {
     _applyWatches(socket);
     _socketSubscription = socket.listen(
       (data) => _onData(token, data),
-      onDone: () => _onClosed(token),
-      onError: (Object _) => _onClosed(token),
+      onDone: () {
+        if (!_alive(token)) return;
+        final code = socket.closeCode;
+        final reason = socket.closeReason;
+        _record(
+          ConnectionEventKind.streamClosed,
+          'closed by the other side'
+          '${code == null ? '' : ' (code $code${reason == null || reason.isEmpty ? '' : ', $reason'})'}; '
+          '${_streamFacts()}',
+        );
+        _onClosed(token);
+      },
+      onError: (Object error) {
+        if (!_alive(token)) return;
+        _record(ConnectionEventKind.streamError, '$error; ${_streamFacts()}');
+        _onClosed(token);
+      },
     );
     _staleTimer = clock.periodic(const Duration(seconds: 1), (_) {
-      if (_tracker.isStale) _onClosed(token);
+      final now = clock.now();
+      final late = now.difference(_lastTickAt ?? now);
+      if (_tracker.isStale) {
+        if (late >= const Duration(seconds: 2)) {
+          // This tick came far later than a second: the app itself did not
+          // run (a busy screen), so frames may be waiting unread. That says
+          // nothing about the sim. Give the stream a fresh window.
+          _record(
+            ConnectionEventKind.appBusy,
+            'the app did not run for ${_seconds(late)}; the stream was not '
+            'blamed; ${_streamFacts()}',
+          );
+          _tracker.onFrame();
+        } else {
+          _record(
+            ConnectionEventKind.streamStale,
+            'no frame for ${_seconds(now.difference(_lastFrameAt ?? now))}; '
+            '${_streamFacts()}',
+          );
+          _onClosed(token);
+        }
+      }
+      _lastTickAt = now;
     });
   }
+
+  /// How long the open stream has been up, how many frames it carried and
+  /// the longest silence between two of them.
+  String _streamFacts() {
+    final now = clock.now();
+    final opened = _openedAt;
+    final open = opened == null
+        ? 'not open'
+        : 'open ${_seconds(now.difference(opened))}';
+    return '$open, $_frames frames, longest gap ${_seconds(_longestGap)}';
+  }
+
+  static String _seconds(Duration d) =>
+      '${(d.inMilliseconds / 1000).toStringAsFixed(1)} s';
+
+  /// Adds an entry to the connection log. The same entry again in a row only
+  /// counts up, so a retry loop does not push everything else out.
+  void _record(ConnectionEventKind kind, String detail) {
+    final now = clock.now();
+    final last = _events.isEmpty ? null : _events.last;
+    if (last != null && last.kind == kind && last.detail == detail) {
+      _events[_events.length - 1] = last.repeated(now);
+    } else {
+      _events.add(ConnectionEvent(at: now, kind: kind, detail: detail));
+      if (_events.length > _maxEvents) _events.removeAt(0);
+    }
+    developer.log('${kind.name}: $detail', name: 'flightsim_aide.connection');
+    // In a debug build the line also goes to the `flutter run` console, which
+    // does not always show `developer.log`.
+    assert(() {
+      // ignore: avoid_print
+      print('flightsim_aide.connection ${kind.name}: $detail');
+      return true;
+    }());
+  }
+
+  @override
+  List<ConnectionEvent> get connectionEvents => List.unmodifiable(_events);
 
   /// Probes every port in parallel. Returns the first valid answer with its
   /// port, or null when none answered (also when all timed out).
@@ -507,6 +617,14 @@ class FlightSimConnectionService implements FlightSimService {
     final frame = decodeFrame(data);
     if (frame == null) return;
     _tracker.onFrame();
+    final arrived = clock.now();
+    final before = _lastFrameAt;
+    if (before != null) {
+      final gap = arrived.difference(before);
+      if (gap > _longestGap) _longestGap = gap;
+    }
+    _lastFrameAt = arrived;
+    _frames++;
     if (!_streamUp) {
       _failures = 0;
       _setStreamUp(true);
@@ -613,6 +731,20 @@ class FlightSimConnectionService implements FlightSimService {
   void _setStreamUp(bool up) {
     if (_streamUp == up || _disposed) return;
     _streamUp = up;
+    final now = clock.now();
+    if (!up) {
+      _downAt = now;
+    } else {
+      final down = _downAt;
+      _downAt = null;
+      if (down != null) {
+        _record(
+          ConnectionEventKind.streamUp,
+          'frames again ${_seconds(now.difference(down))} after the stream '
+          'went down',
+        );
+      }
+    }
     _connected.add(up);
   }
 

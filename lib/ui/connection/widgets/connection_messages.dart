@@ -1,4 +1,5 @@
 import '../../../domain/models/aircraft/aircraft_identity.dart';
+import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
 import '../../../domain/models/flight_sim/simulator.dart';
 import '../cubit/connection_state.dart';
@@ -169,6 +170,37 @@ const selectConnectionHeadline = 'Select Connection';
 
 const _progressKept = 'Your progress is kept.';
 
+/// The connection log as the Details section shows it: one line per entry,
+/// oldest first, with the time, what happened and what was known then.
+String connectionLogText(List<ConnectionEvent> events) {
+  if (events.isEmpty) {
+    return 'Nothing has been recorded yet in this run of the app.';
+  }
+  return [
+    for (final e in events)
+      '${_clockSeconds(e.at)}  ${_kindLabel(e.kind)}'
+          '${e.repeats > 1 ? ' x${e.repeats}' : ''}\n    ${e.detail}',
+  ].join('\n');
+}
+
+String _kindLabel(ConnectionEventKind kind) => switch (kind) {
+  ConnectionEventKind.streamStale => 'Stream silent',
+  ConnectionEventKind.streamClosed => 'Stream closed',
+  ConnectionEventKind.streamError => 'Stream error',
+  ConnectionEventKind.probeFailed => 'Plugin did not answer',
+  ConnectionEventKind.connectFailed => 'Stream did not open',
+  ConnectionEventKind.appPaused => 'App in the background',
+  ConnectionEventKind.appResumed => 'App back in the foreground',
+  ConnectionEventKind.appBusy => 'App was busy',
+  ConnectionEventKind.streamUp => 'Stream back',
+};
+
+String _clockSeconds(DateTime time) {
+  final local = time.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
+}
+
 String _clockTime(DateTime time) {
   final local = time.toLocal();
   String two(int n) => n.toString().padLeft(2, '0');
@@ -235,8 +267,10 @@ ConnectionMessage messageFor(ConnectionViewState state) => switch (state) {
         : '${_simulatorOf(state.computer).displayName} is not responding. Last seen ${_clockTime(lastSeen)}. '
               'Retrying...',
     detail: _progressKept,
+    spinning: true,
     offersRetry: true,
     offersManualIp: true,
+    offersDetails: true,
   ),
   LinkVersionMismatch(:final found, :final required) => ConnectionMessage(
     headline: 'Update the plugin to continue.',

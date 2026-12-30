@@ -1,4 +1,5 @@
 import '../../../domain/models/aircraft/aircraft_identity.dart';
+import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/connection_status.dart';
 import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
@@ -28,6 +29,10 @@ abstract class FlightSimRepository {
 
   /// Whether the aircraft is on the ground, or null when not known.
   bool? get onGround;
+
+  /// What cost the link its plugin lately, newest last (see the Details
+  /// section of the connection panel). Empty when nothing happened.
+  List<ConnectionEvent> get connectionEvents;
 
   /// The plugin's run id (it changes when X-Plane is restarted), or null when
   /// not known.
