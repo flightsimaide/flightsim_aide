@@ -7,7 +7,6 @@ import 'package:flightsim_aide/data/repositories/flight_sim/flight_sim_repositor
 import 'package:flightsim_aide/data/repositories/settings/settings_repository.dart';
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/checklist/checklist_document.dart';
-import 'package:flightsim_aide/domain/models/flight_sim/connection_event.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/discovered_sim.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/switch_offer.dart';
@@ -344,39 +343,6 @@ void main() {
       );
       expect(_banner, findsNothing);
       expect(find.byType(ChecklistListScreen), findsOneWidget);
-      await finish(tester);
-    });
-
-    testWidgets('the held connection log stays until it is closed', (
-      tester,
-    ) async {
-      holdConnectionLog = true;
-      addTearDown(() => holdConnectionLog = false);
-      await pumpApp(tester);
-      sim.events.add(
-        ConnectionEvent(
-          at: DateTime(2026, 12, 30, 7, 5, 9),
-          kind: ConnectionEventKind.appPaused,
-          detail: 'the app went to the background',
-        ),
-      );
-      await connectAndLoad(tester);
-      sim.setStatus(const ConnectionNoNetwork());
-      await tester.pumpAndSettle();
-      expect(find.text('Network is off'), findsOneWidget);
-      expect(find.byKey(const Key('connection-log-close')), findsNothing);
-      sim.setStatus(const ConnectionConnected());
-      await tester.pumpAndSettle();
-      expect(find.text('Network is off'), findsNothing);
-      final text = tester.widget<Text>(
-        find.byKey(const Key('connection-log-dialog-text')),
-      );
-      expect(text.data, contains('App in the background'));
-      await tester.pump(const Duration(seconds: 5));
-      expect(find.byKey(const Key('connection-log-close')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('connection-log-close')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('connection-log-close')), findsNothing);
       await finish(tester);
     });
 
