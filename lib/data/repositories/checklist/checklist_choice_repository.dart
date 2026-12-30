@@ -37,10 +37,7 @@ class ChecklistChoiceRepositoryRemote implements ChecklistChoiceRepository {
   final CompanionPluginService companion;
 
   PluginEndpoint? get _endpoint {
-    final session = sessions.current;
-    return session == null
-        ? null
-        : PluginEndpoint(host: session.host, port: session.port);
+    return sessions.current?.endpoint;
   }
 
   @override

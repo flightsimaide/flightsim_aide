@@ -20,6 +20,11 @@ struct HelloInfo {
   int maxSubscriptions = 0;
   /// Whether clients may write right now: 1 yes, 0 no, -1 this companion cannot write (field left out).
   int writes = -1;
+  /// Pairing (D-118): 1 the request carried a valid token, 0 it did not, -1 this companion does not pair (fields left out).
+  int paired = -1;
+  /// What the token allows: `read` or `write`; empty when not paired.
+  std::string access;
+  std::string installId;
 };
 
 /// Fields of GET /v1/aircraft (section 4). The three checklist fields are

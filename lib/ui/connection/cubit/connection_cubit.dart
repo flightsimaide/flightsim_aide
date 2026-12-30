@@ -192,6 +192,9 @@ class ConnectionCubit extends Cubit<ConnectionViewState> {
   /// Starts the search and connection over.
   Future<void> retry() => _flightSim.retry();
 
+  /// Asks the user of the sim again to let this device in.
+  Future<Result<void>> pair() => _flightSim.pair();
+
   /// Closes the connection while the app is in the background.
   Future<void> pauseLink() => _flightSim.pause();
 
@@ -253,6 +256,8 @@ class ConnectionCubit extends Cubit<ConnectionViewState> {
         );
       case ConnectionPluginVersionMismatch(:final found, :final required):
         return LinkVersionMismatch(found: found, required: required);
+      case ConnectionPairingNeeded(:final phase):
+        return LinkPairingNeeded(phase: phase);
       case ConnectionConnected():
         final live = _flightSim.currentAircraft;
         if (live == null) {

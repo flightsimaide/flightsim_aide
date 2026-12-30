@@ -27,6 +27,9 @@ enum ConnectionEventKind {
   /// the stream.
   appBusy,
 
+  /// The plugin only serves paired devices and this one is not paired.
+  pairingNeeded,
+
   /// The first frame arrived again after the stream had been down.
   streamUp,
 }

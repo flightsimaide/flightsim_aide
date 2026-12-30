@@ -1,4 +1,5 @@
 import '../../../domain/models/flight_sim/connection_event.dart';
+import '../../../utils/result.dart';
 import 'model/plugin_endpoint.dart';
 import 'model/raw_hello.dart';
 import 'model/raw_signal_message.dart';
@@ -67,6 +68,11 @@ abstract class FlightSimService implements SignalSource {
     String name, {
     CommandPhase phase = CommandPhase.once,
   });
+
+  /// Pairs this device with the plugin that answered (`PROTOCOL.md` section
+  /// 14), keeps the token and reconnects. Never throws: [PairingClosed] when
+  /// the plugin's window is closed, [PluginUnreachable] when it did not answer.
+  Future<Result<void>> pair();
 
   /// Finds the plugin on [sim], opens the stream and keeps it open, retrying
   /// with back-off. Completes after the first attempt.

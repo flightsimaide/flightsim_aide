@@ -48,8 +48,8 @@ class _ChecklistSettingsView extends StatelessWidget {
                 'with caution. The option not only unchecks the checklist '
                 'item, but reverses the state of X-Plane, like turning off '
                 'the APU or a generator. Leave this option off if you only '
-                'want to undo a checklist item. Needs Allow writes in the '
-                'X-Plane plugin.',
+                'want to undo a checklist item. Needs Read and modify '
+                'access for this device in X-Plane.',
               ),
               value: settings.undoOnUntick,
               onChanged: cubit.setUndoOnUntick,

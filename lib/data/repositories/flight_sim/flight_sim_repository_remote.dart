@@ -429,6 +429,9 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
       flightSim.writesAllowed == true && current is ConnectionConnected;
 
   @override
+  Future<Result<void>> pair() => flightSim.pair();
+
+  @override
   Future<Result<void>> setDataref(String name, num value) async {
     final result = await flightSim.setDataref(name, value);
     return switch (result) {
@@ -743,6 +746,9 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
         found: mismatch.found,
         required: mismatch.required,
       );
+    }
+    if (state is PluginStatePairingNeeded) {
+      return ConnectionPairingNeeded(phase: state.phase);
     }
     if (flightSim.isStreamConnected && state is PluginStateReady) {
       return const ConnectionConnected();

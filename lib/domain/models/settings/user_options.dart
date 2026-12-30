@@ -89,8 +89,8 @@ class UserOptions extends Equatable {
   static const voiceChallengesOption = BoolOption('voice_challenges', false);
 
   /// Whether unticking an item puts back the datarefs that made its condition
-  /// true (D-113). Off by default: it writes to the sim, which also needs the
-  /// plugin's Allow writes switch.
+  /// true (D-113). Off by default: it writes to the sim, which also needs Read
+  /// and modify access for this device in X-Plane's Devices window.
   static const undoOnUntickOption = BoolOption('undo_on_untick', false);
 
   /// Whether expanded details (the training text under an item, D-116) are

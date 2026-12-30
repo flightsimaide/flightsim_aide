@@ -54,6 +54,7 @@ void main() {
       InvalidManualIp() => 'ip',
       SpeechUnavailable() => 'speech',
       SimWriteRefused() => 'write',
+      PairingRequired() => 'pairingRequired',
     };
     expect(name(PluginUnreachable()), 'unreachable');
   });

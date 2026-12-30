@@ -5,6 +5,7 @@ import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_event.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/discovered_sim.dart';
+import 'package:flightsim_aide/domain/models/flight_sim/pairing_phase.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/simulator.dart';
 import 'package:flightsim_aide/ui/connection/cubit/connection_cubit.dart';
 import 'package:flightsim_aide/ui/connection/cubit/connection_state.dart';
@@ -379,6 +380,34 @@ void main() {
       for (final label in ['Retry', 'Enter IP address', 'Details']) {
         expect(find.text(label), findsOneWidget, reason: label);
       }
+    });
+
+    testWidgets('a plugin that wants approval says to answer in X-Plane', (
+      tester,
+    ) async {
+      await pumpPanel(tester);
+      sim.setStatus(const ConnectionPairingNeeded(phase: PairingPhase.waiting));
+      await settle(tester);
+      expect(find.text('Waiting for approval in X-Plane.'), findsOneWidget);
+      expect(find.textContaining('Read and modify'), findsOneWidget);
+      expect(find.byKey(const Key('pair-button')), findsNothing);
+    });
+
+    testWidgets('denied or lapsed: an Ask again button asks the link', (
+      tester,
+    ) async {
+      await pumpPanel(tester);
+      sim.setStatus(const ConnectionPairingNeeded(phase: PairingPhase.denied));
+      await settle(tester);
+      expect(find.text('X-Plane did not let this device in.'), findsOneWidget);
+      expect(find.text('Ask again'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pair-button')));
+      await settle(tester);
+      expect(sim.pairCalls, 1);
+      sim.setStatus(const ConnectionPairingNeeded(phase: PairingPhase.expired));
+      await settle(tester);
+      expect(find.text('Nobody answered in X-Plane.'), findsOneWidget);
+      expect(find.byKey(const Key('pair-button')), findsOneWidget);
     });
 
     testWidgets('a plugin too old has Retry and Details, no Enter IP address', (

@@ -64,6 +64,18 @@ class FlightSimRepositoryLocal implements FlightSimRepository {
   @override
   bool get writesAllowed => writes;
 
+  /// How many times [pair] was called.
+  int pairCalls = 0;
+
+  /// What [pair] answers.
+  Result<void> pairResult = const Ok(null);
+
+  @override
+  Future<Result<void>> pair() async {
+    pairCalls++;
+    return pairResult;
+  }
+
   @override
   Future<Result<void>> setDataref(String name, num value) async {
     sets.add((name, value));

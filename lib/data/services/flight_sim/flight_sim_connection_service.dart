@@ -5,14 +5,18 @@ import 'dart:math';
 
 import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/dataref.dart';
+import '../../../domain/models/flight_sim/pairing_phase.dart';
 import '../../../utils/app_exception.dart';
 import '../../../utils/clock.dart';
 import '../../../utils/result.dart';
+import '../local/device_identity_service.dart';
+import '../local/pairing_token_service.dart';
 import 'companion_plugin_service.dart';
 import 'flight_sim_service.dart';
 import 'model/plugin_endpoint.dart';
 import 'model/raw_frame.dart';
 import 'model/raw_hello.dart';
+import 'model/raw_pairing.dart';
 import 'model/raw_signal_message.dart';
 import 'model/signal_spec.dart';
 import 'model/sim_endpoint.dart';
@@ -34,7 +38,10 @@ const defaultPluginPorts = [
 ];
 
 /// Opens a WebSocket; injected so tests can count and fail attempts.
-typedef WebSocketConnector = Future<WebSocket> Function(Uri uri);
+typedef WebSocketConnector = Future<WebSocket> Function(
+  Uri uri, {
+  Map<String, String>? headers,
+});
 
 /// Wait before the 1st, 2nd and later reconnect attempts.
 const _backoff = [
@@ -57,9 +64,13 @@ class FlightSimConnectionService implements FlightSimService {
     this.ports = defaultPluginPorts,
     this.signalSpecs = defaultSignals,
     this.probeTimeout = const Duration(seconds: 1),
+    this.tokens,
+    this.identity,
     WebSocketConnector? connectWebSocket,
   }) : _connectWebSocket =
-           connectWebSocket ?? ((uri) => WebSocket.connect(uri.toString())),
+           connectWebSocket ??
+           ((uri, {headers}) =>
+               WebSocket.connect(uri.toString(), headers: headers)),
        _tracker = PluginStateTracker(clock: clock);
 
   /// The HTTP side, used for the hello probe.
@@ -70,6 +81,13 @@ class FlightSimConnectionService implements FlightSimService {
 
   /// The ports to probe.
   final List<int> ports;
+
+  /// Where the pairing tokens are kept. Null: this device never pairs.
+  final PairingTokenService? tokens;
+
+  /// What this device calls itself when it asks to be let in: its model and
+  /// system. Null: a plain name.
+  final DeviceIdentityService? identity;
 
   /// The signals to subscribe; the list index is the subscription id.
   final List<SignalSpec> signalSpecs;
@@ -446,16 +464,55 @@ class FlightSimConnectionService implements FlightSimService {
       _scheduleRetry();
       return;
     }
-    final (port, hello) = found;
+    final (port, probed) = found;
+    var hello = probed;
     _notDetectedTimer?.cancel();
+    final installId = hello.installId;
+    final authToken = installId == null
+        ? null
+        : await tokens?.tokenFor(installId);
+    if (!_alive(token)) return;
+    if (hello.needsApproval && authToken == null) {
+      _needsPairing(host, port, hello, token);
+      return;
+    }
+    if (hello.needsApproval && authToken != null) {
+      // The probe carries no token: ask again with it, to learn what it may do.
+      final mine = await companion.getHello(host, port, token: authToken);
+      if (!_alive(token)) return;
+      if (mine case Ok(:final value)) hello = value;
+      if (hello.paired == false) {
+        // The user forgot this device on the sim's side.
+        if (installId != null) await tokens?.forget(installId);
+        if (_alive(token)) _needsPairing(host, port, hello, token);
+        return;
+      }
+    }
     _publishState();
     if (_state is PluginStateVersionMismatch) return;
     final WebSocket socket;
     try {
       socket = await _connectWebSocket(
         Uri(scheme: 'ws', host: host, port: port, path: hello.streamPath),
+        headers: authToken == null
+            ? null
+            : PluginEndpoint(
+                host: host,
+                port: port,
+                token: authToken,
+              ).authHeaders,
       );
     } on Object catch (error) {
+      if (_alive(token) &&
+          hello.needsApproval &&
+          installId != null &&
+          authToken != null &&
+          await _tokenRefused(host, port, authToken)) {
+        // The plugin forgot this device (or its list was cleared).
+        await tokens?.forget(installId);
+        if (_alive(token)) _needsPairing(host, port, hello, token);
+        return;
+      }
       if (_alive(token)) {
         _record(
           ConnectionEventKind.connectFailed,
@@ -470,7 +527,7 @@ class FlightSimConnectionService implements FlightSimService {
       unawaited(socket.close().then((_) {}, onError: (Object _) {}));
       return;
     }
-    _pluginEndpoint = PluginEndpoint(host: host, port: port);
+    _pluginEndpoint = PluginEndpoint(host: host, port: port, token: authToken);
     _runId = hello.runId;
     _simKind = hello.simKind;
     _subscriptionLimit = hello.maxSubscriptions;
@@ -704,6 +761,148 @@ class FlightSimConnectionService implements FlightSimService {
     _scheduleRetry();
   }
 
+  PluginStatePairingNeeded? get _pairingTarget => switch (_state) {
+    final PluginStatePairingNeeded needed => needed,
+    _ => null,
+  };
+
+  String? _pairingHost;
+  Timer? _pairTimer;
+
+  /// How often the app asks whether the user of the sim has answered.
+  static const _pairPollEvery = Duration(seconds: 2);
+
+  void _needsPairing(String host, int port, RawHello hello, int session) {
+    _pairingHost = host;
+    _record(
+      ConnectionEventKind.pairingNeeded,
+      'the plugin on port $port only serves approved devices; asking the '
+      'user of the sim to let this device in',
+    );
+    _setPairingPhase(port, hello.installId ?? '', PairingPhase.waiting);
+    unawaited(_askToPair(session));
+  }
+
+  void _setPairingPhase(int port, String installId, PairingPhase phase) {
+    _tracker.pairingNeeded(port, installId, phase);
+    _publishState();
+  }
+
+  Future<void> _askToPair(int session) async {
+    final target = _pairingTarget;
+    final host = _pairingHost;
+    if (target == null || host == null) return;
+    final who =
+        await identity?.read() ??
+        DeviceIdentity(
+          name: 'FlightSim Aide on ${Platform.operatingSystem}',
+          details: '',
+        );
+    if (!_alive(session)) return;
+    final answer = await companion.askToPair(
+      host,
+      target.port,
+      name: who.name,
+      details: who.details,
+    );
+    if (!_alive(session)) return;
+    await _onPairAnswer(
+      session,
+      target,
+      answer,
+      () => unawaited(_askToPair(session)),
+    );
+  }
+
+  Future<void> _pollPairing(int session, String requestId) async {
+    final target = _pairingTarget;
+    final host = _pairingHost;
+    if (target == null || host == null || !_alive(session)) return;
+    final answer = await companion.pollPairing(host, target.port, requestId);
+    if (!_alive(session)) return;
+    await _onPairAnswer(
+      session,
+      target,
+      answer,
+      () => unawaited(_pollPairing(session, requestId)),
+    );
+  }
+
+  Future<void> _onPairAnswer(
+    int session,
+    PluginStatePairingNeeded target,
+    Result<RawPairAnswer> answer,
+    void Function() again,
+  ) async {
+    _pairTimer?.cancel();
+    _pairTimer = null;
+    switch (answer) {
+      case Error(:final error):
+        // Ask or poll the same step again; starting the whole attempt over
+        // would lose the request the user may be answering right now.
+        _record(
+          ConnectionEventKind.connectFailed,
+          'asking the user of the sim did not get through (${error.message}); trying again',
+        );
+        _pairTimer = clock.timer(_pairPollEvery, again);
+      case Ok(:final value):
+        switch (value) {
+          case RawPairPending(:final requestId):
+            _pairTimer = clock.timer(
+              _pairPollEvery,
+              () => unawaited(_pollPairing(session, requestId)),
+            );
+          case RawPairApproved(:final token):
+            await tokens?.save(target.installId, token);
+            if (!_alive(session)) return;
+            _record(
+              ConnectionEventKind.pairingNeeded,
+              'the user of the sim approved this device',
+            );
+            unawaited(_attempt());
+          case RawPairDenied():
+            _setPairingPhase(
+              target.port,
+              target.installId,
+              PairingPhase.denied,
+            );
+          case RawPairExpired():
+            _setPairingPhase(
+              target.port,
+              target.installId,
+              PairingPhase.expired,
+            );
+          case RawPairBusy():
+            // Other devices wait for an answer: try again shortly.
+            _pairTimer = clock.timer(
+              const Duration(seconds: 5),
+              () => unawaited(_askToPair(session)),
+            );
+        }
+    }
+  }
+
+  /// Whether the plugin answers 401 to this token on a plain request.
+  Future<bool> _tokenRefused(String host, int port, String token) async {
+    final result = await companion.checkAccess(
+      PluginEndpoint(host: host, port: port, token: token),
+    );
+    return result is Error<void> && result.error is PairingRequired;
+  }
+
+  @override
+  Future<Result<void>> pair() async {
+    final target = _pairingTarget;
+    if (target == null || _disposed || _paused) {
+      return Error(PluginUnreachable());
+    }
+    _pairTimer?.cancel();
+    _pairTimer = null;
+    _setPairingPhase(target.port, target.installId, PairingPhase.waiting);
+    unawaited(_askToPair(_session));
+    return const Ok(null);
+  }
+
   void _scheduleRetry() {
     _retryTimer?.cancel();
     final delay =
@@ -753,6 +952,8 @@ class FlightSimConnectionService implements FlightSimService {
     _session++;
     _retryTimer?.cancel();
     _retryTimer = null;
+    _pairTimer?.cancel();
+    _pairTimer = null;
     _notDetectedTimer?.cancel();
     _notDetectedTimer = null;
     await _closeSocket();

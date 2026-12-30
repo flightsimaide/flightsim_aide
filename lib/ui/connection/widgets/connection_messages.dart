@@ -1,6 +1,7 @@
 import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
+import '../../../domain/models/flight_sim/pairing_phase.dart';
 import '../../../domain/models/flight_sim/simulator.dart';
 import '../cubit/connection_state.dart';
 
@@ -50,6 +51,7 @@ class ConnectionMessage {
     required this.headline,
     this.detail = '',
     this.offersRetry = false,
+    this.offersPair = false,
     this.offersManualIp = false,
     this.offersDetails = false,
     this.offersCancel = false,
@@ -71,6 +73,9 @@ class ConnectionMessage {
 
   /// Whether a Retry action fits.
   final bool offersRetry;
+
+  /// Whether a Pair action fits.
+  final bool offersPair;
 
   /// Whether entering an IP address fits.
   final bool offersManualIp;
@@ -192,6 +197,7 @@ String _kindLabel(ConnectionEventKind kind) => switch (kind) {
   ConnectionEventKind.appPaused => 'App in the background',
   ConnectionEventKind.appResumed => 'App back in the foreground',
   ConnectionEventKind.appBusy => 'App was busy',
+  ConnectionEventKind.pairingNeeded => 'Approval needed',
   ConnectionEventKind.streamUp => 'Stream back',
 };
 
@@ -272,6 +278,34 @@ ConnectionMessage messageFor(ConnectionViewState state) => switch (state) {
     offersManualIp: true,
     offersDetails: true,
   ),
+  LinkPairingNeeded(:final phase) => switch (phase) {
+    PairingPhase.waiting => const ConnectionMessage(
+      headline: 'Waiting for approval in X-Plane.',
+      detail:
+          'A window in X-Plane asks whether to let this device in. Choose '
+          'Read only, or Read and modify for the first officer. Your '
+          'progress is kept.',
+      spinning: true,
+      offersDetails: true,
+    ),
+    PairingPhase.denied => const ConnectionMessage(
+      headline: 'X-Plane did not let this device in.',
+      detail:
+          'To change that, choose Plugins > FlightSim Aide > Devices in '
+          'X-Plane. This device can ask again after a few minutes. Your '
+          'progress is kept.',
+      offersPair: true,
+      offersDetails: true,
+    ),
+    PairingPhase.expired => const ConnectionMessage(
+      headline: 'Nobody answered in X-Plane.',
+      detail:
+          'The request lapsed after 2 minutes. Press Ask again and answer '
+          'in the window in X-Plane. Your progress is kept.',
+      offersPair: true,
+      offersDetails: true,
+    ),
+  },
   LinkVersionMismatch(:final found, :final required) => ConnectionMessage(
     headline: 'Update the plugin to continue.',
     detail:

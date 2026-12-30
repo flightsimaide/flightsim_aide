@@ -557,3 +557,39 @@ TEST_CASE("a connection the address filter refuses is counted") {
   CHECK(diag.statusText("", "").find("is not allowed to connect") != std::string::npos);
   server->stop();
 }
+
+TEST_CASE("pairing over a real socket: no token is refused, the stream and http need a paired token") {
+  Cache cache;
+  cache.update(cessna());
+  cache.setGeneration(12);
+  FakeSource source;
+  int64_t now = 1000;
+  Pairing pairing([&now] { return now; });
+  const PairOutcome ask = pairing.request("Tab", "", "127.0.0.1");
+  REQUIRE(pairing.approve(ask.requestId, Access::read));
+  const PairOutcome device = pairing.poll(ask.requestId);
+  REQUIRE(device.state == PairOutcome::State::approved);
+  ServerConfig config;
+  config.bindAddress = "127.0.0.1";
+  config.pairing = &pairing;
+  std::string error;
+  auto server = Server::start(config, cache, &error);
+  REQUIRE_MESSAGE(server != nullptr, error);
+  TickThread ticker(*server, source, 10ms);
+
+  CHECK(httpGet(server->port(), "/v1/hello").status == 200);
+  const HttpResult plain = httpGet(server->port(), "/v1/aircraft");
+  CHECK(plain.status == 401);
+  CHECK(plain.body.find("\"error\":\"unauthorized\"") != std::string::npos);
+  const std::string auth = "Authorization: Bearer " + device.token + "\r\n";
+  CHECK(httpGet(server->port(), "/v1/aircraft", auth).status == 200);
+  CHECK(httpGet(server->port(), "/v1/aircraft", "Authorization: Bearer " + std::string(32, '0') + "\r\n").status == 401);
+
+  const std::string upgrade =
+      "Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+      "Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nConnection: Upgrade\r\n";
+  CHECK(httpGet(server->port(), "/v1/stream", upgrade).status == 401);
+  CHECK(httpGet(server->port(), "/v1/stream", upgrade + auth).status == 101);
+  ticker.stop();
+  server->stop();
+}

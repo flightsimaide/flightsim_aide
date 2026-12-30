@@ -16,16 +16,18 @@
 #include "XPLMUtilities.h"
 #include "aircraft_checklists.h"
 #include "aircraft_info.h"
+#include "device_window.h"
 #include "cache.h"
 #include "checklist_watcher.h"
 #include "diagnostics.h"
 #include "loop_timer.h"
 #include "network_info.h"
+#include "pairing.h"
+#include "pairing_file.h"
 #include "server_lifecycle.h"
 #include "status_file.h"
 #include "value_source_xplm.h"
 #include "version.h"
-#include "writes_setting.h"
 
 #if IBM
 #define XCL_API extern "C" __declspec(dllexport)
@@ -56,11 +58,12 @@ bool gDirty = true;
 // A new aircraft was loaded: bump the generation once the cache holds its data.
 bool gBumpPending = false;
 int64_t gLastHousekeepingMs = 0;
-// Whether clients may write (the Plugins menu, "Allow writes"). Off at the start
-// unless the saved choice says on; not owned by the server.
-std::atomic<bool> gWritesAllowed{false};
-std::string gWritesFile;
+// This plugin can write; which device may is decided per device (D-118). Not owned by the server.
+std::atomic<bool> gCanWrite{true};
 XPLMMenuID gMenu = nullptr;
+// Which devices may use the plugin, and what each may do (D-118): saved next to X-Plane's preferences.
+std::string gPairFile;
+uint64_t gPairSavedAt = 0;
 // Picked once when X-Plane loads the plugin, so it changes with each X-Plane run.
 std::string gRunId;
 
@@ -70,6 +73,8 @@ int64_t nowMs() {
 }
 
 void logLine(const std::string& s) { XPLMDebugString(("flightsim_aide: " + s + "\n").c_str()); }
+
+flightsim_aide::Pairing gPairing(nowMs);
 
 // What the server sees on the network (D-110). Its lines go to Log.txt.
 flightsim_aide::Diagnostics gDiag(logLine);
@@ -116,7 +121,7 @@ std::string localTimeText() {
 
 std::string statusText() {
   const std::string header = std::string("FlightSim Aide ") + flightsim_aide::pluginVersion() + ", run " + gRunId +
-                             ", writes " + (gWritesAllowed.load() ? "allowed" : "off");
+                             ", " + std::to_string(gPairing.deviceCount()) + " allowed device(s)";
   return gDiag.statusText(header + "\nas of " + localTimeText() + " (the \"ago\" times below are as of then)", gAdaptersText);
 }
 
@@ -139,8 +144,9 @@ void startServer() {
   config.pluginVersion = flightsim_aide::pluginVersion();
   config.runId = gRunId;
   config.choice = gChecklists.get();
-  config.writesAllowed = &gWritesAllowed;
+  config.writesAllowed = &gCanWrite;
   config.diagnostics = &gDiag;
+  config.pairing = &gPairing;
   gServer = std::make_unique<flightsim_aide::ServerLifecycle>(gCache, config);
   if (gServer->start()) {
     logLine("listening on port " + std::to_string(gServer->port()));
@@ -178,11 +184,27 @@ void rebuildCache() {
 }
 
 // Menu items, in order: the value is the item's number plus one.
-constexpr intptr_t kMenuWrites = 1;
+constexpr intptr_t kMenuDevices = 1;
 constexpr intptr_t kMenuShowStatus = 2;
 constexpr intptr_t kMenuVerbose = 3;
 constexpr intptr_t kMenuRestart = 4;
 constexpr intptr_t kMenuReset = 5;
+
+// Saves the paired devices when something changed.
+void savePairingIfChanged() {
+  const uint64_t changes = gPairing.changeCount();
+  if (changes == gPairSavedAt || gPairFile.empty()) return;
+  gPairSavedAt = changes;
+  if (!flightsim_aide::savePairingText(gPairFile, gPairing.serialize())) {
+    logLine("could not save the paired devices to " + gPairFile);
+  }
+}
+
+// Opens the device window for a new request and saves the devices after a change.
+void syncPairing() {
+  flightsim_aide::DeviceWindow::tick();
+  savePairingIfChanged();
+}
 
 void menuHandler(void*, void* item) {
   const intptr_t which = reinterpret_cast<intptr_t>(item);
@@ -220,15 +242,10 @@ void menuHandler(void*, void* item) {
     writeStatus();
     return;
   }
-  if (which != kMenuWrites) return;
-  const bool allowed = !gWritesAllowed.load();
-  gWritesAllowed.store(allowed);
-  XPLMCheckMenuItem(gMenu, 0, allowed ? xplm_Menu_Checked : xplm_Menu_Unchecked);
-  if (!gWritesFile.empty() && !flightsim_aide::saveWritesSetting(gWritesFile, allowed)) {
-    logLine("could not save the Allow writes choice to " + gWritesFile);
+  if (which == kMenuDevices) {
+    flightsim_aide::DeviceWindow::show();
+    return;
   }
-  logLine(allowed ? "writes are allowed: clients may set datarefs and run commands"
-                  : "writes are off");
 }
 
 float flightLoopBody(int64_t now) {
@@ -258,6 +275,7 @@ float flightLoopBody(int64_t now) {
     gLastStatusFileMs = now;
     writeStatus();
   }
+  syncPairing();
   if (gServer) gServer->tick(gSource);
   return -1.0f;  // every frame; the hub paces each subscription itself
 }
@@ -297,23 +315,28 @@ XCL_API int XPluginStart(char* name, char* sig, char* desc) {
       book.resize(cut + 1);
       book += flightsim_aide::AircraftChecklists::bookFileName();
       gChecklists = std::make_unique<flightsim_aide::AircraftChecklists>(gCache, book, logLine);
-      gWritesFile = book.substr(0, cut + 1) + flightsim_aide::writesSettingFileName();
-      gWritesAllowed.store(flightsim_aide::loadWritesSetting(gWritesFile));
       gStatusFile = book.substr(0, cut + 1) + flightsim_aide::statusFileName();
       gDiagSettingFile = book.substr(0, cut + 1) + flightsim_aide::diagSettingFileName();
       gDiag.setVerbose(flightsim_aide::loadVerboseSetting(gDiagSettingFile));
+      gPairFile = book.substr(0, cut + 1) + flightsim_aide::pairingFileName();
+      gPairing.load(flightsim_aide::loadPairingText(gPairFile));
+      gPairSavedAt = gPairing.changeCount();
+      // A first run has no file yet: keep the install id so the app's token stays filed under it.
+      if (flightsim_aide::loadPairingText(gPairFile).empty()) {
+        flightsim_aide::savePairingText(gPairFile, gPairing.serialize());
+      }
     }
   }
   {
     const int slot = XPLMAppendMenuItem(XPLMFindPluginsMenu(), "FlightSim Aide", nullptr, 1);
     gMenu = XPLMCreateMenu("FlightSim Aide", XPLMFindPluginsMenu(), slot, menuHandler, nullptr);
-    XPLMAppendMenuItem(gMenu, "Allow writes", reinterpret_cast<void*>(static_cast<intptr_t>(1)), 1);
-    XPLMCheckMenuItem(gMenu, 0, gWritesAllowed.load() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    XPLMAppendMenuItem(gMenu, "Devices...", reinterpret_cast<void*>(kMenuDevices), 1);
     XPLMAppendMenuItem(gMenu, "Show status in Log.txt", reinterpret_cast<void*>(kMenuShowStatus), 1);
     XPLMAppendMenuItem(gMenu, "Verbose connection log", reinterpret_cast<void*>(kMenuVerbose), 1);
     XPLMCheckMenuItem(gMenu, 2, gDiag.verbose() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
     XPLMAppendMenuItem(gMenu, "Restart the server", reinterpret_cast<void*>(kMenuRestart), 1);
     XPLMAppendMenuItem(gMenu, "Reset counters", reinterpret_cast<void*>(kMenuReset), 1);
+    flightsim_aide::DeviceWindow::create(&gPairing, logLine);
   }
   XPLMCreateFlightLoop_t fl = {};
   fl.structSize = sizeof(fl);
@@ -325,6 +348,7 @@ XCL_API int XPluginStart(char* name, char* sig, char* desc) {
 }
 
 XCL_API void XPluginStop(void) {
+  flightsim_aide::DeviceWindow::destroy();
   if (gMenu != nullptr) {
     XPLMDestroyMenu(gMenu);
     gMenu = nullptr;

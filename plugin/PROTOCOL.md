@@ -2,7 +2,7 @@
 
 This is the wire contract between the FlightSim Aide app and a simulator companion (the X-Plane plugin in this folder, or any other implementation). The Dart fake (`testing/fakes/plugin/`), the plugin core and the real plugin must all answer the shared cases in `testing/fixtures/protocol/` identically (`tools/protocol_contract.dart`). If this file and the plan disagree, this file is corrected from the fixtures and the plan follows (`Documentation/Plan/PLAN.md` section 5).
 
-Everything is plain `http://` and `ws://` on one TCP port, on a trusted LAN. The simulator is read-only unless the user switches writes on in X-Plane (section 12, plugin 0.15.0). The plugin's own small file of picks is a separate write (`POST /v1/checklist-choice`, section 11): the Microsoft Flight Simulator companion's lookup file and, for X-Plane, the file that remembers which checklist file an aircraft uses. There is no authentication and no TLS.
+Everything is plain `http://` and `ws://` on one TCP port, on a trusted LAN. The simulator is read-only unless the user lets a device modify it in X-Plane (section 12, plugin 0.20.0). The plugin's own small file of picks is a separate write (`POST /v1/checklist-choice`, section 11): the Microsoft Flight Simulator companion's lookup file and, for X-Plane, the file that remembers which checklist file an aircraft uses. There is no TLS. From plugin 0.20.0 every device must be approved by the user in X-Plane first (section 14); the Microsoft Flight Simulator companion has no authentication.
 
 ## 1. Compatibility
 
@@ -31,7 +31,9 @@ The app learns the sim's IP from X-Plane's multicast beacon (or a manual entry),
 | `runId` | string | yes | Random text the plugin picks when X-Plane loads it (16 hex characters). It is the same for the whole X-Plane run and changes when X-Plane is restarted, so the app can tell a restart from a dropped link. A hello without it is a protocol error |
 | `port` | integer | yes | The port that answered (equals the port in the request URL) |
 | `streamPath` | string | yes | Path of the WebSocket stream, `/v1/stream` |
-| `writes` | boolean | no | Whether clients may `set` and `command` right now (section 12): `true` when the user has switched writes on, `false` while they are off. Left out by a companion that cannot write (Microsoft Flight Simulator) and by a plugin older than 0.15.0 |
+| `writes` | boolean | no | Whether this caller may `set` and `command` right now (section 12): `true` when its token has `write` access, `false` for a read-only or unpaired caller. Left out by a companion that cannot write (Microsoft Flight Simulator) and by a plugin older than 0.15.0. Before 0.20.0 it was one switch for every client |
+| `installId` | string | no | 16 hex characters that name this plugin install and never change (they are kept in the plugin's pairing file). The app files its pairing token under it. Left out by a companion that does not pair (Microsoft Flight Simulator) and by a plugin older than 0.19.0 |
+| `pairing` | object | no | Present with `installId`: `paired` (the request carried a token the user approved) and, when it did, `access` (`read` or `write`). Section 14. A plugin from 0.19.0 sent `required` and `open` instead; 0.20.0 always requires approval |
 | `maxSubscriptions` | integer | no | How many subscriptions one stream connection may hold (section 9, "Limits"). Added in plugin 0.12.0. The app uses it to decide how many names of a checklist it can watch; a hello without it, or with a value that is not a whole number above 0, means 128 |
 
 - **Not detected rule.** No valid answer from any port within about 2 s of the sim IP being known is "plugin not detected" (never "not installed": X-Plane still loading looks the same). The app keeps probing.
@@ -291,11 +293,11 @@ The X-Plane plugin answers the same two requests for the files in the loaded air
 - `aircraftPath` does not change with a pick (it stays the `.acf` path). `generation` rises, and `checklistPath`, `checklistModified` and `checklistSize` describe the picked file.
 - `choiceNeeded` is never sent by X-Plane.
 
-## 12. Writes: `set` and `command` (X-Plane, plugin 0.15.0, D-107)
+## 12. Writes: `set` and `command` (X-Plane, plugin 0.15.0, D-107; per device from 0.20.0, D-118)
 
-Until 0.15.0 nothing a client sent changed the simulator. Now a client on the LAN can set a dataref and run a command, but only after the user switches writes on. `protocolVersion` stays 1 (`set` was reserved in section 7 from the start).
+Until 0.15.0 nothing a client sent changed the simulator. Now a client on the LAN can set a dataref and run a command, but only a device the user has given **Read and modify** access (section 14). `protocolVersion` stays 1 (`set` was reserved in section 7 from the start).
 
-**The switch.** X-Plane's **Plugins > FlightSim Aide > Allow writes** menu item, a check mark when on. It is off every time the plugin is first installed; the choice is kept in `flightsim_aide_writes.txt` next to X-Plane's preferences (`allow_writes=1`), so it survives a restart. The hello reports it as `writes` (section 2). The Microsoft Flight Simulator companion has no switch and answers `unsupported`.
+**Who may.** Each device the user approved has `read` or `write` access, which the user sets in X-Plane (section 14) and can change at any time. Only `write` may `set` and `command`. The hello reports the caller's own as `writes` (section 2). There is no switch for everyone any more: plugin 0.19.0 and older had **Allow writes** (D-107), which is gone. The Microsoft Flight Simulator companion cannot write and answers `unsupported`.
 
 **Frames (client to server).** Both need an `id` (an integer, 0 or more); the app uses ids from 1 000 000 up so an error for a write is never taken for a subscription's.
 
@@ -308,19 +310,19 @@ Until 0.15.0 nothing a client sent changed the simulator. Now a client on the LA
 
 | Code | When |
 |---|---|
-| `forbidden` | Writes are off, or the name is in a denied area (below). Answered at once, without a tick, and nothing reaches the simulator |
+| `forbidden` | This device may only read, or the name is in a denied area (below). Answered at once, without a tick, and nothing reaches the simulator |
 | `unknown_name` | The simulator has no such dataref or command, or `name[n]` names something that is not an array |
 | `unsupported` | The dataref cannot be written (read only), or is a whole array or bytes. A companion that cannot write answers every write this way |
 | `bad_request` | A malformed frame |
 | `limit` | More than 20 writes from one client within a second (also when 2 048 commands are waiting) |
 
-**Denied areas.** Even with the switch on, any name that starts with `sim/operation/`, `sim/system/`, `sim/replay/` or `sim/network/` is `forbidden`. Also denied: any name that starts with `CL650/` and ends in `_value` (the Hot Start CL650 keeps each switch's raw state there, and writing it crashes the aircraft's plugin and X-Plane; change a switch with its command). Names are case sensitive, as in X-Plane. Everything else the simulator lets be written is allowed, including `sim/flight_controls/` and the aircraft's own names.
+**Denied areas.** Even with write access, any name that starts with `sim/operation/`, `sim/system/`, `sim/replay/` or `sim/network/` is `forbidden`. Also denied: any name that starts with `CL650/` and ends in `_value` (the Hot Start CL650 keeps each switch's raw state there, and writing it crashes the aircraft's plugin and X-Plane; change a switch with its command). Names are case sensitive, as in X-Plane. Everything else the simulator lets be written is allowed, including `sim/flight_controls/` and the aircraft's own names.
 
-**Order and timing.** Writes run in the order they arrived, before the subscriptions of the same tick are read. A write is checked again when it runs: one that waited while the switch was turned off is `forbidden`.
+**Order and timing.** Writes run in the order they arrived, before the subscriptions of the same tick are read. A write is checked again when it runs: one that waited while the user took the device's write access away is `forbidden`.
 
-**Held commands.** The plugin ends every command a client began and did not end: when its connection closes, and 10 seconds after the `begin`. This also happens when writes have been switched off in the meantime.
+**Held commands.** The plugin ends every command a client began and did not end: when its connection closes, and 10 seconds after the `begin`. This also happens when the device's write access has been taken away in the meantime.
 
-**Safety.** The LAN-only rule of section 3 still applies and there is still no authentication, so anyone on the LAN who can reach the port can write while the switch is on. That is why it starts off.
+**Safety.** Only approved devices reach the plugin at all (section 14), and only the ones the user marked `write` can change the simulator. The token is plain text on the LAN, so this is access control, not encryption.
 
 ## 13. Network diagnostics: `GET /v1/diag` (X-Plane, plugin 0.17.0, D-110)
 
@@ -352,3 +354,32 @@ adapter) and at most every 2 seconds, with an "as of" time; an idle plugin write
 adapter with its IPv4 address and warns when none is up with a LAN address (10.x, 172.16 to 172.31, 192.168), which is
 the usual reason no device can reach the plugin. The menu also has **Verbose connection log** (kept in
 `flightsim_aide_diag.txt`), **Restart the server** (rebinds the port range) and **Reset counters**.
+
+## 14. Pairing and device access: `POST /v1/pair` (X-Plane, plugin 0.20.0, D-118)
+
+The plugin answers only devices the user has approved in X-Plane, and each has an access level. `protocolVersion` stays 1. (Plugin 0.19.0 had an optional pairing window; 0.20.0 replaces it. D-117.)
+
+**Asking.** `POST /v1/pair` with `{"name":"Samsung SM-T380","details":"Android 11"}`. `name` is what the user knows the device by (the app sends the model, such as "Samsung SM-T380" or "iPhone 16"), `details` its system (at most 40 and 60 characters are kept; `|` and control characters are dropped). The plugin adds the address the request came from. The answer:
+
+| Answer | When |
+|---|---|
+| `202 {"status":"pending","requestId":"<16 hex>"}` | The request waits. A window opens in X-Plane with the name, the details, the address and whether it is on the local network. The same name from the same address gets the same `requestId` |
+| `403 {"error":"denied"}` | The user said no to this device; it cannot ask again for 5 minutes |
+| `429 {"error":"too_many"}` | Four other devices are waiting |
+| `400 bad_request` | A body that is not a JSON object, or a field that is not text |
+| `413 too_large`, `405` | As for `/v1/checklist-choice` (body over 1 KB; only `POST`) |
+
+**Polling.** `POST /v1/pair` with `{"requestId":"..."}` (about every 2 seconds):
+
+| Answer | When |
+|---|---|
+| `202 pending` | The user has not answered. A request nobody answers lapses after 2 minutes |
+| `200 {"status":"approved","token":"<32 hex>","id":"<6 hex>","name":"...","access":"read"|"write"}` | The user approved. The token is the secret; it is handed over once and the device keeps it |
+| `403 denied` | The user denied it |
+| `410 {"error":"expired"}` | Nobody answered in time, the token was already collected, or the plugin restarted. Ask again |
+
+**Using the token.** Every request, and the stream's upgrade request, carries `Authorization: Bearer <token>`. Anything without a valid token is refused with `401 {"error":"unauthorized"}` (the stream upgrade gets the same answer instead of the handshake). `GET /v1/hello` and `POST /v1/pair` never need a token. The hello answers `pairing.paired` and `pairing.access` for the token it was sent.
+
+**The user's side.** The window shows each request with **Read only**, **Read and modify** and **Deny**. **Plugins > FlightSim Aide > Devices...** shows the same window with every approved device, its address and access, and lets the user change a device between the two or forget it. Access applies at once, also to a stream already open. The list (at most 16 devices; the oldest goes when another is approved) is kept in `flightsim_aide_pairs.txt` next to X-Plane's preferences.
+
+**Safety.** The LAN-only rule of section 3 still applies, and the token travels as plain text on the LAN (no TLS), so someone who can watch the traffic could copy it. Approval keeps other devices and other software on the network out; it does not hide the traffic.

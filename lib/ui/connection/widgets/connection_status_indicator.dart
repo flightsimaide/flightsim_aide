@@ -37,7 +37,8 @@ IndicatorKind indicatorFor(ConnectionViewState state) => switch (state) {
   LinkNoChecklist() ||
   LinkAircraftChanged() => IndicatorKind.connected,
   LinkLocalNetworkDenied() ||
-  LinkVersionMismatch() => IndicatorKind.notConnected,
+  LinkVersionMismatch() ||
+  LinkPairingNeeded() => IndicatorKind.notConnected,
 };
 
 /// A small status for the right of every app bar: the computer and simulator

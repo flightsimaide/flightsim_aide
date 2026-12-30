@@ -58,6 +58,7 @@ void main() {
         LinkSimUnreachable() => 'unreachable',
         LinkLocalNetworkDenied() => 'denied',
         LinkVersionMismatch() => 'mismatch',
+        LinkPairingNeeded() => 'pairingNeeded',
       };
       expect(name, isNotEmpty);
     }

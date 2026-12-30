@@ -614,12 +614,27 @@ Result: NOT RUN
 ## Undo on untick (D-113)
 
 **Steps.** X-Plane with plugin 0.17.0 or later, an aircraft whose checklist has items with simple dataref conditions on writable datarefs (not the CL650 `_value` ones), the app connected.
-1. Settings > Checklists: Undo on untick is off. In X-Plane, Plugins > FlightSim Aide > Allow writes is off.
+1. Settings > Checklists: Undo on untick is off. In X-Plane, Plugins > FlightSim Aide > Devices shows this device as read only (its button says Allow modify).
 2. Open a checklist with Auto on and move a switch for item 1, then item 2, so both tick. Untick item 2: nothing moves in the sim (the option is off).
-3. Tick item 2 again, turn Undo on untick on, then untick item 2: the switch for item 2 goes back to where it was; item 1's did not move. A snackbar says Allow writes is off.
-4. Switch Allow writes on, set item 2 again so it ticks, and untick it: its switch goes back. Untick item 1: its switch goes back too.
+3. Tick item 2 again, turn Undo on untick on, then untick item 2: the switch for item 2 goes back to where it was; item 1's did not move. A snackbar says this device may only read.
+4. In the Devices window click Allow modify for this device, set item 2 again so it ticks, and untick it: its switch goes back. Untick item 1: its switch goes back too.
 5. Untick an item with no condition: nothing moves.
 
 Pass line: all five hold.
+
+Result: NOT RUN
+
+## Device approval (D-118)
+
+**Steps.** X-Plane with plugin 0.20.0 and the app on a phone or tablet on the same network, the plugin's `flightsim_aide_pairs.txt` deleted (X-Plane stopped) so no device is known.
+1. Start X-Plane and the app. The app says Waiting for approval in X-Plane. In X-Plane a window opens with the device's model and system (for example "Samsung SM-T380 (Android 11)"), its address and "on your local network", and the buttons Read only, Read and modify and Deny. `Log.txt` has a line saying a device asks to connect.
+2. Press Deny: the app says X-Plane did not let this device in, with an Ask again button. Press it at once: it is denied again (5 minutes between asks).
+3. Plugins > FlightSim Aide > Devices... shows no device. Wait 5 minutes, press Ask again, and choose Read only: the app connects and shows the aircraft. Settings > Undo on untick says (on use) that this device may only read.
+4. Open Devices..., press Allow modify for the device: its line says Can read and modify, and Undo on untick now moves switches (also on an already open stream).
+5. Press Forget: the app drops to Waiting for approval within a few seconds and asks again.
+6. Ask again and let it lapse (answer nothing for 2 minutes): the app says Nobody answered in X-Plane, and Ask again works.
+7. Restart X-Plane and the app: the approved device connects with no window.
+
+Pass line: all seven hold.
 
 Result: NOT RUN

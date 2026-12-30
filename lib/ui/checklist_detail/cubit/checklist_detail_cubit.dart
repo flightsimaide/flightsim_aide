@@ -114,7 +114,7 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   /// acknowledge (D-71).
   Stream<TickWarning> get tickWarnings => _tickWarnings.stream;
 
-  /// Said when an untick could not put the sim back (D-113): writes are off,
+  /// Said when an untick could not put the sim back (D-113): this device may only read,
   /// or the plugin refused one. The screen shows it in a snackbar.
   Stream<String> get undoNotices => _undoNotices.stream;
 
@@ -278,8 +278,8 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
     }
     if (!flightSim.writesAllowed) {
       _undoNotices.add(
-        'Undo is on, but the sim does not accept writes. Switch on Allow '
-        "writes in X-Plane's Plugins menu.",
+        'Undo is on, but this device may only read. In X-Plane choose Plugins '
+        '> FlightSim Aide > Devices and give it Read and modify.',
       );
       return;
     }

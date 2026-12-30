@@ -8,6 +8,7 @@ import 'package:flightsim_aide/data/services/flight_sim/model/sim_endpoint.dart'
 import 'package:flightsim_aide/data/services/flight_sim/model/write_result.dart';
 import 'package:flightsim_aide/data/services/flight_sim/plugin_state.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_event.dart';
+import 'package:flightsim_aide/utils/result.dart';
 
 /// A [FlightSimService] a test drives by hand. It opens no socket.
 class FakeFlightSimService implements FlightSimService {
@@ -138,6 +139,18 @@ class FakeFlightSimService implements FlightSimService {
 
   /// Reports that [name] cannot be served.
   void emitUnavailable(String name) => _unavailable.add(name);
+
+  /// What [pair] answers.
+  Result<void> pairResult = const Ok(null);
+
+  /// How many times [pair] was called.
+  int pairs = 0;
+
+  @override
+  Future<Result<void>> pair() async {
+    pairs++;
+    return pairResult;
+  }
 
   @override
   Future<void> connect(SimEndpoint sim) async => connects.add(sim);

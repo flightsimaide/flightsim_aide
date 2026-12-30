@@ -43,6 +43,11 @@ std::string helloJson(const HelloInfo& h) {
               ? ",\"maxSubscriptions\":" + std::to_string(h.maxSubscriptions)
               : std::string()) +
          (h.writes >= 0 ? std::string(",\"writes\":") + (h.writes > 0 ? "true" : "false") : std::string()) +
+         (h.paired >= 0
+              ? std::string(",\"installId\":") + jsonString(h.installId) + ",\"pairing\":{\"paired\":" +
+                    (h.paired > 0 ? "true" : "false") +
+                    (h.paired > 0 ? ",\"access\":" + jsonString(h.access) : std::string()) + "}"
+              : std::string()) +
          "}";
 }
 

@@ -11,6 +11,7 @@ import 'package:flightsim_aide/data/services/flight_sim/plugin_state.dart';
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/discovered_sim.dart';
+import 'package:flightsim_aide/domain/models/flight_sim/pairing_phase.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/simulator.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/switch_offer.dart';
 import 'package:flightsim_aide/utils/app_exception.dart';
@@ -161,6 +162,24 @@ void main() {
       flightSim.connects.clear();
       await repo.resumeConnecting();
       expect(flightSim.connects.single.host, '192.168.1.10');
+    });
+
+    test('a plugin that needs approval gives pairingNeeded, and pair() asks the link', () async {
+      await connectSim();
+      flightSim.setPluginState(
+        const PluginStatePairingNeeded(
+          installId: 'abc',
+          port: 18086,
+          phase: PairingPhase.waiting,
+        ),
+      );
+      await pumpEventQueue();
+      expect(
+        repo.current,
+        const ConnectionPairingNeeded(phase: PairingPhase.waiting),
+      );
+      expect(await repo.pair(), isA<Ok<void>>());
+      expect(flightSim.pairs, 1);
     });
 
     test('version 2 gives pluginVersionMismatch', () async {

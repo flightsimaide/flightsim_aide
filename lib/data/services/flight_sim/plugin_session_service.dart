@@ -111,6 +111,7 @@ class PluginSessionService implements PluginSessionSource {
           host: endpoint.host,
           port: endpoint.port,
           aircraft: value,
+          token: endpoint.token,
         ),
       ),
     };

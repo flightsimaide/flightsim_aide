@@ -59,7 +59,7 @@ void main() {
       ports: ports,
       signalSpecs: signals ?? defaultSignals,
       probeTimeout: const Duration(seconds: 3),
-      connectWebSocket: (uri) {
+      connectWebSocket: (uri, {headers}) {
         wsAttempts.add(uri);
         wsAttemptTimes.add(clock.now());
         if (failWsAttempts > 0) {

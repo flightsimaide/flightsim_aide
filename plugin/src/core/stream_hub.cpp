@@ -34,11 +34,12 @@ bool sameValues(const std::vector<double>& a, const std::vector<double>& b) {
 
 }  // namespace
 
-std::optional<StreamHub::ClientId> StreamHub::connect(Instant now) {
+std::optional<StreamHub::ClientId> StreamHub::connect(Instant now, const std::string& token) {
   std::lock_guard<std::mutex> lock(mutex_);
   const std::optional<ClientId> id = table_.addClient();
   if (!id) return std::nullopt;
   Client& c = clients_[*id];
+  c.token = token;
   c.lastReceived = now;
   c.lastFrame = now;
   c.lastPing = now;
@@ -92,8 +93,9 @@ void StreamHub::onClientMessage(ClientId client, const std::string& text, Instan
         queueFrame(c, errorFrame(id, "unsupported", "Writes are not supported."));
         break;
       }
-      if (!writes_->load()) {
-        queueFrame(c, errorFrame(id, "forbidden", "Writes are off. Switch them on in the Plugins menu."));
+      if (writeCheck_ ? !writeCheck_(c.token) : !writes_->load()) {
+        queueFrame(c, errorFrame(id, "forbidden",
+                                 "This device may only read. In X-Plane choose Plugins > FlightSim Aide > Devices to let it modify."));
         break;
       }
       if (isWriteDenied(f.name)) {
@@ -110,6 +112,7 @@ void StreamHub::onClientMessage(ClientId client, const std::string& text, Instan
       }
       c.writeTimes.push_back(now);
       Command cmd{client, f.kind, id, f.name, 0};
+      cmd.token = c.token;
       cmd.value = f.value;
       cmd.phase = f.phase == "begin" ? CommandPhase::begin
                   : f.phase == "end" ? CommandPhase::end
@@ -144,8 +147,8 @@ void StreamHub::tick(ValueSource& source, int64_t generation, Instant now, int64
   std::vector<Effect> effects;
   for (const Command& cmd : commands) {
     if (cmd.kind == FrameKind::set || cmd.kind == FrameKind::command) {
-      if (writes_ == nullptr || !writes_->load()) {  // switched off while it waited
-        effects.push_back({Effect::Kind::error, cmd.client, cmd.id, 0, "forbidden", "Writes are off."});
+      if (writes_ == nullptr || (writeCheck_ ? !writeCheck_(cmd.token) : !writes_->load())) {  // taken away while it waited
+        effects.push_back({Effect::Kind::error, cmd.client, cmd.id, 0, "forbidden", "This device may only read."});
         continue;
       }
       WriteStatus status = WriteStatus::unsupported;

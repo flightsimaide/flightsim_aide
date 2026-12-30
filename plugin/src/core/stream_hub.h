@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -52,7 +53,9 @@ class StreamHub {
 
   /// Registers a client; empty when four are already connected (the server
   /// answers the upgrade with 503).
-  std::optional<ClientId> connect(Instant now);
+  /// [token] is the device token the client connected with (empty when none);
+  /// [setWriteCheck] asks about it each time the client writes.
+  std::optional<ClientId> connect(Instant now, const std::string& token = "");
 
   /// A client went away, from either side. Its subscriptions end.
   void disconnect(ClientId client);
@@ -84,6 +87,12 @@ class StreamHub {
   /// before the first client connects.
   void setWritesGate(const std::atomic<bool>* gate) { writes_ = gate; }
 
+  /// Decides per device (D-118): with a check set, a write is allowed only when
+  /// the check says yes for the client's token, whatever the gate reads (the
+  /// gate then only tells a companion that can write from one that cannot).
+  /// The check runs on server threads and the sim thread: it must be thread safe.
+  void setWriteCheck(std::function<bool(const std::string& token)> check) { writeCheck_ = std::move(check); }
+
   /// The names some client currently wants.
   std::set<std::string> requestedNames() const;
 
@@ -96,9 +105,11 @@ class StreamHub {
     int hz;
     double value = 0;                     // set
     CommandPhase phase = CommandPhase::once;  // command
+    std::string token;                        // set and command: who asked
   };
 
   struct Client {
+    std::string token;
     Instant lastReceived{0};
     Instant lastFrame{0};  // last values or hb
     Instant lastPing{0};
@@ -130,6 +141,7 @@ class StreamHub {
   Snapshot snapshot_;
   int64_t lastGeneration_ = -1;
   const std::atomic<bool>* writes_ = nullptr;
+  std::function<bool(const std::string&)> writeCheck_;
   std::vector<ClientId> departed_;  // clients that left since the last tick
 
   // Touched by the sim thread only (inside tick).

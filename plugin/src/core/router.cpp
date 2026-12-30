@@ -1,6 +1,7 @@
 #include "router.h"
 
 #include "json_writer.h"
+#include "pairing.h"
 
 namespace flightsim_aide {
 
@@ -23,7 +24,7 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
   // The query string is ignored; the rest of the path is compared verbatim.
   const std::string path = request.path.substr(0, request.path.find('?'));
 
-  enum class Target { hello, aircraft, checklist, checklists, choice, stream, diag, none };
+  enum class Target { hello, aircraft, checklist, checklists, choice, stream, diag, pair, none };
   Target target = Target::none;
   if (path == "/v1/hello") {
     target = Target::hello;
@@ -33,6 +34,8 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
     target = Target::checklist;
   } else if (path == "/v1/stream") {
     target = Target::stream;
+  } else if (path == "/v1/pair" && info.pairing != nullptr) {
+    target = Target::pair;
   } else if (path == "/v1/diag" && info.diagnostics != nullptr) {
     target = Target::diag;
   } else if (path == "/v1/checklists" && choice != nullptr) {
@@ -43,6 +46,23 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
 
   if (target == Target::none) {
     return errorResponse(404, "not_found", "No such path.");
+  }
+  // Everything but the hello (which says whether the caller is paired) and the
+  // pairing request itself needs an approved device's token (D-118).
+  if (info.pairing != nullptr && target != Target::hello && target != Target::pair) {
+    const std::string token = bearerToken(request.header("Authorization"));
+    if (!info.pairing->valid(token)) {
+      return errorResponse(401, "unauthorized", "This device is not paired with the plugin.");
+    }
+    info.pairing->touch(token, request.peer);
+  }
+  if (target == Target::pair) {
+    if (request.method != "POST") {
+      Response r = errorResponse(405, "method_not_allowed", "Only POST is allowed.");
+      r.headers.push_back({"Allow", "POST"});
+      return r;
+    }
+    return handlePair(request, info);
   }
   if (target == Target::choice) {
     if (request.method != "POST") {
@@ -69,6 +89,7 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
     case Target::checklists:
       return handleChecklists(request, *choice);
     case Target::choice:
+    case Target::pair:
       break;
     case Target::stream:
       return errorResponse(400, "upgrade_required", "This path needs a WebSocket upgrade.");

@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
+import '../../../domain/models/flight_sim/pairing_phase.dart';
 
 /// What the connection UI shows. Named `...View...` and `Link...` so it does
 /// not clash with Flutter's `ConnectionState` or the domain's
@@ -224,6 +225,23 @@ final class LinkVersionMismatch extends ConnectionViewState {
 
   @override
   List<Object?> get props => [...super.props, found, required];
+}
+
+/// The plugin only serves devices the user of the sim approved and this one
+/// is not (yet).
+final class LinkPairingNeeded extends ConnectionViewState {
+  /// Creates the state.
+  const LinkPairingNeeded({required this.phase, super.inputError});
+
+  /// How asking the user of the sim is going.
+  final PairingPhase phase;
+
+  @override
+  LinkPairingNeeded withInputError(String? error) =>
+      LinkPairingNeeded(phase: phase, inputError: error);
+
+  @override
+  List<Object?> get props => [...super.props, phase];
 }
 
 /// How long the wait for the aircraft runs before the hint appears.

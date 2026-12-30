@@ -147,7 +147,7 @@ void main() {
     expect(sim.sets, isEmpty);
   });
 
-  test('writes switched off in the sim: a notice, no write', () async {
+  test('a read-only device: a notice, no write', () async {
     await undoOn();
     await flyBoth();
     sim.writes = false;
@@ -156,7 +156,7 @@ void main() {
     addTearDown(sub.cancel);
     await tap(1);
     expect(sim.sets, isEmpty);
-    expect(notices.single, contains('Allow writes'));
+    expect(notices.single, contains('Read and modify'));
   });
 
   test('a refused write is said, with the name', () async {

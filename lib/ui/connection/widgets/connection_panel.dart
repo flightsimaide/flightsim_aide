@@ -28,6 +28,7 @@ IconData connectionIcon(ConnectionViewState state) => switch (state) {
   LinkLocalNetworkDenied() => Icons.lan,
   LinkSimUnreachable() => Icons.cloud_off,
   LinkVersionMismatch() => Icons.system_update,
+  LinkPairingNeeded() => Icons.phonelink_lock,
 };
 
 /// The label of the switch that turns the lost-connection dialog back on.
@@ -109,6 +110,26 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
   /// Whether a Reload is under way: the button shows it, so a slow answer
   /// does not look like a frozen app.
   bool _reloading = false;
+
+  /// Whether a pairing request is under way.
+  bool _pairing = false;
+
+  /// Why the last Pair did not work, or null.
+  String? _pairError;
+
+  Future<void> _pair(ConnectionCubit cubit) async {
+    if (_pairing) return;
+    setState(() {
+      _pairing = true;
+      _pairError = null;
+    });
+    final result = await cubit.pair();
+    if (!mounted) return;
+    setState(() {
+      _pairing = false;
+      if (result case Error(:final error)) _pairError = error.message;
+    });
+  }
 
   /// Reloads, then tells the user for a few seconds that it is done.
   Future<void> _reload(ConnectionCubit cubit) async {
@@ -270,6 +291,17 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                     textAlign: TextAlign.center,
                   ),
                 ],
+                if (_pairError != null && state is LinkPairingNeeded) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _pairError!,
+                    key: const Key('pair-error'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
                 if (state.inputError != null) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -330,6 +362,14 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                                 ],
                               )
                             : const Text('Reload'),
+                      ),
+                    if (message.offersPair)
+                      FilledButton(
+                        key: const Key('pair-button'),
+                        onPressed: _pairing
+                            ? null
+                            : () => unawaited(_pair(cubit)),
+                        child: const Text('Ask again'),
                       ),
                     if (message.offersRetry)
                       FilledButton(

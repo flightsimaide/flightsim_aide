@@ -11,6 +11,7 @@ import 'model/raw_aircraft_info.dart';
 import 'model/raw_checklist_choices.dart';
 import 'model/raw_checklist_response.dart';
 import 'model/raw_hello.dart';
+import 'model/raw_pairing.dart';
 
 /// The protocol version this app speaks.
 const requiredProtocolVersion = 1;
@@ -20,7 +21,30 @@ const requiredProtocolVersion = 1;
 abstract class CompanionPluginService {
   /// `GET /v1/hello` on [host]:[port]. Returns the answer whatever protocol
   /// version it carries; the caller decides what a mismatch means.
-  Future<Result<RawHello>> getHello(String host, int port);
+  /// With [token] the hello also says what that token may do.
+  Future<Result<RawHello>> getHello(String host, int port, {String? token});
+
+  /// `POST /v1/pair` on [host]:[port] (`PROTOCOL.md` section 14): asks the
+  /// user of the sim to let this device in. [name] is what the user knows the
+  /// device by (its model), [details] its system.
+  Future<Result<RawPairAnswer>> askToPair(
+    String host,
+    int port, {
+    required String name,
+    required String details,
+  });
+
+  /// `POST /v1/pair` with the [requestId] an earlier ask returned: how it
+  /// went. An approved answer carries the token once.
+  Future<Result<RawPairAnswer>> pollPairing(
+    String host,
+    int port,
+    String requestId,
+  );
+
+  /// Whether the plugin lets [endpoint] in: a plain request that answers
+  /// [PairingRequired] when the token is missing or no longer accepted.
+  Future<Result<void>> checkAccess(PluginEndpoint endpoint);
 
   /// `GET /v1/aircraft`. A protocol version other than
   /// [requiredProtocolVersion] is a [PluginVersionMismatch].
@@ -66,9 +90,14 @@ class HttpCompanionPluginService implements CompanionPluginService {
   void dispose() => client.close();
 
   @override
-  Future<Result<RawHello>> getHello(String host, int port) async {
+  Future<Result<RawHello>> getHello(
+    String host,
+    int port, {
+    String? token,
+  }) async {
     final response = await _get(
       Uri(scheme: 'http', host: host, port: port, path: '/v1/hello'),
+      headers: {'Authorization': ?(token == null ? null : 'Bearer $token')},
     );
     return switch (response) {
       Error(:final error) => Error(error),
@@ -77,8 +106,82 @@ class HttpCompanionPluginService implements CompanionPluginService {
   }
 
   @override
+  Future<Result<void>> checkAccess(PluginEndpoint endpoint) async {
+    final response = await _get(
+      endpoint.baseUri.replace(path: '/v1/aircraft'),
+      headers: endpoint.authHeaders,
+    );
+    return switch (response) {
+      Error(:final error) => Error(error),
+      Ok(:final value) =>
+        value.statusCode == 401 ? Error(PairingRequired()) : const Ok(null),
+    };
+  }
+
+  @override
+  Future<Result<RawPairAnswer>> askToPair(
+    String host,
+    int port, {
+    required String name,
+    required String details,
+  }) => _pairRequest(host, port, {'name': name, 'details': details});
+
+  @override
+  Future<Result<RawPairAnswer>> pollPairing(
+    String host,
+    int port,
+    String requestId,
+  ) => _pairRequest(host, port, {'requestId': requestId});
+
+  Future<Result<RawPairAnswer>> _pairRequest(
+    String host,
+    int port,
+    Map<String, Object?> body,
+  ) async {
+    try {
+      final response = await client
+          .post(
+            Uri(scheme: 'http', host: host, port: port, path: '/v1/pair'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode(body),
+          )
+          .timeout(timeout);
+      switch (response.statusCode) {
+        case 403:
+          return const Ok(RawPairDenied());
+        case 410:
+          return const Ok(RawPairExpired());
+        case 429:
+          return const Ok(RawPairBusy());
+      }
+      return _parse(response, (json) {
+        if (_optString(json['status']) == 'approved') {
+          return RawPairApproved(
+            token: _string(json, 'token'),
+            id: _string(json, 'id'),
+            name: _optString(json['name']) ?? '',
+            canWrite: json['access'] == 'write',
+          );
+        }
+        return RawPairPending(_string(json, 'requestId'));
+      }, acceptAccepted: true);
+    } on TimeoutException {
+      return Error(PluginUnreachable());
+    } on SocketException catch (e) {
+      return Error(PluginUnreachable(noRouteToHost: _isNoRoute(e)));
+    } on http.ClientException catch (e) {
+      return Error(PluginUnreachable(noRouteToHost: _isNoRoute(e)));
+    } on HttpException {
+      return Error(PluginUnreachable());
+    }
+  }
+
+  @override
   Future<Result<RawAircraftInfo>> getAircraft(PluginEndpoint endpoint) async {
-    final response = await _get(endpoint.baseUri.replace(path: '/v1/aircraft'));
+    final response = await _get(
+      endpoint.baseUri.replace(path: '/v1/aircraft'),
+      headers: endpoint.authHeaders,
+    );
     return switch (response) {
       Error(:final error) => Error(error),
       Ok(:final value) => _parse(value, _aircraft),
@@ -92,7 +195,7 @@ class HttpCompanionPluginService implements CompanionPluginService {
   }) async {
     final response = await _get(
       endpoint.baseUri.replace(path: '/v1/checklist'),
-      headers: {'If-None-Match': ?ifNoneMatch},
+      headers: {...endpoint.authHeaders, 'If-None-Match': ?ifNoneMatch},
     );
     return switch (response) {
       Error(:final error) => Error(error),
@@ -106,6 +209,7 @@ class HttpCompanionPluginService implements CompanionPluginService {
   ) async {
     final response = await _get(
       endpoint.baseUri.replace(path: '/v1/checklists'),
+      headers: endpoint.authHeaders,
     );
     return switch (response) {
       Error(:final error) => Error(error),
@@ -123,7 +227,10 @@ class HttpCompanionPluginService implements CompanionPluginService {
       final response = await client
           .post(
             endpoint.baseUri.replace(path: '/v1/checklist-choice'),
-            headers: const {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              ...endpoint.authHeaders,
+            },
             body: jsonEncode({
               'checklist': checklist,
               if (!remember) 'remember': false,
@@ -131,6 +238,7 @@ class HttpCompanionPluginService implements CompanionPluginService {
           )
           .timeout(timeout);
       if (response.statusCode == 200) return const Ok(null);
+      if (response.statusCode == 401) return Error(PairingRequired());
       return Error(ProtocolError(_refusal(response)));
     } on TimeoutException {
       return Error(PluginUnreachable());
@@ -184,9 +292,12 @@ class HttpCompanionPluginService implements CompanionPluginService {
 
   Result<T> _parse<T>(
     http.Response response,
-    T Function(Map<String, Object?>) build,
-  ) {
-    if (response.statusCode != 200) {
+    T Function(Map<String, Object?>) build, {
+    bool acceptAccepted = false,
+  }) {
+    if (response.statusCode == 401) return Error(PairingRequired());
+    if (response.statusCode != 200 &&
+        !(acceptAccepted && response.statusCode == 202)) {
       return Error(ProtocolError('HTTP ${response.statusCode}'));
     }
     final Object? json;
@@ -210,6 +321,7 @@ class HttpCompanionPluginService implements CompanionPluginService {
     final port = _int(json, 'port');
     final streamPath = _string(json, 'streamPath');
     final sim = json['sim'];
+    final pairing = json['pairing'];
     final simMap = sim is Map<String, Object?>
         ? sim
         : const <String, Object?>{};
@@ -223,6 +335,13 @@ class HttpCompanionPluginService implements CompanionPluginService {
       os: _optString(json['os']),
       pluginVersion: _optString(json['pluginVersion']),
       writes: json['writes'] is bool ? json['writes'] as bool : null,
+      installId: _optString(json['installId']),
+      paired: pairing is Map<String, Object?> && pairing['paired'] is bool
+          ? pairing['paired'] as bool
+          : null,
+      canWrite: pairing is Map<String, Object?> && pairing['paired'] == true
+          ? pairing['access'] == 'write'
+          : null,
       maxSubscriptions: switch (_optInt(json['maxSubscriptions'])) {
         final int n when n > 0 => n,
         _ => RawHello.defaultMaxSubscriptions,
@@ -269,6 +388,8 @@ class HttpCompanionPluginService implements CompanionPluginService {
     switch (response.statusCode) {
       case 304:
         return const Ok(NotModified());
+      case 401:
+        return Error(PairingRequired());
       case 404:
         return Error(NoChecklistForAircraft());
       case 200:

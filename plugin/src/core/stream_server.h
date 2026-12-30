@@ -12,6 +12,7 @@
 #include "checklist_choice.h"
 #include "diagnostics.h"
 #include "http_types.h"
+#include "pairing.h"
 #include "stream_hub.h"
 
 namespace flightsim_aide {
@@ -51,6 +52,9 @@ struct ServerConfig {
   /// answers `GET /v1/diag`. Null: nothing is recorded. Not owned; it must
   /// outlive the server.
   Diagnostics* diagnostics = nullptr;
+  /// Which devices may use the server (D-117). Null: every device may. Not
+  /// owned; it must outlive the server.
+  Pairing* pairing = nullptr;
 };
 
 /// The HTTP and WebSocket server (plugin/PROTOCOL.md sections 3 to 7) on top

@@ -74,6 +74,16 @@ class PluginUnreachable extends AppException {
   String get message => 'The FlightSim Aide plugin could not be reached';
 }
 
+/// The plugin wants a paired device and this one is not (or no longer): it
+/// answered 401.
+class PairingRequired extends AppException {
+  /// Creates the failure.
+  PairingRequired();
+
+  @override
+  String get message => 'This device is not paired with the plugin';
+}
+
 /// The loaded aircraft has no checklist file.
 class NoChecklistForAircraft extends AppException {
   /// Creates the failure.

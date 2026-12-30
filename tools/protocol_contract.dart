@@ -118,6 +118,7 @@ Future<int> contractMain(
   var live = false;
   var setup = true;
   var requireFixture = false;
+  _bearer = null;
   var simApi = 'http://127.0.0.1:8086';
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
@@ -134,6 +135,9 @@ Future<int> contractMain(
         simApi = args[i];
       case '--no-setup':
         setup = false;
+      case '--token':
+        if (++i >= args.length) return _usage(write);
+        _bearer = args[i];
       case '--require-fixture-aircraft':
         requireFixture = true;
       case '--no-plugin-only':
@@ -208,6 +212,7 @@ int _usage(void Function(String) write) {
   write(
     'usage: protocol_contract.dart <baseUrl> [--scenario name] '
     '[--no-plugin-only] [--http-only | --stream-only] [--fixtures dir] '
+    '[--token t] '
     '[--live [--sim-api url] [--no-setup] [--require-fixture-aircraft]]',
   );
   return 2;
@@ -244,8 +249,19 @@ Future<String?> _notFixtureAircraft(Uri base, String fixtureDir) async {
   }
 }
 
+/// The token of a device the user approved in X-Plane (`--token`), sent on
+/// every request when the plugin asks devices for approval (PROTOCOL.md
+/// section 14).
+String? _bearer;
+
+void _authorize(HttpClientRequest req) {
+  if (_bearer != null) req.headers.set('authorization', 'Bearer $_bearer');
+}
+
 Future<List<int>> _getBody(HttpClient client, Uri url) async {
-  final res = await (await client.getUrl(url)).close();
+  final request = await client.getUrl(url);
+  _authorize(request);
+  final res = await request.close();
   final bytes = <int>[];
   await for (final chunk in res) {
     bytes.addAll(chunk);
@@ -300,6 +316,7 @@ Future<List<_Sub>> _liveSubstitutions(Uri base, Uri? simApi) async {
   final client = HttpClient();
   try {
     final req = await client.getUrl(base.replace(path: '/v1/aircraft'));
+    _authorize(req);
     final res = await req.close();
     final body = await utf8.decodeStream(res);
     final a = jsonDecode(body) as Map<String, Object?>;
@@ -387,6 +404,7 @@ Future<void> _httpCase(
     query: path.contains('?') ? path.substring(path.indexOf('?') + 1) : null,
   );
   final req = await client.openUrl(method, uri);
+  _authorize(req);
   ((c['headers'] as Map<String, Object?>?) ?? {}).forEach(
     (k, v) => req.headers.set(k, v! as String),
   );
@@ -650,6 +668,7 @@ Future<void> _step(
     final client = HttpClient();
     try {
       final req = await client.getUrl(base.replace(path: '/v1/stream'));
+      _authorize(req);
       req.headers
         ..set('connection', 'Upgrade')
         ..set('upgrade', 'websocket')
@@ -679,7 +698,10 @@ Future<WebSocket> _connectWithRetry(Uri base) async {
   final deadline = DateTime.now().add(const Duration(seconds: 2));
   while (true) {
     try {
-      return await WebSocket.connect(_wsUri(base).toString());
+      return await WebSocket.connect(
+        _wsUri(base).toString(),
+        headers: _bearer == null ? null : {'authorization': 'Bearer $_bearer'},
+      );
     } on WebSocketException {
       if (DateTime.now().isAfter(deadline)) rethrow;
       await Future<void>.delayed(const Duration(milliseconds: 100));

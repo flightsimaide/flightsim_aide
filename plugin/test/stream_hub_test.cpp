@@ -975,3 +975,34 @@ TEST_CASE("a command left held is ended even when writes are switched off") {
   r.tick();
   CHECK(r.source.commandsRun.size() == 2);
 }
+
+TEST_CASE("with a per-device check, only the devices it names may write") {
+  Rig r;
+  std::atomic<bool> supported{true};
+  std::string writer = "writer-token";
+  r.hub.setWritesGate(&supported);
+  r.hub.setWriteCheck([&writer](const std::string& token) { return token == writer; });
+  const auto reader = r.hub.connect(r.now, "reader-token").value();
+  const auto modifier = r.hub.connect(r.now, "writer-token").value();
+  r.hub.onClientMessage(reader, setFrame(1, kOnGround, 0), r.now);
+  r.hub.onClientMessage(modifier, setFrame(2, kOnGround, 0), r.now);
+  r.tick();
+  CHECK(has(r.hub.collectOutgoing(reader, r.now).frames, "\"id\":1,\"code\":\"forbidden\""));
+  const auto frames = r.hub.collectOutgoing(modifier, r.now).frames;
+  CHECK_FALSE(has(frames, "\"code\":\"forbidden\""));
+  CHECK(r.source.written.size() == 1);
+}
+
+TEST_CASE("access taken away while a write waits for the next tick stops that write") {
+  Rig r;
+  std::atomic<bool> supported{true};
+  bool allowed = true;
+  r.hub.setWritesGate(&supported);
+  r.hub.setWriteCheck([&allowed](const std::string&) { return allowed; });
+  const auto c = r.hub.connect(r.now, "t").value();
+  r.hub.onClientMessage(c, setFrame(1, kOnGround, 0), r.now);
+  allowed = false;
+  r.tick();
+  CHECK(r.source.written.empty());
+  CHECK(has(r.hub.collectOutgoing(c, r.now).frames, "\"id\":1,\"code\":\"forbidden\""));
+}

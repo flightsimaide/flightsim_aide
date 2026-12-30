@@ -14,6 +14,8 @@ import '../data/services/flight_sim/network_status_service.dart';
 import '../data/services/flight_sim/plugin_session_service.dart';
 import '../data/services/flight_sim/xplane_beacon_discovery.dart';
 import '../data/services/local/checklist_cache_service.dart';
+import '../data/services/local/device_identity_service.dart';
+import '../data/services/local/pairing_token_service.dart';
 import '../data/services/local/preferences_service.dart';
 import '../domain/models/settings/user_options.dart';
 
@@ -34,10 +36,15 @@ class NetworkLink {
   }) {
     _client = http.Client();
     _http = HttpCompanionPluginService(client: _client);
-    flightSim = FlightSimConnectionService(companion: _http);
+    final preferences = SharedPreferencesService();
+    flightSim = FlightSimConnectionService(
+      companion: _http,
+      tokens: PreferencesPairingTokenService(preferences),
+      identity: PlatformDeviceIdentityService(),
+    );
     sessions = PluginSessionService(flightSim: flightSim, companion: _http);
     network = PollingNetworkStatusService();
-    settings = SettingsRepositoryImpl(preferences: SharedPreferencesService());
+    settings = SettingsRepositoryImpl(preferences: preferences);
     flightSimRepository = FlightSimRepositoryRemote(
       flightSim: flightSim,
       sessions: sessions,

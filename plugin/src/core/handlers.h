@@ -9,6 +9,12 @@ namespace flightsim_aide {
 /// `GET /v1/hello` and `HEAD /v1/hello` (plugin/PROTOCOL.md section 2).
 Response handleHello(const Request& request, const ServerInfo& info);
 
+/// `POST /v1/pair` (plugin/PROTOCOL.md section 14, D-118). A body with `name` asks to
+/// pair: 202 `pending` with a `requestId`, 403 `denied` or 429 `too_many`. A body with
+/// `requestId` asks how that went: 202 `pending`, 200 `approved` with the token (once),
+/// 403 `denied` or 410 `expired`. 400 for a bad body.
+Response handlePair(const Request& request, const ServerInfo& info);
+
 /// `GET /v1/diag` and `HEAD` (plugin/PROTOCOL.md section 13): what the server saw on the
 /// network. 404 when the server records nothing.
 Response handleDiag(const Request& request, const ServerInfo& info);

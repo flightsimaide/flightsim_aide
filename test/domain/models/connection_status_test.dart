@@ -50,6 +50,7 @@ void main() {
       ConnectionSimUnreachable() => 'simUnreachable',
       ConnectionLocalNetworkDenied() => 'localNetworkDenied',
       ConnectionPluginVersionMismatch() => 'pluginVersionMismatch',
+      ConnectionPairingNeeded() => 'pairingNeeded',
     };
     expect(describe(const ConnectionNoNetwork()), 'noNetwork');
   });

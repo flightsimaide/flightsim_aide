@@ -1,3 +1,4 @@
+import '../../../domain/models/flight_sim/pairing_phase.dart';
 import '../../../utils/clock.dart';
 import 'companion_plugin_service.dart' show requiredProtocolVersion;
 import 'model/raw_hello.dart';
@@ -65,6 +66,16 @@ class PluginStateTracker {
             found: hello.protocolVersion,
             required: requiredProtocolVersion,
           );
+  }
+
+  /// The plugin answered but wants an approved device and this is not one;
+  /// [phase] is how asking the user is going.
+  void pairingNeeded(int port, String installId, PairingPhase phase) {
+    _helloState = PluginStatePairingNeeded(
+      installId: installId,
+      port: port,
+      phase: phase,
+    );
   }
 
   /// The plugin stopped answering; the window opens again from now.
