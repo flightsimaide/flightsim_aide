@@ -306,6 +306,10 @@ StreamHub::Outgoing StreamHub::collectOutgoing(ClientId client, Instant now) {
     return out;
   }
   Client& c = it->second;
+  if (accessCheck_ && !accessCheck_(c.token)) {
+    out.close = true;  // forgotten: what was queued is not sent either
+    return out;
+  }
 
   while (!c.outbox.empty()) {
     out.frames.push_back(std::move(c.outbox.front()));

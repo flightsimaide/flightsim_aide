@@ -53,11 +53,16 @@ CacheData cessna() {
 // callback wait, which makes a reader that has stopped reading.
 class WsClient {
  public:
-  static std::unique_ptr<WsClient> connect(int port) {
+  // [token] is sent as the device token.
+  static std::unique_ptr<WsClient> connect(int port, const std::string& token = "") {
     std::unique_ptr<WsClient> c(new WsClient);
     char err[256] = "";
-    c->conn_ = mg_connect_websocket_client("127.0.0.1", port, 0, err, sizeof err, "/v1/stream", nullptr,
-                                           &WsClient::onData, &WsClient::onClose, c.get());
+    // The client API takes no headers of its own. It writes the origin into an
+    // `Origin:` line as it is, so the token's line can ride along behind it.
+    const std::string origin = "test\r\nAuthorization: Bearer " + token;
+    c->conn_ = mg_connect_websocket_client("127.0.0.1", port, 0, err, sizeof err, "/v1/stream",
+                                           token.empty() ? nullptr : origin.c_str(), &WsClient::onData,
+                                           &WsClient::onClose, c.get());
     if (c->conn_ == nullptr) return nullptr;
     return c;
   }
@@ -590,6 +595,33 @@ TEST_CASE("pairing over a real socket: no token is refused, the stream and http 
       "Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nConnection: Upgrade\r\n";
   CHECK(httpGet(server->port(), "/v1/stream", upgrade).status == 401);
   CHECK(httpGet(server->port(), "/v1/stream", upgrade + auth).status == 101);
+  ticker.stop();
+  server->stop();
+}
+
+TEST_CASE("forgetting a device closes its open stream") {
+  Cache cache;
+  cache.update(cessna());
+  FakeSource source;
+  int64_t now = 1000;
+  Pairing pairing([&now] { return now; });
+  const PairOutcome ask = pairing.request("Tab", "", "127.0.0.1");
+  REQUIRE(pairing.approve(ask.requestId, Access::read));
+  const PairOutcome device = pairing.poll(ask.requestId);
+  ServerConfig config;
+  config.bindAddress = "127.0.0.1";
+  config.pairing = &pairing;
+  std::string error;
+  auto server = Server::start(config, cache, &error);
+  REQUIRE_MESSAGE(server != nullptr, error);
+  TickThread ticker(*server, source, 10ms);
+
+  auto client = WsClient::connect(server->port(), device.token);
+  REQUIRE(client != nullptr);
+  client->send(sub(1, kOnGround, 30));
+  REQUIRE(client->waitForText("\"v\":{"));
+  pairing.forgetAll();
+  CHECK(client->waitClosed(3000ms));
   ticker.stop();
   server->stop();
 }

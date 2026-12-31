@@ -93,6 +93,12 @@ class StreamHub {
   /// The check runs on server threads and the sim thread: it must be thread safe.
   void setWriteCheck(std::function<bool(const std::string& token)> check) { writeCheck_ = std::move(check); }
 
+  /// Whether a client's token still lets it stay (D-118): a client whose device
+  /// was forgotten is closed at its next send, and gets nothing more. Null (the
+  /// default) keeps every client. Runs on the sender threads: it must be thread
+  /// safe. Set it before the first client connects.
+  void setAccessCheck(std::function<bool(const std::string& token)> check) { accessCheck_ = std::move(check); }
+
   /// The names some client currently wants.
   std::set<std::string> requestedNames() const;
 
@@ -142,6 +148,7 @@ class StreamHub {
   int64_t lastGeneration_ = -1;
   const std::atomic<bool>* writes_ = nullptr;
   std::function<bool(const std::string&)> writeCheck_;
+  std::function<bool(const std::string&)> accessCheck_;
   std::vector<ClientId> departed_;  // clients that left since the last tick
 
   // Touched by the sim thread only (inside tick).

@@ -315,6 +315,7 @@ Server::Server(const ServerConfig& config, Cache& cache)
   if (config.pairing != nullptr) {
     Pairing* pairing = config.pairing;
     hub_.setWriteCheck([pairing](const std::string& token) { return pairing->mayWrite(token); });
+    hub_.setAccessCheck([pairing](const std::string& token) { return pairing->valid(token); });
   }
 }
 

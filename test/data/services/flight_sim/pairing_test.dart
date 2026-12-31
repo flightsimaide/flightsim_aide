@@ -216,6 +216,28 @@ void main() {
     },
   );
 
+  test(
+    'forgotten while connected: the stream closes and it asks again',
+    () async {
+      final id = await waitingRequest();
+      server.approve(id);
+      await waitFor(
+        () => service.isStreamConnected,
+        what: 'the stream',
+        clock: clock,
+      );
+      server.forgetPaired();
+      await server.dropStreamConnections();
+      await waitFor(
+        () => server.pendingRequests.isNotEmpty,
+        what: 'a new request',
+        clock: clock,
+      );
+      expect(tokens.tokens, isEmpty);
+      expect(service.pluginState, isA<PluginStatePairingNeeded>());
+    },
+  );
+
   test('a plugin that does not ask for approval connects as before', () async {
     server.pairingSupported = false;
     await service.connect(_sim);

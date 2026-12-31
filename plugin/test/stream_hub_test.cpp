@@ -1006,3 +1006,21 @@ TEST_CASE("access taken away while a write waits for the next tick stops that wr
   CHECK(r.source.written.empty());
   CHECK(has(r.hub.collectOutgoing(c, r.now).frames, "\"id\":1,\"code\":\"forbidden\""));
 }
+
+TEST_CASE("a client whose device was forgotten is closed and gets nothing more") {
+  Rig r;
+  bool known = true;
+  r.hub.setAccessCheck([&known](const std::string& token) { return known || token != "gone"; });
+  const auto forgotten = r.hub.connect(r.now, "gone").value();
+  const auto other = r.hub.connect(r.now, "kept").value();
+  r.hub.onClientMessage(forgotten, sub(1, kOnGround, 10), r.now);
+  r.hub.onClientMessage(other, sub(1, kOnGround, 10), r.now);
+  r.tick();
+  CHECK_FALSE(r.hub.collectOutgoing(forgotten, r.now).close);
+  known = false;
+  r.hub.onClientMessage(forgotten, "{\"op\":\"ping\"}", r.now);  // a frame is waiting
+  const auto out = r.hub.collectOutgoing(forgotten, r.now);
+  CHECK(out.close);
+  CHECK(out.frames.empty());
+  CHECK_FALSE(r.hub.collectOutgoing(other, r.now).close);
+}
