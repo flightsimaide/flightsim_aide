@@ -110,7 +110,7 @@ class HangarState extends Equatable {
 
   /// The filtered entries in [category].
   List<LibraryEntry> inCategory(AircraftCategory category) =>
-      filtered.where((e) => e.categories.contains(category)).toList();
+      filtered.where((e) => e.category == category).toList();
 
   /// The manufacturers to show in [category]: the listed ones, then any other
   /// an entry names.

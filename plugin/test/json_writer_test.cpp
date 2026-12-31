@@ -97,3 +97,15 @@ TEST_CASE("error body has code and message") {
   CHECK(errorJson("no_checklist", "The loaded aircraft has no checklist file.") ==
         readFixture("error_404.json"));
 }
+
+TEST_CASE("the .acf facts are written only when known") {
+  auto a = cessna();
+  a.name = "Cessna 172 SP";
+  a.manufacturer = "Textron";
+  a.developer = "Laminar Research";
+  a.categories = {"general_aviation", "experimental"};
+  const std::string j = aircraftJson(a);
+  CHECK(j.find(",\"name\":\"Cessna 172 SP\",\"manufacturer\":\"Textron\","
+               "\"developer\":\"Laminar Research\","
+               "\"categories\":[\"general_aviation\",\"experimental\"]}") != std::string::npos);
+}

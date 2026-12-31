@@ -244,6 +244,21 @@ void main() {
       expect(info.icao, '');
     });
 
+    test('reads the aircraft file facts (plugin 0.23.0)', () async {
+      final stub = stubbed(
+        200,
+        '{"protocolVersion":1,"generation":3,"aircraftPath":"a.acf",'
+        '"name":"Challenger 650","manufacturer":"Bombardier",'
+        '"developer":"Hot Start",'
+        '"categories":["general_aviation",7]}',
+      );
+      final info = (await stub.getAircraft(endpoint)).valueOrNull!;
+      expect(info.name, 'Challenger 650');
+      expect(info.manufacturer, 'Bombardier');
+      expect(info.developer, 'Hot Start');
+      expect(info.categories, ['general_aviation']);
+    });
+
     test('malformed json gives ProtocolError', () async {
       server.malformedAircraft();
       expect(

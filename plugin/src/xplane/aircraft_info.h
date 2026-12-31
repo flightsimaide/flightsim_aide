@@ -2,6 +2,8 @@
 
 #include <string>
 
+#include "acf_metadata.h"
+
 namespace flightsim_aide {
 
 /// What X-Plane says about the user's aircraft. Sim thread only (calls XPLM).
@@ -12,6 +14,8 @@ struct AircraftInfo {
   std::string acfFile;
   /// Full path of the `.acf` (native, UTF-8).
   std::string acfPath;
+  /// What the `.acf` file says about the aircraft's kind.
+  AcfMetadata metadata;
 };
 
 AircraftInfo readAircraftInfo();

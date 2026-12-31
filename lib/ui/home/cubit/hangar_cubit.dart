@@ -15,22 +15,27 @@ class HangarCubit extends Cubit<HangarState> {
   HangarCubit({
     required this._checklists,
     required this._progress,
-    ChecklistLibraryRepository? library,
+    this._library,
   }) : super(const HangarState()) {
     _subscriptions
       ..add(_checklists.changes.listen((_) => refresh()))
       ..add(_progress.progress.listen((_) => refresh()));
+    final library = _library;
+    if (library != null) {
+      _subscriptions.add(library.changes.listen((_) => _loadEntries()));
+    }
     refresh();
-    unawaited(_loadEntries(library));
+    unawaited(_loadEntries());
   }
 
   final ChecklistRepository _checklists;
   final ChecklistProgressRepository _progress;
+  final ChecklistLibraryRepository? _library;
   final _subscriptions = <StreamSubscription<Object?>>[];
 
-  Future<void> _loadEntries(ChecklistLibraryRepository? library) async {
-    if (library == null) return;
-    final result = await library.entries();
+  Future<void> _loadEntries() async {
+    final result = await _library?.entries();
+    if (result == null) return;
     if (isClosed) return;
     if (result case Ok(:final value)) emit(state.copyWith(entries: value));
   }
@@ -64,6 +69,11 @@ class HangarCubit extends Cubit<HangarState> {
       total: counts.total,
       sourceName: document.sourceName,
     );
+  }
+
+  /// Removes the installed checklist called [id].
+  Future<void> remove(String id) async {
+    await _library?.remove(id);
   }
 
   /// Picks a radio.

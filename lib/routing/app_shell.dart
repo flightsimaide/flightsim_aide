@@ -21,6 +21,8 @@ import '../ui/core/widgets/app_navigation_bar.dart';
 import '../ui/home/cubit/hangar_cubit.dart';
 import '../ui/home/cubit/home_cubit.dart';
 import '../ui/home/cubit/home_state.dart';
+import '../ui/home/cubit/install_cubit.dart';
+import '../ui/home/widgets/install_host.dart';
 import '../utils/app_exception.dart';
 import 'routes.dart';
 
@@ -50,6 +52,8 @@ class AppShell extends StatelessWidget {
     final sim = _optional<FlightSimRepository>(context);
     final settings = _optional<SettingsRepository>(context);
     final connected = sim != null && settings != null;
+    final library = _optional<ChecklistLibraryRepository>(context);
+    final installs = connected && library != null;
     return MultiBlocProvider(
       providers: [
         BlocProvider<HomeCubit>(
@@ -57,13 +61,36 @@ class AppShell extends StatelessWidget {
             checklistRepository: context.read<ChecklistRepository>(),
             progressRepository: context.read<ChecklistProgressRepository>(),
             flightSim: sim,
+            library: library,
+            onInstallNeeded: installs
+                ? () => context.read<InstallCubit>().start()
+                : null,
           ),
         ),
+        if (installs)
+          BlocProvider<InstallCubit>(
+            lazy: false,
+            create: (context) {
+              final home = context.read<HomeCubit>();
+              return InstallCubit(
+                library: library,
+                flightSim: sim,
+                onInstalled: (entry) => unawaited(home.openEntry(entry)),
+                // With another aircraft's checklist open, the aircraft
+                // changed dialog asks instead.
+                mayAsk: (aircraft) => switch (home.state) {
+                  HomeLoaded(followsSim: true, aircraft: final loaded?) =>
+                    loaded.aircraftPath == aircraft.aircraftPath,
+                  _ => true,
+                },
+              );
+            },
+          ),
         BlocProvider<HangarCubit>(
           create: (context) => HangarCubit(
             checklists: context.read<ChecklistRepository>(),
             progress: context.read<ChecklistProgressRepository>(),
-            library: _optional<ChecklistLibraryRepository>(context),
+            library: library,
           ),
         ),
         if (connected)
@@ -100,6 +127,9 @@ class AppShell extends StatelessWidget {
                   listener: (context, state) {
                     context.read<ConnectionCubit>().setLoadedAircraft(
                       switch (state) {
+                        // A checklist opened by hand is not what the
+                        // simulator was followed to.
+                        HomeLoaded(followsSim: false) => null,
                         HomeLoaded(:final aircraft) => aircraft,
                         HomePromptRestore(:final aircraft) => aircraft,
                         _ => null,
@@ -109,7 +139,11 @@ class AppShell extends StatelessWidget {
                   child: ConnectionNotices(
                     child: ConnectionDialogHost(
                       child: SimOnlyHost(
-                        child: SaveManualIpPrompt(child: child),
+                        child: installs
+                            ? InstallHost(
+                                child: SaveManualIpPrompt(child: child),
+                              )
+                            : SaveManualIpPrompt(child: child),
                       ),
                     ),
                   ),

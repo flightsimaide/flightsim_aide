@@ -14,6 +14,7 @@ import 'package:flightsim_aide/domain/models/flight_sim/discovered_sim.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/pairing_phase.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/simulator.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/switch_offer.dart';
+import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
 import 'package:flightsim_aide/utils/app_exception.dart';
 import 'package:flightsim_aide/utils/result.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -354,6 +355,33 @@ void main() {
         expect(a.checklistModified, isNull);
         expect(a.checklistSize, isNull);
         expect(a.checklistPath, isNull);
+      },
+    );
+
+    test(
+      'category words become categories; unknown ones are dropped',
+      () async {
+        sessions.emit(
+          const PluginSession(
+            host: '192.168.1.10',
+            port: 18086,
+            aircraft: RawAircraftInfo(
+              protocolVersion: 1,
+              generation: 1,
+              icao: 'CL60',
+              description: 'jet',
+              aircraftPath: 'jet.acf',
+              manufacturer: 'Bombardier',
+              developer: 'Hot Start',
+              categories: ['general_aviation', 'airship'],
+            ),
+          ),
+        );
+        await pumpEventQueue();
+        final a = repo.currentAircraft!;
+        expect(a.manufacturer, 'Bombardier');
+        expect(a.developer, 'Hot Start');
+        expect(a.categories, {AircraftCategory.generalAviation});
       },
     );
 

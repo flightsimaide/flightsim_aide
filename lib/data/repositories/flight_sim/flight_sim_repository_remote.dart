@@ -7,6 +7,7 @@ import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
 import '../../../domain/models/flight_sim/simulator.dart';
 import '../../../domain/models/flight_sim/switch_offer.dart';
+import '../../../domain/models/library/aircraft_category.dart';
 import '../../../utils/app_exception.dart';
 import '../../../utils/clock.dart';
 import '../../../utils/ipv4.dart';
@@ -694,6 +695,16 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
 
   // --- derived values -----------------------------------------------------
 
+  static const _categories = {
+    'airliner': AircraftCategory.airliner,
+    'general_aviation': AircraftCategory.generalAviation,
+    'military': AircraftCategory.military,
+    'experimental': AircraftCategory.experimental,
+    'ultralight': AircraftCategory.ultralight,
+    'helicopter': AircraftCategory.helicopter,
+    'glider': AircraftCategory.glider,
+  };
+
   AircraftIdentity _identity(PluginSession session) {
     final a = session.aircraft;
     return AircraftIdentity(
@@ -705,6 +716,10 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
       checklistPath: a.checklistPath,
       generation: a.generation,
       choiceNeeded: a.choiceNeeded,
+      name: a.name,
+      manufacturer: a.manufacturer,
+      developer: a.developer,
+      categories: {for (final word in a.categories) ?_categories[word]},
     );
   }
 

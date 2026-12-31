@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace flightsim_aide {
 
@@ -22,6 +23,11 @@ struct CacheData {
   std::string checklistText;  // raw bytes of the file
   /// Microsoft Flight Simulator: no checklist matched, the person can pick one.
   bool choiceNeeded = false;
+  /// X-Plane, from the `.acf` (section 4); written only when not empty.
+  std::string name;
+  std::string manufacturer;
+  std::string developer;
+  std::vector<std::string> categories;
 };
 
 /// The shared aircraft/checklist state. The sim thread writes, server threads

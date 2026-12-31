@@ -68,6 +68,10 @@ The app learns the sim's IP from X-Plane's multicast beacon (or a manual entry),
 | `checklistModified` | integer | when a checklist exists | Last-write time, epoch **milliseconds** UTC |
 | `checklistSize` | integer | when a checklist exists | Size in bytes |
 | `choiceNeeded` | boolean | no | Microsoft Flight Simulator only (section 11): `true` when no checklist matched the loaded aircraft and the person can pick one. Left out otherwise |
+| `name` | string | no | X-Plane only (plugin 0.23.0): the aircraft's name from its `.acf` (`acf/_name`). Left out when the file has none |
+| `manufacturer` | string | no | X-Plane only (plugin 0.23.0): `acf/_manufacturer`. Left out when the file has none |
+| `developer` | string | no | X-Plane only (plugin 0.24.0): who made this model of it, from `acf/_studio`, or `acf/_author` when there is no studio. Left out when the file has neither |
+| `categories` | array of strings | no | X-Plane only (plugin 0.23.0): the `.acf` category flags that are set, from `airliner`, `general_aviation`, `military`, `experimental`, `ultralight`, `helicopter`, `glider`. A client ignores a value it does not know. Left out when none is set |
 
 An aircraft without a checklist file omits `checklistPath`, `checklistModified` and `checklistSize` (golden: `aircraft_no_checklist.json`).
 

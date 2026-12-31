@@ -12,16 +12,24 @@ enum LibrarySource {
   downloaded,
 }
 
-/// One installed checklist, as the home page lists it.
+/// One installed checklist.
 class LibraryEntry extends Equatable {
   /// Creates an entry.
   const LibraryEntry({
+    required this.id,
     required this.aircraft,
     required this.manufacturer,
-    required this.categories,
+    required this.category,
     required this.source,
     this.code = '',
+    this.aircraftPath = '',
+    this.checklistModified,
+    this.checklistSize,
   });
+
+  /// What identifies it in the library. A checklist from the simulator uses
+  /// the aircraft's path, so an aircraft has one.
+  final String id;
 
   /// The aircraft's name, without the manufacturer.
   final String aircraft;
@@ -29,15 +37,38 @@ class LibraryEntry extends Equatable {
   /// Who makes it; empty when unknown.
   final String manufacturer;
 
-  /// The categories it belongs to; never empty.
-  final Set<AircraftCategory> categories;
+  /// The category it is listed under.
+  final AircraftCategory category;
 
   /// Where it came from.
   final LibrarySource source;
 
-  /// Short type codes people search by, such as `CL650`; may be empty.
+  /// Short type codes people search by, such as `CL60`; may be empty.
   final String code;
 
+  /// The simulator aircraft it belongs to; empty when it is bound to none.
+  final String aircraftPath;
+
+  /// The time of the simulator's file when it was installed.
+  final int? checklistModified;
+
+  /// The size of the simulator's file when it was installed.
+  final int? checklistSize;
+
+  /// Manufacturer and aircraft, as shown.
+  String get title =>
+      manufacturer.isEmpty ? aircraft : '$manufacturer $aircraft';
+
   @override
-  List<Object?> get props => [aircraft, manufacturer, categories, source, code];
+  List<Object?> get props => [
+    id,
+    aircraft,
+    manufacturer,
+    category,
+    source,
+    code,
+    aircraftPath,
+    checklistModified,
+    checklistSize,
+  ];
 }

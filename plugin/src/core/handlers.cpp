@@ -116,6 +116,10 @@ Response handleAircraft(const Request& request, const CacheData& cache) {
   a.checklistModified = cache.checklistModified;
   a.checklistSize = cache.checklistSize;
   a.choiceNeeded = cache.choiceNeeded;
+  a.name = cache.name;
+  a.manufacturer = cache.manufacturer;
+  a.developer = cache.developer;
+  a.categories = cache.categories;
   return jsonResponse(request, 200, aircraftJson(a));
 }
 

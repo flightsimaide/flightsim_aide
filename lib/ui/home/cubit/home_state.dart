@@ -31,6 +31,7 @@ final class HomeLoaded extends HomeState {
   const HomeLoaded(
     this.document, {
     this.aircraft,
+    this.followsSim = true,
     this.openLast,
     this.openList = false,
   });
@@ -49,8 +50,18 @@ final class HomeLoaded extends HomeState {
   /// only right after the user chose to use the saved progress.
   final bool openList;
 
+  /// Whether [aircraft] is the one the simulator has loaded. False for an
+  /// installed checklist opened by hand or remembered from before.
+  final bool followsSim;
+
   @override
-  List<Object?> get props => [document, aircraft, openLast, openList];
+  List<Object?> get props => [
+    document,
+    aircraft,
+    openLast,
+    openList,
+    followsSim,
+  ];
 }
 
 /// Saved progress exists and the user must choose between it and a clean

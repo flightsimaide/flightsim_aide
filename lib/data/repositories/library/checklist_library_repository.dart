@@ -5,4 +5,24 @@ import '../../../utils/result.dart';
 abstract class ChecklistLibraryRepository {
   /// The installed checklists.
   Future<Result<List<LibraryEntry>>> entries();
+
+  /// Emits after every install and removal.
+  Stream<void> get changes;
+
+  /// Installs or replaces [entry], taking the text from the aircraft the
+  /// simulator has loaded now: the caller checks that it is the right one. A
+  /// file with no checklist in it is refused.
+  Future<Result<LibraryEntry>> install(LibraryEntry entry);
+
+  /// Removes the entry called [id].
+  Future<Result<void>> remove(String id);
+
+  /// The checklist file of the entry called [id].
+  Future<Result<String>> text(String id);
+
+  /// The entry that was open last, or null.
+  Future<String?> selectedId();
+
+  /// Remembers the entry that is open.
+  Future<void> select(String id);
 }

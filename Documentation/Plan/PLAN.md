@@ -932,7 +932,7 @@ Nothing is installed without a tap. A downloaded or picked file may be a `.txt` 
 
 #### The library
 
-One entry per installed checklist: the raw text (the app reparses on load, as the cache does today), a name the user can change, the source, the date, the aircraft it is bound to (path and ICAO, empty until known) and, for a simulator copy, the file's time and size. Copies already in the checklist cache count as installed. An entry can be removed, after a confirmation; its saved progress goes with it.
+One entry per installed checklist: the raw text (the app reparses on load, as the cache does today), a name the user can change, the source, the date, the aircraft it is bound to (path and ICAO, empty until known) and, for a simulator copy, the file's time and size. The download cache (`checklist_cache`) is not the library: a cached copy does not count as installed (D-123). An entry can be removed, after a confirmation; its saved progress goes with it.
 
 A downloaded file is often just `clist.txt`, so the name is pre-filled from the download page's title, else from the file name.
 
@@ -959,9 +959,11 @@ Tested on an Android 9 tablet with a throwaway app (2026-12-31): the site loads 
 
 The home page is the Hangar (D-122), top to bottom: the heading with a + button; the selected checklist with its progress and Continue, or "No Checklist Selected"; "Add New checklist", which the panel with the three sources replaces; the All / Simulator / Downloaded choice; "Search Aircraft"; and the category grid. A category opens its manufacturers, a manufacturer its aircraft. A box with nothing installed is greyed out. There is no catalogue of aircraft, so only installed ones are listed.
 
-An aircraft's categories and manufacturer are in its `.acf` file (`acf/_is_*`, `acf/_manufacturer`). The plugin does not send them yet. The categories are also datarefs; no manufacturer dataref was found. For a downloaded or imported file the user would pick them.
+Installing from the simulator (D-123): the plugin sends the aircraft's name, manufacturer and category flags from its `.acf` file (protocol section 4), and `guess_aircraft.dart` turns them into the pre-selected answers. It is the one place that guesses, so a table of known aircraft can be added there. The library is one `library.json` in the app's support directory. A box in the grid has a bin to remove its checklist; saved progress is kept.
 
-Prototype so far: the library holds example entries, and the three add buttons and opening an aircraft do nothing. Remove has no place in the new design yet.
+Not built yet: Get checklists (the browser) and Import file, which will use the same steps.
+
+Sources that have no library (the file and sample sources used by tests) still load their file directly.
 
 #### Open
 

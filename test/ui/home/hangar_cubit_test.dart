@@ -86,8 +86,8 @@ void main() {
       final cubit = await create();
       expect(cubit.state.inCategory(AircraftCategory.generalAviation), [
         fakeJet,
-        fakeKit,
       ]);
+      expect(cubit.state.inCategory(AircraftCategory.experimental), [fakeKit]);
       cubit.setFilter(LibraryFilter.downloaded);
       expect(cubit.state.filtered, [fakeKit]);
       cubit.setFilter(LibraryFilter.all);
@@ -110,7 +110,7 @@ void main() {
     final cubit = await create();
     expect(
       cubit.state.manufacturersOf(AircraftCategory.generalAviation),
-      containsAll(['Bombardier', 'Lancair', 'Cirrus']),
+      containsAll(['Bombardier', 'Cirrus']),
     );
   });
 

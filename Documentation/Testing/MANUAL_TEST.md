@@ -647,3 +647,15 @@ Result: NOT RUN
 4. Start the simulator again. Expected: icon steady and green.
 
 Result: NOT RUN.
+
+## Installing from the simulator (D-123)
+
+Needs plugin 0.23.0.
+
+1. Connect with an aircraft whose checklist is not installed. Expected: "Connected to X-Plane <developer> <name>" and "Do you want to install the checklist for this aircraft?"; nothing is open behind it. An aircraft without a checklist file brings no question.
+2. Yes. Expected: category, manufacturer and name are pre-selected from the aircraft (CL650: General Aviation, Bombardier, Challenger 650). Continue, Continue, Install.
+3. Expected: the checklist is open, selected on Home and listed under its category.
+4. Quit the simulator and restart the app. Expected: after the simulation-only popup the checklist is still selected and opens.
+5. Edit the aircraft's checklist file and connect. Expected: "Different checklist available"; nothing changes until Update.
+
+Result: NOT RUN.

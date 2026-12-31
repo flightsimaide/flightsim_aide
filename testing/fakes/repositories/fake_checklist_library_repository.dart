@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flightsim_aide/data/repositories/library/checklist_library_repository.dart';
 import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
 import 'package:flightsim_aide/domain/models/library/library_entry.dart';
@@ -5,29 +7,71 @@ import 'package:flightsim_aide/utils/result.dart';
 
 /// One business jet from the simulator.
 const fakeJet = LibraryEntry(
+  id: 'jet.acf',
   aircraft: 'Challenger 650',
   code: 'CL650 CL60',
   manufacturer: 'Bombardier',
-  categories: {AircraftCategory.generalAviation},
+  category: AircraftCategory.generalAviation,
   source: LibrarySource.simulator,
+  aircraftPath: 'jet.acf',
+  checklistModified: 1,
+  checklistSize: 10,
 );
 
-/// One downloaded kit aircraft, in two categories.
+/// One downloaded kit aircraft.
 const fakeKit = LibraryEntry(
+  id: 'kit',
   aircraft: 'Legacy',
   manufacturer: 'Lancair',
-  categories: {AircraftCategory.experimental, AircraftCategory.generalAviation},
+  category: AircraftCategory.experimental,
   source: LibrarySource.downloaded,
 );
 
-/// A library that holds what it is given.
+/// A library held in memory.
 class FakeChecklistLibraryRepository implements ChecklistLibraryRepository {
-  /// Creates the fake.
-  FakeChecklistLibraryRepository([this.installed = const []]);
+  /// Creates the fake; [installFails] makes every install fail.
+  FakeChecklistLibraryRepository([List<LibraryEntry> installed = const []])
+    : installed = [...installed];
 
   /// What is installed.
   final List<LibraryEntry> installed;
 
+  /// The text of every entry.
+  String fileText = 'sw_checklist:A\nsw_item:one|CHECK\n';
+
+  /// The id last given to [select].
+  String? selected;
+
+  final _changes = StreamController<void>.broadcast();
+
   @override
-  Future<Result<List<LibraryEntry>>> entries() async => Ok(installed);
+  Stream<void> get changes => _changes.stream;
+
+  @override
+  Future<Result<List<LibraryEntry>>> entries() async => Ok([...installed]);
+
+  @override
+  Future<Result<LibraryEntry>> install(LibraryEntry entry) async {
+    installed
+      ..removeWhere((e) => e.id == entry.id)
+      ..add(entry);
+    _changes.add(null);
+    return Ok(entry);
+  }
+
+  @override
+  Future<Result<void>> remove(String id) async {
+    installed.removeWhere((e) => e.id == id);
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<String>> text(String id) async => Ok(fileText);
+
+  @override
+  Future<String?> selectedId() async => selected;
+
+  @override
+  Future<void> select(String id) async => selected = id;
 }

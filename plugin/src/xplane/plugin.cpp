@@ -168,6 +168,10 @@ void rebuildCache() {
   data.icao = info.icao;
   data.description = info.description;
   data.aircraftPath = info.acfPath;
+  data.name = info.metadata.name;
+  data.manufacturer = info.metadata.manufacturer;
+  data.developer = info.metadata.developer;
+  data.categories = info.metadata.categories;
   data.checklistPath =
       gChecklists ? gChecklists->resolve(info.acfPath) : flightsim_aide::findChecklistFile(info.acfPath);
   gCache.update(data);

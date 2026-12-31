@@ -387,6 +387,13 @@ class HttpCompanionPluginService implements CompanionPluginService {
       checklistModified: _optInt(json['checklistModified']),
       checklistSize: _optInt(json['checklistSize']),
       choiceNeeded: json['choiceNeeded'] == true,
+      name: _optString(json['name']) ?? '',
+      manufacturer: _optString(json['manufacturer']) ?? '',
+      developer: _optString(json['developer']) ?? '',
+      categories: switch (json['categories']) {
+        final List<Object?> list => list.whereType<String>().toList(),
+        _ => const [],
+      },
     );
   }
 

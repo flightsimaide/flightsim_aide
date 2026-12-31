@@ -64,6 +64,17 @@ std::string aircraftJson(const AircraftInfo& a) {
            ",\"checklistSize\":" + std::to_string(a.checklistSize);
   }
   if (a.choiceNeeded) out += ",\"choiceNeeded\":true";
+  if (!a.name.empty()) out += ",\"name\":" + jsonString(a.name);
+  if (!a.manufacturer.empty()) out += ",\"manufacturer\":" + jsonString(a.manufacturer);
+  if (!a.developer.empty()) out += ",\"developer\":" + jsonString(a.developer);
+  if (!a.categories.empty()) {
+    out += ",\"categories\":[";
+    for (size_t i = 0; i < a.categories.size(); ++i) {
+      if (i > 0) out += ",";
+      out += jsonString(a.categories[i]);
+    }
+    out += "]";
+  }
   return out + "}";
 }
 

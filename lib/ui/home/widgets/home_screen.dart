@@ -91,6 +91,7 @@ class _HomeView extends StatelessWidget {
                                 _ => null,
                               },
                             ),
+                            const SimulatorOffer(),
                             const AddChecklist(),
                             const LibrarySearch(),
                             const SearchResults(otherwise: CategoryGrid()),

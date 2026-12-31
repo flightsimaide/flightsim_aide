@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +12,8 @@ import '../../connection/cubit/connection_notice_cubit.dart';
 import '../../connection/cubit/connection_state.dart';
 import '../cubit/hangar_cubit.dart';
 import '../cubit/hangar_state.dart';
+import '../cubit/home_cubit.dart';
+import '../cubit/install_cubit.dart';
 
 /// The widest the home page's column gets on a wide screen.
 const hangarMaxWidth = 600.0;
@@ -198,7 +202,7 @@ class AddChecklist extends StatelessWidget {
             OutlinedButton.icon(
               key: const Key('library-add-sim'),
               onPressed: connected
-                  ? () => _notBuilt(context, 'Install from simulator')
+                  ? () => _maybeInstall(context)?.start()
                   : null,
               icon: const Icon(Icons.flight),
               label: const Text('Install from simulator'),
@@ -446,7 +450,43 @@ class CategoryGrid extends StatelessWidget {
   }
 }
 
-/// The aircraft [entry] as a box.
+/// Opens the installed [entry] and goes to its list of checklists.
+Future<void> openInstalled(BuildContext context, LibraryEntry entry) async {
+  final home = context.read<HomeCubit>();
+  final router = GoRouter.of(context);
+  await home.openEntry(entry);
+  router.go(Routes.home);
+  unawaited(router.push(Routes.list));
+}
+
+/// Asks, then removes [entry] from the device.
+Future<void> _remove(BuildContext context, LibraryEntry entry) async {
+  final hangar = context.read<HangarCubit>();
+  final home = context.read<HomeCubit>();
+  final wasOpen = home.openId == entry.id;
+  final remove = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text('Remove ${entry.title}?'),
+      content: const Text('The checklist is removed from this device.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Remove'),
+        ),
+      ],
+    ),
+  );
+  if (remove != true) return;
+  await hangar.remove(entry.id);
+  if (wasOpen) home.closed();
+}
+
+/// The aircraft [entry] as a box: a tap opens it, the bin removes it.
 class AircraftBox extends StatelessWidget {
   /// Creates the box.
   const AircraftBox(this.entry, {this.showManufacturer = false, super.key});
@@ -458,13 +498,87 @@ class AircraftBox extends StatelessWidget {
   final bool showManufacturer;
 
   @override
-  Widget build(BuildContext context) => HangarBox(
-    label: showManufacturer
-        ? '${entry.manufacturer} ${entry.aircraft}'
-        : entry.aircraft,
-    detail: checklistCount(1),
-    onTap: () => _notBuilt(context, 'Opening an installed checklist'),
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      HangarBox(
+        label: showManufacturer ? entry.title : entry.aircraft,
+        detail: checklistCount(1),
+        onTap: () => openInstalled(context, entry),
+      ),
+      Positioned(
+        right: 0,
+        top: 0,
+        child: IconButton(
+          tooltip: 'Remove ${entry.title}',
+          iconSize: 18,
+          onPressed: () => _remove(context, entry),
+          icon: const Icon(Icons.delete_outline),
+        ),
+      ),
+    ],
   );
+}
+
+/// What the loaded aircraft's checklist needs: installing, or updating when the
+/// simulator's file differs from the installed one. Empty otherwise.
+class SimulatorOffer extends StatelessWidget {
+  /// Creates the offer.
+  const SimulatorOffer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final connection = _watchConnection(context);
+    final live = switch (connection) {
+      LinkConnected(:final aircraft) => aircraft,
+      LinkAircraftChanged(:final live) => live,
+      _ => null,
+    };
+    if (live == null || live.checklistPath == null) {
+      return const SizedBox.shrink();
+    }
+    final entry = context.select(
+      (HangarCubit c) => c.state.entries
+          .where((e) => e.aircraftPath == live.aircraftPath)
+          .firstOrNull,
+    );
+    final differs =
+        entry != null &&
+        (entry.checklistModified != live.checklistModified ||
+            entry.checklistSize != live.checklistSize);
+    if (entry != null && !differs) return const SizedBox.shrink();
+    final install = _maybeInstall(context);
+    if (install == null) return const SizedBox.shrink();
+    return Card.outlined(
+      key: const Key('hangar-offer'),
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        title: Text(entry?.title ?? live.developerName),
+        subtitle: Text(
+          differs ? 'Different checklist available' : 'Not installed',
+        ),
+        trailing: OutlinedButton(
+          key: const Key('hangar-offer-button'),
+          onPressed: () async {
+            if (entry == null) {
+              install.start();
+              return;
+            }
+            await install.update(entry);
+          },
+          child: Text(differs ? 'Update' : 'Install'),
+        ),
+      ),
+    );
+  }
+}
+
+InstallCubit? _maybeInstall(BuildContext context) {
+  try {
+    return context.read<InstallCubit>();
+  } on ProviderNotFoundException {
+    return null;
+  }
 }
 
 /// What the search found, in place of a grid while there is search text.

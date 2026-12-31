@@ -44,6 +44,11 @@ struct AircraftInfo {
   /// Microsoft Flight Simulator only: no checklist matched the loaded aircraft
   /// and the person can pick one (section 11). Written only when true.
   bool choiceNeeded = false;
+  /// X-Plane, from the `.acf` (section 4); written only when not empty.
+  std::string name;
+  std::string manufacturer;
+  std::string developer;
+  std::vector<std::string> categories;
 };
 
 /// A JSON string literal with quotes. Escapes `"`, `\` and C0 control
