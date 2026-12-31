@@ -52,7 +52,8 @@ Which layout loads with the real plugin is still to be confirmed in the simulato
 ## Status
 
 - Windows: built, unit-tested and run in X-Plane 12 (contract passes against the real plugin).
-- macOS and Linux: **untested at runtime.** They are compiled and tested by CI only (task 4.13).
+- macOS: run in X-Plane 12 (plugin 0.21.0). The device approval window worked, an Android tablet connected after approval and live values updated. The contract has not been run against it.
+- Linux: **untested at runtime.** It is compiled and tested by CI only (task 4.13).
 - CI: `.github/workflows/plugin.yml` builds and tests the plugin on Windows, macOS and Linux (see the Actions tab of the repository).
 
 ## Microsoft Flight Simulator companion
