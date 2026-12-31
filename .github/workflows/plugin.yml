@@ -46,7 +46,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/xpsdk"
           curl --fail --silent --show-error --location --retry 3 \
             --output "$RUNNER_TEMP/xpsdk.zip" "$XPLANE_SDK_URL"
-          unzip -q "$RUNNER_TEMP/xpsdk.zip" -d "$RUNNER_TEMP/xpsdk"
+          # The Windows runner has no unzip; CMake reads zip files on all three.
+          (cd "$RUNNER_TEMP/xpsdk" && cmake -E tar xf ../xpsdk.zip)
           test -f "$RUNNER_TEMP/xpsdk/SDK/CHeaders/XPLM/XPLMDefs.h" \
             || { echo "SDK archive does not contain SDK/CHeaders/XPLM/XPLMDefs.h"; exit 1; }
           echo "XPLANE_SDK=$RUNNER_TEMP/xpsdk/SDK" >> "$GITHUB_ENV"
