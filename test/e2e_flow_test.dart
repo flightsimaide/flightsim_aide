@@ -31,7 +31,7 @@ void main() {
 
     await openChecklist(tester);
     await tester.pumpAndSettle();
-    await tapChecklistsCard(tester);
+    await tapChecklistsTab(tester);
 
     // AC-1: every title from the oracle is on the list.
     final titles = oracleTitles();

@@ -43,16 +43,16 @@ typedef WebSocketConnector = Future<WebSocket> Function(
   Map<String, String>? headers,
 });
 
-/// Wait before the 1st, 2nd and later reconnect attempts.
-const _backoff = [
-  Duration(seconds: 1),
-  Duration(seconds: 2),
-  Duration(seconds: 5),
-];
+/// How long after a connection is lost, or the search starts, the plugin is
+/// looked for every [_quickRetry]; after that every [_slowRetry], to spare the
+/// battery of a device used away from the sim.
+const _quickRetryFor = Duration(minutes: 2);
+const _quickRetry = Duration(seconds: 1);
+const _slowRetry = Duration(seconds: 5);
 
 /// [FlightSimService] over the companion plugin: probes `/v1/hello` on the
 /// port range, opens `/v1/stream`, subscribes the configured signals and
-/// reconnects with back-off when the connection closes or goes silent.
+/// looks for it again when the connection closes or goes silent.
 class FlightSimConnectionService implements FlightSimService {
   /// Creates the service.
   ///
@@ -129,7 +129,9 @@ class FlightSimConnectionService implements FlightSimService {
   bool _paused = false;
   bool _disposed = false;
   int _session = 0;
-  int _failures = 0;
+
+  /// When the current run of failed attempts began, or null while connected.
+  DateTime? _failingSince;
   WebSocket? _socket;
   StreamSubscription<Object?>? _socketSubscription;
   Timer? _staleTimer;
@@ -423,7 +425,7 @@ class FlightSimConnectionService implements FlightSimService {
 
   /// Starts from scratch against [_sim]: new window, new attempt count.
   Future<void> _begin() {
-    _failures = 0;
+    _failingSince = null;
     _tracker
       ..reset()
       ..simKnown();
@@ -685,7 +687,7 @@ class FlightSimConnectionService implements FlightSimService {
     _lastFrameAt = arrived;
     _frames++;
     if (!_streamUp) {
-      _failures = 0;
+      _failingSince = null;
       _setStreamUp(true);
     }
     switch (frame) {
@@ -907,9 +909,10 @@ class FlightSimConnectionService implements FlightSimService {
 
   void _scheduleRetry() {
     _retryTimer?.cancel();
-    final delay =
-        _backoff[_failures < _backoff.length ? _failures : _backoff.length - 1];
-    _failures++;
+    final since = _failingSince ??= clock.now();
+    final delay = clock.now().difference(since) < _quickRetryFor
+        ? _quickRetry
+        : _slowRetry;
     _retryTimer = clock.timer(delay, () {
       _retryTimer = null;
       unawaited(_attempt());

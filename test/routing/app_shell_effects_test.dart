@@ -111,7 +111,8 @@ void main() {
     storage.failWrites = true;
     progress.toggle('Taxi', 0);
     await tester.runAsync(pumpEventQueue);
-    await tester.pump();
+    // Past the "Connected" snackbar that the warning replaces.
+    await tester.pumpAndSettle();
     expect(
       find.text('Could not save your progress on this device.'),
       findsOneWidget,

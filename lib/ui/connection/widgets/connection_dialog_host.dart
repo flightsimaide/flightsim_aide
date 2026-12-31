@@ -12,13 +12,6 @@ import '../../home/cubit/home_cubit.dart';
 import '../cubit/connection_cubit.dart';
 import '../cubit/connection_dialog_cubit.dart';
 import 'connection_messages.dart';
-import 'connection_panel.dart';
-
-/// The question asked after Continue in manual mode, and again after a new run
-/// of X-Plane when the answer was No.
-const notifyQuestion =
-    'Do you want to continue to be notified of lost '
-    'connections?';
 
 /// Opens and closes the connection dialogs on top of whatever page is shown,
 /// as [ConnectionDialogCubit] decides (task 0.14). Needs a [ConnectionCubit]
@@ -35,8 +28,6 @@ class ConnectionDialogHost extends StatefulWidget {
 }
 
 class _ConnectionDialogHostState extends State<ConnectionDialogHost> {
-  Route<void>? _connectionRoute;
-  Route<void>? _askRoute;
   Route<void>? _aircraftRoute;
   Route<void>? _switchRoute;
   String? _shownAircraft;
@@ -53,8 +44,6 @@ class _ConnectionDialogHostState extends State<ConnectionDialogHost> {
 
   @override
   void dispose() {
-    _remove(_connectionRoute);
-    _remove(_askRoute);
     _remove(_aircraftRoute);
     _remove(_switchRoute);
     super.dispose();
@@ -68,23 +57,6 @@ class _ConnectionDialogHostState extends State<ConnectionDialogHost> {
 
   void _apply(ConnectionDialogState state) {
     if (!mounted) return;
-    final wantConnection = state.kind == ConnectionDialogKind.connection;
-    final wantAsk = state.kind == ConnectionDialogKind.askNotify;
-    if (wantConnection && !(_connectionRoute?.isActive ?? false)) {
-      _connectionRoute = _push(
-        child: BlocBuilder<ConnectionDialogCubit, ConnectionDialogState>(
-          builder: (context, state) => ConnectionPanel(
-            inDialog: true,
-            onContinue: state.canContinue
-                ? context.read<ConnectionDialogCubit>().continueManually
-                : null,
-          ),
-        ),
-      );
-    } else if (!wantConnection) {
-      _remove(_connectionRoute);
-      _connectionRoute = null;
-    }
     final live = state.live;
     if (!(state.kind == ConnectionDialogKind.aircraftChanged &&
         state.autoOpen)) {
@@ -139,12 +111,6 @@ class _ConnectionDialogHostState extends State<ConnectionDialogHost> {
     } else {
       _remove(_switchRoute);
       _switchRoute = null;
-    }
-    if (wantAsk && !(_askRoute?.isActive ?? false)) {
-      _askRoute = _push(child: const _NotifyDialog());
-    } else if (!wantAsk) {
-      _remove(_askRoute);
-      _askRoute = null;
     }
   }
 
@@ -217,28 +183,6 @@ class _SwitchDialog extends StatelessWidget {
         TextButton(
           key: const Key('switch-yes'),
           onPressed: () => cubit.answerSwitch(accept: true),
-          child: const Text('Yes'),
-        ),
-      ],
-    );
-  }
-}
-
-class _NotifyDialog extends StatelessWidget {
-  const _NotifyDialog();
-
-  @override
-  Widget build(BuildContext context) {
-    final cubit = context.read<ConnectionDialogCubit>();
-    return AlertDialog(
-      content: const Text(notifyQuestion),
-      actions: [
-        TextButton(
-          onPressed: () => cubit.answerNotify(notify: false),
-          child: const Text('No'),
-        ),
-        TextButton(
-          onPressed: () => cubit.answerNotify(notify: true),
           child: const Text('Yes'),
         ),
       ],

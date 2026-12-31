@@ -3,17 +3,20 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:go_router/go_router.dart';
 
-import '../../../data/repositories/checklist/checklist_repository.dart';
 import '../../../routing/routes.dart';
 import '../../connection/cubit/connection_cubit.dart';
-import '../../connection/cubit/connection_dialog_cubit.dart';
+import '../../connection/cubit/connection_state.dart';
+import '../../connection/widgets/connection_messages.dart';
 import '../../connection/widgets/connection_panel.dart';
 import '../../connection/widgets/connection_status_indicator.dart';
+import '../../connection/widgets/spinning_hourglass.dart';
 import '../../core/app_info.dart';
+import '../../core/themes/status_colors.dart';
 import '../../core/widgets/error_banner.dart';
 import '../../core/widgets/loading_indicator.dart';
 import '../cubit/home_cubit.dart';
 import '../cubit/home_state.dart';
+import 'checklist_library_section.dart';
 
 /// Landing screen: shows where the connection stands, then moves on to the
 /// list. The [HomeCubit] comes from the app shell.
@@ -77,8 +80,8 @@ class _HomeView extends StatelessWidget {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (network) const _HomeConnection(),
-                          const _FeatureCards(),
+                          if (network) const _ConnectionLine(),
+                          const ChecklistLibrarySection(),
                           if (loading) ...[
                             const SizedBox(height: 24),
                             const LoadingIndicator(),
@@ -120,145 +123,52 @@ class _Disclaimer extends StatelessWidget {
   }
 }
 
-/// One card per main feature: what it is, a line of information, and a tap
-/// to open it. Procedures has no page yet and is shown disabled.
-class _FeatureCards extends StatelessWidget {
-  const _FeatureCards();
+/// One line saying where the connection stands; a tap opens the Connection
+/// page with the details and the actions.
+class _ConnectionLine extends StatelessWidget {
+  const _ConnectionLine();
 
   @override
   Widget build(BuildContext context) {
-    // Rebuilt on every home state, so the Checklists card follows the load.
-    return BlocBuilder<HomeCubit, HomeState>(builder: _cards);
-  }
-
-  Widget _cards(BuildContext context, HomeState state) {
-    final checklists = context.read<ChecklistRepository>().current?.checklists;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      child: Column(
-        children: [
-          const _FeatureCard(
-            key: Key('home-card-procedures'),
-            icon: Icons.menu_book_outlined,
-            title: 'Procedures',
-            info: 'Coming soon',
-          ),
-          _FeatureCard(
-            key: const Key('home-card-checklists'),
-            icon: Icons.checklist,
-            title: 'Checklists',
-            info: checklists == null
-                ? 'No checklist yet. Connect to your simulator to load the '
-                      "aircraft's checklists."
-                : '${checklists.length} '
-                      '${checklists.length == 1 ? 'checklist' : 'checklists'} '
-                      'for this aircraft',
-            onTap: checklists == null ? null : () => context.push(Routes.list),
-          ),
-          _FeatureCard(
-            key: const Key('home-card-settings'),
-            icon: Icons.settings_outlined,
-            title: 'Settings',
-            info: 'Appearance, light or dark, and colours',
-            onTap: () => context.push(Routes.settings),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FeatureCard extends StatelessWidget {
-  const _FeatureCard({
-    required this.icon,
-    required this.title,
-    required this.info,
-    this.onTap,
-    super.key,
-  });
-
-  final IconData icon;
-  final String title;
-  final String info;
-
-  /// Null when the feature cannot be opened (greyed out).
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final enabled = onTap != null;
-    final colour = enabled
-        ? theme.colorScheme.onSurface
-        : theme.colorScheme.onSurface.withValues(alpha: 0.5);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 72),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                Icon(icon, size: 28, color: colour),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: colour,
-                        ),
-                      ),
-                      Text(
-                        info,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: enabled
-                              ? theme.colorScheme.onSurfaceVariant
-                              : colour,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (enabled) Icon(Icons.chevron_right, color: colour),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The connection panel on the home page. While the connection dialog is
-/// armed the dialog covers every lost connection, so only the connected panels
-/// show here; once disarmed (Continue in manual mode) the page shows the
-/// current state with the switch that turns the notification back on.
-class _HomeConnection extends StatelessWidget {
-  const _HomeConnection();
-
-  @override
-  Widget build(BuildContext context) {
-    final ConnectionDialogCubit dialog;
-    try {
-      dialog = context.read<ConnectionDialogCubit>();
-    } on ProviderNotFoundException {
-      return const ConnectionPanel(connectedOnly: true);
-    }
-    return BlocBuilder<ConnectionDialogCubit, ConnectionDialogState>(
+    return BlocBuilder<ConnectionCubit, ConnectionViewState>(
       builder: (context, state) {
-        final disarmed = state.kind == ConnectionDialogKind.none;
-        return ConnectionPanel(
-          connectedOnly: !disarmed,
-          notifyOn: dialog.armed,
-          onNotifyChanged: (on) {
-            if (on) dialog.enableNotification();
-          },
+        final theme = Theme.of(context);
+        final status = theme.extension<StatusColors>();
+        final message = messageFor(state);
+        final Widget icon;
+        final String text;
+        switch (state) {
+          case LinkNoChecklist() ||
+              LinkAircraftChanged(liveHasChecklist: false):
+            icon = Icon(Icons.warning, color: status?.caution);
+            text = 'Connected: no checklist for this aircraft';
+          case LinkConnected() || LinkAircraftChanged():
+            icon = Icon(Icons.check_circle, color: status?.success);
+            text = message.headline;
+          case LinkSimUnreachable(lastSeen: _?):
+            icon = SpinningHourglass(
+              size: 24,
+              color: theme.colorScheme.primary,
+            );
+            text = 'Simulator is not responding';
+          case LinkSimUnreachable():
+            icon = SpinningHourglass(
+              size: 24,
+              color: theme.colorScheme.primary,
+            );
+            text = waitingHeadline;
+          default:
+            icon = message.spinning
+                ? SpinningHourglass(size: 24, color: theme.colorScheme.primary)
+                : Icon(connectionIcon(state), color: status?.error);
+            text = message.headline;
+        }
+        return ListTile(
+          key: const Key('home-connection-line'),
+          leading: ExcludeSemantics(child: icon),
+          title: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => context.push(Routes.connection),
         );
       },
     );

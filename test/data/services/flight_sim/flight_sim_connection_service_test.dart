@@ -459,31 +459,40 @@ void main() {
   });
 
   group('reconnect', () {
-    test(
-      'closed connection reconnects after 1 s, 2 s, 5 s (fake clock)',
-      () async {
-        failWsAttempts = 4;
-        final start = clock.now();
-        await service.connect(_sim);
-        expect(wsAttempts.length, 1);
-        clock.advance(const Duration(milliseconds: 999));
-        await pumpEventQueue();
-        expect(wsAttempts.length, 1);
-        clock.advance(const Duration(milliseconds: 1));
-        await waitFor(() => wsAttempts.length == 2, what: 'attempt 2');
-        clock.advance(const Duration(seconds: 2));
-        await waitFor(() => wsAttempts.length == 3, what: 'attempt 3');
-        clock.advance(const Duration(seconds: 5));
-        await waitFor(() => wsAttempts.length == 4, what: 'attempt 4');
-        clock.advance(const Duration(seconds: 5));
-        await waitFor(() => wsAttempts.length == 5, what: 'attempt 5');
-        expect(
-          [for (final t in wsAttemptTimes) t.difference(start).inMilliseconds],
-          [0, 1000, 3000, 8000, 13000],
-        );
-        await connected();
-      },
-    );
+    test('a closed connection is retried every second (fake clock)', () async {
+      failWsAttempts = 4;
+      final start = clock.now();
+      await service.connect(_sim);
+      expect(wsAttempts.length, 1);
+      clock.advance(const Duration(milliseconds: 999));
+      await pumpEventQueue();
+      expect(wsAttempts.length, 1);
+      clock.advance(const Duration(milliseconds: 1));
+      await waitFor(() => wsAttempts.length == 2, what: 'attempt 2');
+      for (var n = 3; n <= 5; n++) {
+        clock.advance(const Duration(seconds: 1));
+        await waitFor(() => wsAttempts.length == n, what: 'attempt $n');
+      }
+      expect(
+        [for (final t in wsAttemptTimes) t.difference(start).inMilliseconds],
+        [0, 1000, 2000, 3000, 4000],
+      );
+      await connected();
+    });
+
+    test('after two minutes without success it retries every 5 s', () async {
+      failWsAttempts = 4;
+      await service.connect(_sim);
+      // The first retry starts the two minutes; let them pass.
+      clock.advance(const Duration(minutes: 2, seconds: 1));
+      await waitFor(() => wsAttempts.length == 2, what: 'attempt 2');
+      await pumpEventQueue();
+      clock.advance(const Duration(seconds: 4));
+      await pumpEventQueue();
+      expect(wsAttempts.length, 2);
+      clock.advance(const Duration(seconds: 1));
+      await waitFor(() => wsAttempts.length == 3, what: 'attempt 3');
+    });
 
     test('resubscribes after reconnect', () async {
       await service.connect(_sim);

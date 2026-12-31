@@ -11,7 +11,7 @@ void main() {
     await pumpApp(tester, fixtureSource('minimal'));
     await openChecklist(tester);
     await tester.pumpAndSettle();
-    await tapChecklistsCard(tester);
+    await tapChecklistsTab(tester);
 
     await tester.tap(find.byType(ChecklistListTile).first);
     await tester.pumpAndSettle();
@@ -42,7 +42,7 @@ void main() {
     // Load the same file again: progress must not carry over (D-7).
     await openChecklist(tester);
     await tester.pumpAndSettle();
-    await tapChecklistsCard(tester);
+    await tapChecklistsTab(tester);
     final tiles = tester
         .widgetList<ChecklistListTile>(find.byType(ChecklistListTile))
         .toList();

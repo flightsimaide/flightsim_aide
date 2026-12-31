@@ -31,45 +31,16 @@ IconData connectionIcon(ConnectionViewState state) => switch (state) {
   LinkPairingNeeded() => Icons.phonelink_lock,
 };
 
-/// The label of the switch that turns the lost-connection dialog back on.
-const notifyOutageLabel = 'Enable notification of network outage';
-
 bool _isConnected(ConnectionViewState state) =>
     state is LinkConnected ||
     state is LinkNoChecklist ||
     state is LinkAircraftChanged;
 
 /// Shows where the connection stands, with the actions that fit the state,
-/// as a box like a dialog. Needs a [ConnectionCubit] above it.
+/// as a card. Needs a [ConnectionCubit] above it.
 class ConnectionPanel extends StatefulWidget {
-  /// Creates the panel. With [onContinue] it offers Continue in manual mode;
-  /// with [inDialog] it is the content of a dialog instead of a card.
-  const ConnectionPanel({
-    this.onContinue,
-    this.inDialog = false,
-    this.connectedOnly = false,
-    this.notifyOn,
-    this.onNotifyChanged,
-    super.key,
-  });
-
-  /// Where the dialog is disarmed (the home page): the position of the
-  /// "Enable notification of network outage" switch, shown instead of
-  /// Continue in manual mode while the connection is down.
-  final bool? notifyOn;
-
-  /// Called when the notification switch is turned.
-  final ValueChanged<bool>? onNotifyChanged;
-
-  /// Draws nothing unless connected: the connection dialog covers the other
-  /// states (task 0.14).
-  final bool connectedOnly;
-
-  /// Called by Continue in manual mode; null hides the button.
-  final VoidCallback? onContinue;
-
-  /// Whether the panel is laid out as a dialog.
-  final bool inDialog;
+  /// Creates the panel.
+  const ConnectionPanel({super.key});
 
   @override
   State<ConnectionPanel> createState() => _ConnectionPanelState();
@@ -179,11 +150,6 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
           !_isConnected(before) && _isConnected(after),
       listener: (context, state) => unawaited(_countChecklists()),
       builder: (context, state) {
-        if (widget.connectedOnly &&
-            state is! LinkConnected &&
-            state is! LinkNoChecklist) {
-          return const SizedBox.shrink();
-        }
         final message = messageFor(state);
         final cubit = context.read<ConnectionCubit>();
         final theme = Theme.of(context);
@@ -317,7 +283,6 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                   SimChooser(sims: List.of(sims)),
                 ],
                 if ((_isConnected(state) || state is LinkSimUnreachable) &&
-                    !widget.inDialog &&
                     state.others.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   SimChooser(
@@ -386,25 +351,8 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                         onPressed: () => setState(() => _details = !_details),
                         child: const Text('Details'),
                       ),
-                    if (widget.onContinue != null)
-                      OutlinedButton(
-                        onPressed: widget.onContinue,
-                        child: const Text('Continue in manual mode'),
-                      ),
                   ],
                 ),
-                if (widget.onNotifyChanged != null &&
-                    widget.notifyOn != null &&
-                    !_isConnected(state)) ...[
-                  const SizedBox(height: 16),
-                  SwitchListTile(
-                    key: const Key('notify-switch'),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(notifyOutageLabel),
-                    value: widget.notifyOn!,
-                    onChanged: widget.onNotifyChanged,
-                  ),
-                ],
                 if (_details && message.offersDetails) ...[
                   const SizedBox(height: 24),
                   _DetailsBox(
@@ -420,14 +368,6 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
             ),
           ),
         );
-        if (widget.inDialog) {
-          return Dialog(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(child: content),
-            ),
-          );
-        }
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),

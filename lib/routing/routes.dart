@@ -6,6 +6,9 @@ abstract final class Routes {
   /// Checklist list screen.
   static const list = '/checklists';
 
+  /// Connection screen.
+  static const connection = '/connection';
+
   /// Settings screen.
   static const settings = '/settings';
 

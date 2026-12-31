@@ -619,6 +619,8 @@ The X-Plane Web API and X-Plane's native `RREF`/`DREF` are not used. (`RREF` was
 - The parser stays the single place that builds checklists (`data/parsers/`). The cache sits behind the `ChecklistSourceService` implementation; the repository, parser and UI never know whether text came from cache.
 - Storage: one file per aircraft in the app support directory (`path_provider`), named by a hash of the aircraft path.
 
+**Checklist library (D-120, not built yet).** Installed checklists replace the automatic caching above: nothing is fetched into the library without a tap, the installed copy wins over the simulator's, and it is usable without a simulator. It also takes files from an in-app browser and from the device. The design is `PLAN.md` section 19.
+
 **Progress persistence.** Reason: if the app is killed mid-flight the pilot must not lose their place.
 - `ChecklistProgressRepositoryImpl` saves check state after every change, per aircraft path, through a `services/local/` service. State is keyed by checklist name and item, and records the last viewed checklist. Marks that no longer match the current file are ignored.
 - On connect, if saved progress exists for the loaded aircraft:

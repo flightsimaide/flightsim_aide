@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 
 import '../ui/checklist_detail/widgets/checklist_detail_screen.dart';
 import '../ui/checklist_list/widgets/checklist_list_screen.dart';
+import '../ui/connection/widgets/connection_screen.dart';
 import '../ui/home/widgets/home_screen.dart';
 import '../ui/settings/widgets/appearance_screen.dart';
 import '../ui/settings/widgets/checklist_settings_screen.dart';
@@ -28,6 +29,10 @@ GoRouter createRouter({String initialLocation = Routes.home}) {
           GoRoute(
             path: Routes.list,
             builder: (context, state) => const ChecklistListScreen(),
+          ),
+          GoRoute(
+            path: Routes.connection,
+            builder: (context, state) => const ConnectionScreen(),
           ),
           GoRoute(
             path: Routes.settings,

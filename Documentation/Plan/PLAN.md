@@ -26,6 +26,7 @@ The design of the app, the companion plugin and the live-data helper: what each 
   - [16. Acceptance criteria](#16-acceptance-criteria)
   - [17. Risks](#17-risks)
   - [18. Open items and questions](#18-open-items-and-questions)
+  - [19. Checklist library and sources (D-120)](#19-checklist-library-and-sources-d-120)
 
 ---
 
@@ -282,7 +283,7 @@ Server to client:
 
 - Reserved signal `flightsim_aide/aircraft_generation` (integer): delivered at subscribe time and again immediately at every change, in addition to its `hz` ticks. It increments on every aircraft load, not on file changes, and wraps at 2^31 (changed by D-36: the 2^24 wrap existed only because `RREF` sends float32). The app compares for inequality, not ordering. All other names are opaque strings resolved by the plugin (X-Plane dataref names for the X-Plane plugin).
 - Limits: at most 4 stream clients (a fifth upgrade gets `503`), at most 32 subscriptions per client, name length at most 200, frame size at most 4 KB. Over the limit: `error` with `limit`.
-- Liveness: the client treats 3 s without any frame as stale (carried over from the early stream experiment) and reconnects with back-off 1 s, 2 s, 5 s, re-subscribing everything. The server closes a connection that sent nothing and failed to answer its ping for 15 s.
+- Liveness: the client treats 3 s without any frame as stale (carried over from the early stream experiment) and looks for the plugin again (every second for 2 minutes of failures, then every 5 s, D-121), re-subscribing everything. The server closes a connection that sent nothing and failed to answer its ping for 15 s.
 - The app always subscribes to `flightsim_aide/aircraft_generation` (1 Hz) and `sim/flightmodel/failures/onground_any` (2 Hz). The datarefs of the open checklist are added on top.
 
 #### 5.4 HTTP API v1 (aircraft and checklist)
@@ -451,6 +452,7 @@ All of this follows `ARCHITECTURE.md` sections 5 to 9. New files only; existing 
 #### 7.4 Cubits and screens
 
 - `ui/connection/cubit/connection_cubit.dart` + state: depends only on `FlightSimRepository` and `SettingsRepository`. States: searching, found (list of sims, when more than one), connecting, connected (aircraft shown), pluginNotDetected, versionMismatch, noChecklistForAircraft, simUnreachable, noNetwork. Actions: `setManualIp`, `clearManualIp`, `retry`, `reload`.
+- *(D-121 replaced the connection popup and the home panel for the unconnected states with notices and a Connection page.)*
 - `ui/connection/widgets/`: a status panel (used on the home screen), a manual-IP dialog (IPv4 validation, clear error text), the "plugin not detected" explanation (how to install, "X-Plane may still be loading"), the "update the plugin" message, the "no checklist for this aircraft" message.
 - `ui/home/`: with the network source the screen shows the connection panel and, when the aircraft's checklist is fetched, loads it and navigates to the list as today. A **Reload** action (re-runs the cache comparison) handles an edited checklist while connected, since the plugin does not bump the generation on file edits.
 - `ui/checklist_detail/`: when the user opens a checklist, the cubit records it as "last viewed" through the progress repository.
@@ -732,7 +734,7 @@ Test-first (red, green), one commit per task, `tools/verify.sh` green after ever
 | Race between aircraft and checklist | fake server changes aircraft between requests, expect restart then success |
 | Plugin absent | no port in the range answers `/v1/hello`, expect `pluginNotDetected` within 2 to 3 s (fake clock) |
 | Wrong protocol version | `/v1/hello` with another version gives `versionMismatch`, no `/v1/aircraft` or stream request |
-| Stale stream, sim restart | fake drops the connection, service reconnects with back-off and resubscribes; 3 s of silence marks stale |
+| Stale stream, sim restart | fake drops the connection, service reconnects and resubscribes; 3 s of silence marks stale |
 | Subscription caps | fifth client gets 503, 33rd subscription gets `limit` (cap now 128, section 10.2) |
 | Path traversal and non-GET | contract test: `/v1/checklist/../..`, `?path=`, `POST`, `PUT` return 404/405, never file contents |
 | Corrupt cache or progress file | treated as miss, no throw |
@@ -911,3 +913,54 @@ Not guessed: the plan's working default is stated, and later answers are marked.
 - **Q13.** More than one X-Plane on the LAN (several beacons). *Default:* list them for the user to choose when more than one is seen; remember the last choice.
 - **Q14.** Answered: the restore rule runs at the first successful connect after the app starts and when the user switches aircraft. A reconnect with the same aircraft keeps the marks unless the connection was down more than 30 minutes (then: reset on the ground, keep airborne, prompt if unknown). *(Superseded 2026-11-01 by D-35: the restore rule uses the plugin's run id; there is no 30-minute gap and no `NEW_FLIGHT_GAP_MINUTES` any more.)*
 - **Q15.** Answered: include a manual **Reload** action (the plugin does not bump the generation on file edits, so without it an edited checklist is only noticed on reconnect).
+
+---
+
+### 19. Checklist library and sources (D-120)
+
+Status: design; the home page is being prototyped. Acceptance criteria are added to section 16 with the code.
+
+#### Sources
+
+| Source | Needs the simulator | How |
+|---|---|---|
+| Simulator | Yes | The user taps Install. The app fetches it from the plugin (the MSFS companion speaks the same protocol) |
+| In-app browser | No | "Get checklists" opens the x-plane.org XChecklist downloads. The app takes the downloaded file |
+| File on the device | No | "Import" opens the system file picker |
+
+Nothing is installed without a tap. A downloaded or picked file may be a `.txt` or a `.zip`; in a zip the app looks for checklist files and asks which when there is more than one. A file is saved only if the parser reads at least one checklist from it, and is refused with the reason otherwise.
+
+#### The library
+
+One entry per installed checklist: the raw text (the app reparses on load, as the cache does today), a name the user can change, the source, the date, the aircraft it is bound to (path and ICAO, empty until known) and, for a simulator copy, the file's time and size. Copies already in the checklist cache count as installed. An entry can be removed, after a confirmation; its saved progress goes with it.
+
+A downloaded file is often just `clist.txt`, so the name is pre-filled from the download page's title, else from the file name.
+
+#### On connect
+
+1. An entry is bound to the loaded aircraft: use it. If it came from the simulator and the simulator's time or size differs, show "Different checklist available" with Update. Nothing changes until it is tapped.
+2. No entry is bound: offer Install (from the simulator) and the installed checklists. The choice binds the entry to the aircraft.
+
+After an update, ticks are kept for items that did not change.
+
+#### Without the simulator
+
+The installed checklists are listed, the last used first. Ticking is by hand: no live values, auto-check or first officer. Before the first checklist is opened in an app run without a simulator, the user must accept:
+
+> **For entertainment and flight simulation only**
+> These checklists are not approved for real aviation. Never use them to operate or navigate a real aircraft.
+> [ ] I understand and will not use this app for real flying.
+
+#### In-app browser
+
+Tested on an Android 9 tablet with a throwaway app (2026-12-31): the site loads after its own verification (slow, so the page says this is normal), login and the password manager work, the login is kept after a restart, and the app receives the download. Untested on iOS and Windows. `flutter_inappwebview` 6.1.5 does not build with the current Android Gradle plugin without `android.r8.proguardAndroidTxt.disallowed=false`; a newer release is checked first.
+
+#### Home page
+
+Adding and listing checklists is on the home page: the three ways to add one, and the installed list with Remove.
+
+#### Open
+
+- Whether an imported or downloaded entry that is bound to an aircraft should also announce a different simulator checklist (there is no time or size to compare).
+- Size limits for downloads and zips.
+

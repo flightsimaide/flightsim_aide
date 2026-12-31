@@ -53,12 +53,12 @@ Future<GoRouter> _pumpHome(
   return router;
 }
 
-/// A bar label; the home page cards repeat some of the same words.
+/// A bar label.
 Finder _inBar(String label) =>
     find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
 
 bool _enabled(WidgetTester tester, String label) {
-  final index = ['Home', 'Procedures', 'Checklists', 'Settings'].indexOf(label);
+  final index = ['Home', 'Checklists', 'Settings'].indexOf(label);
   return tester
       .widgetList<NavigationDestination>(find.byType(NavigationDestination))
       .toList()[index]
@@ -66,20 +66,20 @@ bool _enabled(WidgetTester tester, String label) {
 }
 
 void main() {
-  testWidgets('shows the four entries; Home is selected', (tester) async {
+  testWidgets('shows the three entries; Home is selected', (tester) async {
     await _pumpHome(tester);
-    for (final label in ['Home', 'Procedures', 'Checklists', 'Settings']) {
+    for (final label in ['Home', 'Checklists', 'Settings']) {
       expect(_inBar(label), findsOneWidget);
     }
+    expect(_inBar('Procedures'), findsNothing);
     expect(
       tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
       0,
     );
   });
 
-  testWidgets('Procedures is disabled, Settings is enabled', (tester) async {
+  testWidgets('Settings is enabled', (tester) async {
     await _pumpHome(tester, doc: _doc);
-    expect(_enabled(tester, 'Procedures'), isFalse);
     expect(_enabled(tester, 'Settings'), isTrue);
   });
 
@@ -114,12 +114,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ChecklistListScreen), findsOneWidget);
       expect(find.byType(NavigationBar), findsOneWidget);
-      expect(selected(tester), 2);
+      expect(selected(tester), 1);
       unawaited(router.push(Routes.detailPath('a')));
       await tester.pumpAndSettle();
       expect(find.byType(ChecklistDetailScreen), findsOneWidget);
       expect(find.byType(NavigationBar), findsOneWidget);
-      expect(selected(tester), 2);
+      expect(selected(tester), 1);
     },
   );
 
@@ -146,7 +146,7 @@ void main() {
     tester,
   ) async {
     await _pumpHome(tester, doc: _doc);
-    final cell = find.byType(NavigationDestination).at(2);
+    final cell = find.byType(NavigationDestination).at(1);
     final rect = tester.getRect(cell);
     final icon = tester.getRect(
       find.descendant(
@@ -199,7 +199,7 @@ void main() {
         ),
       ),
     );
-    for (final label in ['Procedures', 'Settings', 'Checklists', 'Home']) {
+    for (final label in ['Settings', 'Checklists', 'Home']) {
       await tester.tap(find.text(label));
     }
     expect(taps, ['settings', 'checklists', 'home']);

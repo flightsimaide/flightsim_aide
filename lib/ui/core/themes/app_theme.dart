@@ -62,6 +62,15 @@ abstract final class AppTheme {
         titleMedium: base.textTheme.titleMedium?.copyWith(fontSize: 18),
       ),
       listTileTheme: const ListTileThemeData(minVerticalPadding: 12),
+      // Snackbars in the colour of the filled buttons.
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: scheme.primary,
+        contentTextStyle: base.textTheme.bodyMedium?.copyWith(
+          color: scheme.onPrimary,
+        ),
+        actionTextColor: scheme.onPrimary,
+        closeIconColor: scheme.onPrimary,
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: palette.background,
         surfaceTintColor: Colors.transparent,

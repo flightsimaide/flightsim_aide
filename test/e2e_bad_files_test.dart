@@ -37,7 +37,7 @@ void main() {
     await pumpApp(tester, fixtureSource('messy'));
     await openChecklist(tester);
     await tester.pumpAndSettle();
-    await tapChecklistsCard(tester);
+    await tapChecklistsTab(tester);
 
     expect(tester.takeException(), isNull);
     expect(find.byType(ChecklistListScreen), findsOneWidget);
