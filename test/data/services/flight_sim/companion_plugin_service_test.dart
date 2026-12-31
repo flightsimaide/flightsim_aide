@@ -86,6 +86,27 @@ void main() {
       expect(await limit(',"maxSubscriptions":1.5'), 128);
     });
 
+    test('only a FlightSim Aide hello counts as ours', () async {
+      Future<bool?> ours(String fields) async {
+        final stub = stubbed(
+          200,
+          '{"protocolVersion":1,"port":18086,"streamPath":"/v1/stream",'
+          '"runId":"r"$fields}',
+        );
+        return (await stub.getHello('h', 18086)).valueOrNull?.isFlightSimAide;
+      }
+
+      expect(await ours(',"product":"flightsim_aide"'), isTrue);
+      expect(
+        await ours(',"product":"something_else","maxSubscriptions":512'),
+        isFalse,
+      );
+      // Plugins 0.12.0 to 0.20.1 name no product.
+      expect(await ours(',"maxSubscriptions":512'), isTrue);
+      expect(await ours(''), isFalse);
+      expect(await ours(',"maxSubscriptions":0'), isFalse);
+    });
+
     test('writes is read as true or false, and missing means null', () async {
       Future<bool?> writes(String field) async {
         final stub = stubbed(

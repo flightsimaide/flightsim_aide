@@ -284,6 +284,28 @@ void main() {
       );
     });
 
+    test('skips another plugin that answers first in the range', () async {
+      final other = await FakeCompanionPluginServer.start();
+      addTearDown(other.close);
+      other
+        ..product = null
+        ..advertiseMaxSubscriptions = false;
+      server.helloDelay = const Duration(milliseconds: 200);
+      ports = [other.port, server.port];
+      service = build();
+      await service.connect(_sim);
+      await connected();
+      expect(service.pluginEndpoint?.port, server.port);
+      expect(wsAttempts.single.port, server.port);
+    });
+
+    test('another plugin alone is not taken for ours', () async {
+      server
+        ..product = null
+        ..advertiseMaxSubscriptions = false;
+      expect(await service.peekHello(_sim), isNull);
+    });
+
     test('remembers the working port', () async {
       await service.connect(_sim);
       await connected();

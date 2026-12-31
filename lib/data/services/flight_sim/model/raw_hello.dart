@@ -17,10 +17,14 @@ class RawHello extends Equatable {
     this.installId,
     this.paired,
     this.canWrite,
+    this.isFlightSimAide = true,
   });
 
   /// What a plugin that does not say gets: its limit before 0.12.0.
   static const defaultMaxSubscriptions = 128;
+
+  /// The `product` a FlightSim Aide companion names itself with.
+  static const flightSimAideProduct = 'flightsim_aide';
 
   /// The protocol version the plugin speaks.
   final int protocolVersion;
@@ -67,6 +71,10 @@ class RawHello extends Equatable {
   /// Whether the approved token has Read and modify access; null when unpaired.
   final bool? canWrite;
 
+  /// Whether a FlightSim Aide companion answered, not another plugin that uses
+  /// the same ports (D-119).
+  final bool isFlightSimAide;
+
   /// Whether the plugin only serves devices the user approved.
   bool get needsApproval => paired != null;
 
@@ -85,5 +93,6 @@ class RawHello extends Equatable {
     installId,
     paired,
     canWrite,
+    isFlightSimAide,
   ];
 }

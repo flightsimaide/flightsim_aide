@@ -96,6 +96,13 @@ class FakeCompanionPluginServer {
   String? os = 'windows';
   String pluginVersion = '0.1.0';
 
+  /// The `product` the hello reports; null leaves the field out, as a plugin
+  /// older than 0.21.0 or another plugin on the same ports does.
+  String? product = 'flightsim_aide';
+
+  /// Holds back the hello's answer, so that another server can answer first.
+  Duration helloDelay = Duration.zero;
+
   /// The `runId` the hello reports; null leaves the field out. Tests change it
   /// to act out an X-Plane restart.
   String? runId = 'a1b2c3d4e5f60718';
@@ -608,8 +615,10 @@ class FakeCompanionPluginServer {
   }) => _json(res, status, {'error': code, 'message': message}, head: head);
 
   Future<void> _hello(HttpRequest request, bool head) async {
+    if (helloDelay > Duration.zero) await Future<void>.delayed(helloDelay);
     await _json(request.response, 200, {
       'protocolVersion': protocolVersion,
+      'product': ?product,
       'sim': {'kind': simKind, 'version': simVersion},
       'os': ?os,
       'pluginVersion': pluginVersion,

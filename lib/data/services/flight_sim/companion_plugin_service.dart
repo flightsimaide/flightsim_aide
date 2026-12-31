@@ -322,6 +322,7 @@ class HttpCompanionPluginService implements CompanionPluginService {
     final streamPath = _string(json, 'streamPath');
     final sim = json['sim'];
     final pairing = json['pairing'];
+    final product = json['product'];
     final simMap = sim is Map<String, Object?>
         ? sim
         : const <String, Object?>{};
@@ -346,6 +347,11 @@ class HttpCompanionPluginService implements CompanionPluginService {
         final int n when n > 0 => n,
         _ => RawHello.defaultMaxSubscriptions,
       },
+      // A plugin older than 0.21.0 names no product; it is told apart by the
+      // subscription limit it has advertised since 0.12.0.
+      isFlightSimAide: product == null
+          ? (_optInt(json['maxSubscriptions']) ?? 0) > 0
+          : product == RawHello.flightSimAideProduct,
     );
   }
 

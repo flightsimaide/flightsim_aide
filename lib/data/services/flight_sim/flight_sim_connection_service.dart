@@ -636,8 +636,9 @@ class FlightSimConnectionService implements FlightSimService {
   @override
   List<ConnectionEvent> get connectionEvents => List.unmodifiable(_events);
 
-  /// Probes every port in parallel. Returns the first valid answer with its
-  /// port, or null when none answered (also when all timed out).
+  /// Probes every port in parallel. Returns the first valid answer of a
+  /// FlightSim Aide companion with its port, or null when none answered (also
+  /// when all timed out).
   Future<(int, RawHello)?> _probe(String host, {bool track = true}) {
     final probed = List.of(ports);
     if (probed.isEmpty) return Future.value();
@@ -649,7 +650,8 @@ class FlightSimConnectionService implements FlightSimService {
           .getHello(host, port)
           .timeout(probeTimeout, onTimeout: () => Error(PluginUnreachable()))
           .then((result) {
-            if (result case Ok(:final value) when !done.isCompleted) {
+            if (result case Ok(:final value)
+                when value.isFlightSimAide && !done.isCompleted) {
               if (track) _tracker.onHello(port, value);
               done.complete((port, value));
             }

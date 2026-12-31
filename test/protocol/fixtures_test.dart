@@ -74,6 +74,7 @@ void main() {
     test('hello has the required fields', () {
       final h = _map('hello.json');
       expect(h['protocolVersion'], 1);
+      expect(h['product'], 'flightsim_aide');
       expect(h['port'], 18086);
       expect(h['streamPath'], '/v1/stream');
       expect(h['maxSubscriptions'], 1024);

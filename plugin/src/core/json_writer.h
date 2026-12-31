@@ -8,6 +8,9 @@ namespace flightsim_aide {
 
 /// Fields of GET /v1/hello (plugin/PROTOCOL.md section 2).
 struct HelloInfo {
+  /// Says which product answered: other plugins use the same ports and an almost
+  /// identical hello (D-119).
+  std::string product = "flightsim_aide";
   std::string simKind = "xplane";
   std::string simVersion;
   /// `windows`, `macos` or `linux`; left out of the answer when empty.

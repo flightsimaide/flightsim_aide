@@ -14,16 +14,17 @@ Everything is plain `http://` and `ws://` on one TCP port, on a trusted LAN. The
 
 The app learns the sim's IP from X-Plane's multicast beacon (or a manual entry), then probes this endpoint to find the plugin.
 
-- **Port.** The plugin prefers `18086` and walks `18087` to `18093`. There is no OS-assigned fallback. If no port binds the plugin serves nothing and logs why. The app probes all eight ports in parallel (about 1 s timeout), takes the first valid answer and remembers the port.
+- **Port.** The plugin prefers `18086` and walks `18087` to `18093`. There is no OS-assigned fallback. If no port binds the plugin serves nothing and logs why. The app probes all eight ports in parallel (about 1 s timeout), takes the first valid answer from a FlightSim Aide companion (see `product`) and remembers the port. Other plugins may use the same ports, so any other answer is ignored.
 - **Response** `200`, `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-store`:
 
 ```json
-{"protocolVersion":1,"sim":{"kind":"xplane","version":"12.1.4"},"os":"windows","pluginVersion":"0.1.0","runId":"a1b2c3d4e5f60718","port":18086,"streamPath":"/v1/stream","maxSubscriptions":512}
+{"protocolVersion":1,"product":"flightsim_aide","sim":{"kind":"xplane","version":"12.1.4"},"os":"windows","pluginVersion":"0.1.0","runId":"a1b2c3d4e5f60718","port":18086,"streamPath":"/v1/stream","maxSubscriptions":512}
 ```
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `protocolVersion` | integer | yes | See section 1 |
+| `product` | string | no | `flightsim_aide`. Added in plugin 0.21.0. The app ignores a hello that names another product. A hello with none counts only when it carries `maxSubscriptions` (plugins 0.12.0 to 0.20.1) |
 | `sim.kind` | string | no | `xplane` for the X-Plane plugin, `msfs` for the Microsoft Flight Simulator companion (section 11) |
 | `sim.version` | string | no | The simulator's version, informational |
 | `os` | string | no | The OS of the computer the sim runs on: `windows`, `macos` or `linux`. Added after the first release; the app shows it in the computer list and works without it |

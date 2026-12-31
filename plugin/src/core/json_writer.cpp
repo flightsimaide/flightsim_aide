@@ -33,6 +33,7 @@ std::string jsonString(const std::string& s) {
 
 std::string helloJson(const HelloInfo& h) {
   return "{\"protocolVersion\":" + std::to_string(kProtocolVersion) +
+         ",\"product\":" + jsonString(h.product) +
          ",\"sim\":{\"kind\":" + jsonString(h.simKind) +
          ",\"version\":" + jsonString(h.simVersion) +
          "}" + (h.os.empty() ? std::string() : ",\"os\":" + jsonString(h.os)) +
