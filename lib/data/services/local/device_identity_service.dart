@@ -45,9 +45,8 @@ class PlatformDeviceIdentityService implements DeviceIdentityService {
       }
       if (Platform.isIOS) {
         final info = await _plugin.iosInfo;
-        final model = info.modelName.isEmpty ? info.model : info.modelName;
         return DeviceIdentity(
-          name: model,
+          name: iosName(info.modelName, info.model),
           details: '${info.systemName} ${info.systemVersion}',
         );
       }
@@ -73,6 +72,14 @@ class PlatformDeviceIdentityService implements DeviceIdentityService {
       name: 'FlightSim Aide on ${Platform.operatingSystem}',
       details: '',
     );
+  }
+
+  /// The marketing name, such as `iPhone 16`. A device newer than the package's
+  /// list gets the text `Unknown device` there; its type (`iPad`, `iPhone`) says
+  /// more than that.
+  static String iosName(String modelName, String model) {
+    final name = modelName.trim();
+    return name.isEmpty || name == 'Unknown device' ? model : name;
   }
 
   /// `samsung` and `SM-T380` become `Samsung SM-T380`; a model that already

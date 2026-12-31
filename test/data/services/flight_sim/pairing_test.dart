@@ -372,5 +372,14 @@ void main() {
       );
       expect(PlatformDeviceIdentityService.androidName('', 'Tab'), 'Tab');
     });
+
+    test('an Apple device the package does not know is named by its type', () {
+      String name(String modelName) =>
+          PlatformDeviceIdentityService.iosName(modelName, 'iPad');
+
+      expect(name('iPad Pro 11-Inch (M4)'), 'iPad Pro 11-Inch (M4)');
+      expect(name('Unknown device'), 'iPad');
+      expect(name(''), 'iPad');
+    });
   });
 }
