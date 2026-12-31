@@ -3,6 +3,19 @@ abstract final class Routes {
   /// Home screen.
   static const home = '/';
 
+  /// The manufacturers of an aircraft category, under Home.
+  static const category = '/hangar/:category';
+
+  /// The aircraft of one manufacturer in a category.
+  static const manufacturer = '/hangar/:category/:manufacturer';
+
+  /// Concrete location for the category called [name].
+  static String categoryPath(String name) => '/hangar/$name';
+
+  /// Concrete location for [manufacturer] in the category called [category].
+  static String manufacturerPath(String category, String manufacturer) =>
+      '/hangar/$category/${Uri.encodeComponent(manufacturer)}';
+
   /// Checklist list screen.
   static const list = '/checklists';
 

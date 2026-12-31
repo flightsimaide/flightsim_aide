@@ -7,8 +7,7 @@ import 'package:flightsim_aide/domain/models/checklist/checklist_document.dart';
 import 'package:flightsim_aide/domain/models/checklist/checklist_item.dart';
 import 'package:flightsim_aide/routing/router.dart';
 import 'package:flightsim_aide/ui/checklist_list/widgets/checklist_list_screen.dart';
-import 'package:flightsim_aide/ui/core/app_info.dart';
-import 'package:flightsim_aide/ui/home/widgets/checklist_library_section.dart';
+import 'package:flightsim_aide/ui/home/widgets/hangar_sections.dart';
 import 'package:flightsim_aide/ui/home/widgets/home_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -79,18 +78,11 @@ void main() {
     expect(find.byKey(const Key('home-progress')), findsNothing);
   });
 
-  testWidgets('Home shows the flight-simulation-only notice', (tester) async {
-    await _pumpHome(tester, doc: _doc);
-    expect(find.byKey(const Key('home-disclaimer')), findsOneWidget);
-    expect(find.text(simOnlyDisclaimer), findsOneWidget);
-    expect(find.text(appName), findsOneWidget);
-  });
-
   testWidgets('Home has no feature cards; the bottom bar leads on', (
     tester,
   ) async {
     await _pumpHome(tester, doc: _doc);
-    expect(find.byType(ChecklistLibrarySection), findsOneWidget);
+    expect(find.byType(CategoryGrid), findsOneWidget);
     expect(find.text('Procedures'), findsNothing);
     await tapChecklistsTab(tester);
     expect(find.byType(ChecklistListScreen), findsOneWidget);

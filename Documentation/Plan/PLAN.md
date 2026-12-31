@@ -945,7 +945,7 @@ After an update, ticks are kept for items that did not change.
 
 #### Without the simulator
 
-The installed checklists are listed, the last used first. Ticking is by hand: no live values, auto-check or first officer. Before the first checklist is opened in an app run without a simulator, the user must accept:
+The installed checklists are listed, the last used first. Ticking is by hand: no live values, auto-check or first officer. When the app starts and has not reached a simulator after 5 s, the user must accept (a popup; it closes by itself if the simulator is found first; a connection lost later asks nothing):
 
 > **For entertainment and flight simulation only**
 > These checklists are not approved for real aviation. Never use them to operate or navigate a real aircraft.
@@ -957,7 +957,11 @@ Tested on an Android 9 tablet with a throwaway app (2026-12-31): the site loads 
 
 #### Home page
 
-Adding and listing checklists is on the home page: the three ways to add one, and the installed list with Remove.
+The home page is the Hangar (D-122), top to bottom: the heading with a + button; the selected checklist with its progress and Continue, or "No Checklist Selected"; "Add New checklist", which the panel with the three sources replaces; the All / Simulator / Downloaded choice; "Search Aircraft"; and the category grid. A category opens its manufacturers, a manufacturer its aircraft. A box with nothing installed is greyed out. There is no catalogue of aircraft, so only installed ones are listed.
+
+An aircraft's categories and manufacturer are in its `.acf` file (`acf/_is_*`, `acf/_manufacturer`). The plugin does not send them yet. The categories are also datarefs; no manufacturer dataref was found. For a downloaded or imported file the user would pick them.
+
+Prototype so far: the library holds example entries, and the three add buttons and opening an aircraft do nothing. Remove has no place in the new design yet.
 
 #### Open
 

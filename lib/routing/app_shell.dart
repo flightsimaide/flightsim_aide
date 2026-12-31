@@ -7,14 +7,18 @@ import 'package:go_router/go_router.dart';
 import '../data/repositories/checklist/checklist_progress_repository.dart';
 import '../data/repositories/checklist/checklist_repository.dart';
 import '../data/repositories/flight_sim/flight_sim_repository.dart';
+import '../data/repositories/library/checklist_library_repository.dart';
 import '../data/repositories/settings/settings_repository.dart';
 import '../ui/connection/cubit/connection_cubit.dart';
 import '../ui/connection/cubit/connection_dialog_cubit.dart';
 import '../ui/connection/cubit/connection_notice_cubit.dart';
+import '../ui/connection/cubit/sim_only_cubit.dart';
 import '../ui/connection/widgets/connection_dialog_host.dart';
 import '../ui/connection/widgets/connection_notices.dart';
 import '../ui/connection/widgets/save_manual_ip_prompt.dart';
+import '../ui/connection/widgets/sim_only_host.dart';
 import '../ui/core/widgets/app_navigation_bar.dart';
+import '../ui/home/cubit/hangar_cubit.dart';
 import '../ui/home/cubit/home_cubit.dart';
 import '../ui/home/cubit/home_state.dart';
 import '../utils/app_exception.dart';
@@ -55,6 +59,13 @@ class AppShell extends StatelessWidget {
             flightSim: sim,
           ),
         ),
+        BlocProvider<HangarCubit>(
+          create: (context) => HangarCubit(
+            checklists: context.read<ChecklistRepository>(),
+            progress: context.read<ChecklistProgressRepository>(),
+            library: _optional<ChecklistLibraryRepository>(context),
+          ),
+        ),
         if (connected)
           BlocProvider<ConnectionCubit>(
             create: (_) => ConnectionCubit(flightSim: sim, settings: settings),
@@ -65,6 +76,11 @@ class AppShell extends StatelessWidget {
             create: (context) => ConnectionDialogCubit(
               connection: context.read<ConnectionCubit>(),
             ),
+          ),
+        if (connected)
+          BlocProvider<SimOnlyCubit>(
+            lazy: false,
+            create: (context) => SimOnlyCubit(flightSim: sim),
           ),
         if (connected)
           BlocProvider<ConnectionNoticeCubit>(
@@ -92,7 +108,9 @@ class AppShell extends StatelessWidget {
                   },
                   child: ConnectionNotices(
                     child: ConnectionDialogHost(
-                      child: SaveManualIpPrompt(child: child),
+                      child: SimOnlyHost(
+                        child: SaveManualIpPrompt(child: child),
+                      ),
                     ),
                   ),
                 )
@@ -104,14 +122,33 @@ class AppShell extends StatelessWidget {
 }
 
 /// Puts the bottom navigation bar under every routed page.
-class _WithNavigationBar extends StatelessWidget {
+class _WithNavigationBar extends StatefulWidget {
   const _WithNavigationBar({required this.location, required this.child});
 
   final String location;
   final Widget child;
 
   @override
+  State<_WithNavigationBar> createState() => _WithNavigationBarState();
+}
+
+class _WithNavigationBarState extends State<_WithNavigationBar> {
+  @override
+  void didUpdateWidget(_WithNavigationBar old) {
+    super.didUpdateWidget(old);
+    // Opening a checklist announces nothing, so the home page asks again
+    // when it comes back into view.
+    if (old.location != widget.location && widget.location == Routes.home) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.read<HangarCubit>().refresh();
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final location = widget.location;
+    final child = widget.child;
     final onList = location.startsWith(Routes.list);
     final onSettings = location.startsWith(Routes.settings);
     return Scaffold(

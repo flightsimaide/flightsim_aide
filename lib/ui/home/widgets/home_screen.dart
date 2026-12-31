@@ -4,22 +4,16 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../routing/routes.dart';
-import '../../connection/cubit/connection_cubit.dart';
-import '../../connection/cubit/connection_state.dart';
-import '../../connection/widgets/connection_messages.dart';
-import '../../connection/widgets/connection_panel.dart';
 import '../../connection/widgets/connection_status_indicator.dart';
-import '../../connection/widgets/spinning_hourglass.dart';
 import '../../core/app_info.dart';
-import '../../core/themes/status_colors.dart';
 import '../../core/widgets/error_banner.dart';
 import '../../core/widgets/loading_indicator.dart';
 import '../cubit/home_cubit.dart';
 import '../cubit/home_state.dart';
-import 'checklist_library_section.dart';
+import 'hangar_sections.dart';
 
-/// Landing screen: shows where the connection stands, then moves on to the
-/// list. The [HomeCubit] comes from the app shell.
+/// Landing screen: the hangar of installed checklists (D-120). The cubits
+/// come from the app shell.
 class HomeScreen extends StatelessWidget {
   /// Creates the home screen.
   const HomeScreen({super.key});
@@ -62,7 +56,6 @@ class _HomeView extends StatelessWidget {
         body: BlocBuilder<HomeCubit, HomeState>(
           builder: (context, state) {
             final loading = state is HomeLoading;
-            final network = _hasConnection(context);
             return Column(
               children: [
                 // Always in view, unlike the spinner under the cards, which
@@ -75,19 +68,36 @@ class _HomeView extends StatelessWidget {
                     onDismiss: context.read<HomeCubit>().dismissError,
                   ),
                 Expanded(
-                  child: Center(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (network) const _ConnectionLine(),
-                          const ChecklistLibrarySection(),
-                          if (loading) ...[
-                            const SizedBox(height: 24),
-                            const LoadingIndicator(),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: hangarMaxWidth,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 12,
+                          children: [
+                            const HangarHeading(),
+                            SelectedChecklist(
+                              aircraftName: switch (state) {
+                                HomeLoaded(:final aircraft) =>
+                                  aircraft?.description,
+                                HomePromptRestore(:final aircraft) =>
+                                  aircraft?.description,
+                                HomeReconnectPrompt(:final aircraft) =>
+                                  aircraft?.description,
+                                _ => null,
+                              },
+                            ),
+                            const AddChecklist(),
+                            const LibrarySearch(),
+                            const SearchResults(otherwise: CategoryGrid()),
+                            if (loading)
+                              const Center(child: LoadingIndicator()),
                           ],
-                          const _Disclaimer(),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -98,89 +108,6 @@ class _HomeView extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-/// The flight-simulation-only notice under the cards. It scrolls with them, so
-/// it never covers a card on a small screen.
-class _Disclaimer extends StatelessWidget {
-  const _Disclaimer();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Text(
-        simOnlyDisclaimer,
-        key: const Key('home-disclaimer'),
-        textAlign: TextAlign.center,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-    );
-  }
-}
-
-/// One line saying where the connection stands; a tap opens the Connection
-/// page with the details and the actions.
-class _ConnectionLine extends StatelessWidget {
-  const _ConnectionLine();
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocBuilder<ConnectionCubit, ConnectionViewState>(
-      builder: (context, state) {
-        final theme = Theme.of(context);
-        final status = theme.extension<StatusColors>();
-        final message = messageFor(state);
-        final Widget icon;
-        final String text;
-        switch (state) {
-          case LinkNoChecklist() ||
-              LinkAircraftChanged(liveHasChecklist: false):
-            icon = Icon(Icons.warning, color: status?.caution);
-            text = 'Connected: no checklist for this aircraft';
-          case LinkConnected() || LinkAircraftChanged():
-            icon = Icon(Icons.check_circle, color: status?.success);
-            text = message.headline;
-          case LinkSimUnreachable(lastSeen: _?):
-            icon = SpinningHourglass(
-              size: 24,
-              color: theme.colorScheme.primary,
-            );
-            text = 'Simulator is not responding';
-          case LinkSimUnreachable():
-            icon = SpinningHourglass(
-              size: 24,
-              color: theme.colorScheme.primary,
-            );
-            text = waitingHeadline;
-          default:
-            icon = message.spinning
-                ? SpinningHourglass(size: 24, color: theme.colorScheme.primary)
-                : Icon(connectionIcon(state), color: status?.error);
-            text = message.headline;
-        }
-        return ListTile(
-          key: const Key('home-connection-line'),
-          leading: ExcludeSemantics(child: icon),
-          title: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push(Routes.connection),
-        );
-      },
-    );
-  }
-}
-
-bool _hasConnection(BuildContext context) {
-  try {
-    context.read<ConnectionCubit>();
-    return true;
-  } on ProviderNotFoundException {
-    return false;
   }
 }
 

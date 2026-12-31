@@ -1,0 +1,85 @@
+import 'dart:async';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../data/repositories/checklist/checklist_progress_repository.dart';
+import '../../../data/repositories/checklist/checklist_repository.dart';
+import '../../../data/repositories/library/checklist_library_repository.dart';
+import '../../../domain/models/checklist/checklist_sequence.dart';
+import '../../../utils/result.dart';
+import 'hangar_state.dart';
+
+/// The home page's library and selected checklist.
+class HangarCubit extends Cubit<HangarState> {
+  /// Creates the cubit. Without a [library] nothing is installed.
+  HangarCubit({
+    required this._checklists,
+    required this._progress,
+    ChecklistLibraryRepository? library,
+  }) : super(const HangarState()) {
+    _subscriptions
+      ..add(_checklists.changes.listen((_) => refresh()))
+      ..add(_progress.progress.listen((_) => refresh()));
+    refresh();
+    unawaited(_loadEntries(library));
+  }
+
+  final ChecklistRepository _checklists;
+  final ChecklistProgressRepository _progress;
+  final _subscriptions = <StreamSubscription<Object?>>[];
+
+  Future<void> _loadEntries(ChecklistLibraryRepository? library) async {
+    if (library == null) return;
+    final result = await library.entries();
+    if (isClosed) return;
+    if (result case Ok(:final value)) emit(state.copyWith(entries: value));
+  }
+
+  /// Reads the selected checklist again: the one opened last, else the first
+  /// that is not complete. Call it too when the home page comes back into
+  /// view, as opening a checklist announces nothing.
+  void refresh() {
+    if (isClosed) return;
+    emit(state.copyWith(current: _current(), setCurrent: true));
+  }
+
+  CurrentChecklist? _current() {
+    final document = _checklists.current;
+    if (document == null || document.checklists.isEmpty) return null;
+    final ordered = ChecklistSequence(document.checklists).ordered;
+    final progress = _progress.current;
+    final last = _progress.lastViewed;
+    final checklist = ordered.firstWhere(
+      (c) => c.name == last,
+      orElse: () => ordered.firstWhere(
+        (c) => !progress.isComplete(c),
+        orElse: () => ordered.first,
+      ),
+    );
+    final counts = progress.countsFor(checklist);
+    return CurrentChecklist(
+      name: checklist.name,
+      title: checklist.title,
+      done: counts.done,
+      total: counts.total,
+      sourceName: document.sourceName,
+    );
+  }
+
+  /// Picks a radio.
+  void setFilter(LibraryFilter filter) => emit(state.copyWith(filter: filter));
+
+  /// Sets the search text.
+  void search(String query) => emit(state.copyWith(query: query));
+
+  /// Opens or closes the "Add new checklist" panel.
+  void toggleAdding() => emit(state.copyWith(adding: !state.adding));
+
+  @override
+  Future<void> close() async {
+    for (final s in _subscriptions) {
+      await s.cancel();
+    }
+    return super.close();
+  }
+}

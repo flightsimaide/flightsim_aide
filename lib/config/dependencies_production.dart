@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../data/repositories/checklist/checklist_choice_repository.dart';
 import '../data/repositories/checklist/checklist_progress_repository_impl.dart';
 import '../data/repositories/flight_sim/flight_sim_repository.dart';
+import '../data/repositories/library/checklist_library_repository.dart';
+import '../data/repositories/library/checklist_library_repository_example.dart';
 import '../data/repositories/settings/settings_repository.dart';
 import '../data/repositories/voice/voice_repository.dart';
 import '../data/repositories/voice/voice_repository_impl.dart';
@@ -40,6 +42,10 @@ List<RepositoryProvider<dynamic>> productionProviders({
     RepositoryProvider<SettingsRepository>.value(value: link.settings),
     RepositoryProvider<ChecklistChoiceRepository>.value(
       value: link.checklistChoices,
+    ),
+    // PROTOTYPE (D-120): example entries until the library exists.
+    RepositoryProvider<ChecklistLibraryRepository>(
+      create: (_) => const ExampleChecklistLibraryRepository(),
     ),
     RepositoryProvider<VoiceRepository>(
       create: (_) => VoiceRepositoryImpl(

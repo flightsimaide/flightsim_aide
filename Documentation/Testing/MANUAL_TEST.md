@@ -641,8 +641,8 @@ Result: NOT RUN
 
 ## Connection notices (D-121)
 
-1. Start the app with the simulator off. Expected: Home opens with no popup, one line with a turning hourglass; after about 2 s "Looking for the simulator…" shows with Details; the line opens the Connection page.
-2. Start the simulator. Expected: the line turns to a green check, "Connected to X-Plane", with no popup or snackbar.
+1. Start the app with the simulator off. Expected: Home opens with the status icon amber; after about 2 s "Looking for the simulator…" shows with Details; after about 5 s the simulation-only popup asks, and its Continue works only with the box ticked. The icon then opens the Connection page.
+2. Start the simulator. Expected: the icon turns to a green check, "Connected", with no popup or snackbar.
 3. With a checklist open, quit the simulator. Expected: an amber snackbar that goes away by itself, the status icon flashing.
 4. Start the simulator again. Expected: icon steady and green.
 

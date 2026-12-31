@@ -73,11 +73,11 @@ void main() {
     WidgetTester tester, {
     List<Result<ChecklistDocument>>? results,
   }) async {
-    // Tall enough for the connection card and the cards under it.
+    // Tall enough for the whole home page.
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    // Reduced motion: the Home line's hourglass would otherwise turn for ever
+    // Reduced motion: an hourglass would otherwise turn for ever
     // and pumpAndSettle would never finish.
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
@@ -207,9 +207,9 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('home shows the connection card and no popup', (tester) async {
+    testWidgets('home shows the status icon and no popup', (tester) async {
       await pumpApp(tester);
-      expect(find.byKey(const Key('home-connection-line')), findsOneWidget);
+      expect(find.byKey(const Key('connection-indicator')), findsOneWidget);
       expect(find.byType(Dialog), findsNothing);
       expect(_banner, findsNothing);
       await finish(tester);
@@ -279,11 +279,23 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester);
-      expect(find.text('Waiting for connection'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('connection-indicator')),
+          matching: find.text('Connecting'),
+        ),
+        findsOneWidget,
+      );
       sim.setStatus(const ConnectionConnecting());
       await tester.pump();
       await tester.pump();
-      expect(find.text('Waiting for aircraft to load'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('connection-indicator')),
+          matching: find.text('Connecting'),
+        ),
+        findsOneWidget,
+      );
       await connectAndStay(tester);
       expect(find.byType(ChecklistListScreen), findsNothing);
       expect(find.byType(HomeScreen), findsOneWidget);
@@ -299,7 +311,13 @@ void main() {
       await pumpApp(tester);
       sim.setStatus(const ConnectionConnecting());
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Waiting for aircraft to load'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('connection-indicator')),
+          matching: find.text('Connecting'),
+        ),
+        findsOneWidget,
+      );
       expect(_banner, findsNothing);
       expect(checklists.loadCount, 0);
       await connectAndLoad(tester);
@@ -311,7 +329,7 @@ void main() {
       await pumpApp(tester);
       sim.setStatus(const ConnectionSimUnreachable());
       await tester.pump();
-      await tester.tap(find.byKey(const Key('home-connection-line')));
+      await tester.tap(find.byKey(const Key('connection-indicator')));
       // The turning hourglass never settles, so pump by hand.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
@@ -328,7 +346,7 @@ void main() {
 
   group('connection notices (D-121)', () {
     final lost = find.byKey(const Key('lost-notice'));
-    final line = find.byKey(const Key('home-connection-line'));
+    final indicator = find.byKey(const Key('connection-indicator'));
 
     /// The Connection page has a turning hourglass that never settles.
     Future<void> openPage(WidgetTester tester, Finder target) async {
@@ -346,7 +364,7 @@ void main() {
       await tester.pump(searchingNoticeDelay);
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text(searchingNotice), findsOneWidget);
-      expect(line, findsOneWidget);
+      expect(indicator, findsOneWidget);
       await finish(tester);
     });
 
@@ -363,20 +381,20 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('the home line opens the Connection page', (tester) async {
+    testWidgets('the status icon opens the Connection page', (tester) async {
       await pumpApp(tester);
-      await openPage(tester, line);
+      await openPage(tester, indicator);
       expect(find.byType(ConnectionScreen), findsOneWidget);
       await finish(tester);
     });
 
-    testWidgets('connecting says so in the line, with no snackbar', (
+    testWidgets('connecting says so by the icon, with no snackbar', (
       tester,
     ) async {
       await pumpApp(tester);
       await connectAndStay(tester);
       expect(
-        find.descendant(of: line, matching: find.text('Connected to X-Plane')),
+        find.descendant(of: indicator, matching: find.text('Connected')),
         findsOneWidget,
       );
       expect(find.byType(SnackBar), findsNothing);
@@ -479,7 +497,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(_banner, findsNothing);
         expect(
-          find.text('Connected: no checklist for this aircraft'),
+          find.text("The simulator's aircraft has no checklist"),
           findsOneWidget,
         );
         await finish(tester);
