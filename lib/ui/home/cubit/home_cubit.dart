@@ -187,6 +187,16 @@ class HomeCubit extends Cubit<HomeState> {
     if (!isClosed) _maybeAutoLoad();
   }
 
+  /// [entry] was renamed or moved: when it is the one open, it is opened again
+  /// under its new title. Its ticks stay.
+  Future<void> refiled(LibraryEntry entry) async {
+    if (_openId == entry.id &&
+        _checklistRepository.current != null &&
+        _checklistRepository.current!.sourceName != entry.title) {
+      await openEntry(entry);
+    }
+  }
+
   /// Opens the installed [entry] and remembers it as the selected one.
   Future<void> openEntry(LibraryEntry entry) async {
     final library = _library;

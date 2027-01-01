@@ -139,6 +139,23 @@ class FakeChecklistLibraryRepository implements ChecklistLibraryRepository {
   }
 
   @override
+  Future<Result<LibraryEntry>> refile(
+    String id, {
+    required AircraftCategory category,
+    required String manufacturer,
+    required String aircraft,
+  }) async {
+    final at = installed.indexWhere((e) => e.id == id);
+    installed[at] = installed[at].filed(
+      category: category,
+      manufacturer: manufacturer,
+      aircraft: aircraft,
+    );
+    _changes.add(null);
+    return Ok(installed[at]);
+  }
+
+  @override
   Future<Result<void>> setFavorite(String id, bool favorite) async {
     final at = installed.indexWhere((e) => e.id == id);
     if (at >= 0) installed[at] = installed[at].withFavorite(favorite);

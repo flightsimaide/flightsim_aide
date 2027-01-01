@@ -51,6 +51,15 @@ abstract class ChecklistLibraryRepository {
   /// Removes a manufacturer the user added. Installed checklists keep it.
   Future<Result<void>> removeManufacturer(String name);
 
+  /// Lists and names the entry called [id] anew; refused when another entry
+  /// would have the same title. A new manufacturer joins [category].
+  Future<Result<LibraryEntry>> refile(
+    String id, {
+    required AircraftCategory category,
+    required String manufacturer,
+    required String aircraft,
+  });
+
   /// Marks the entry called [id] as a favorite or not.
   Future<Result<void>> setFavorite(String id, bool favorite);
 

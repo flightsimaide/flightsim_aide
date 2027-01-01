@@ -77,7 +77,7 @@ void main() {
   ) async {
     await _pump(tester);
     expect(find.text('No Checklist Selected'), findsOneWidget);
-    expect(find.text('CHECKLIST'), findsOneWidget);
+    expect(find.text('SELECTED CHECKLIST'), findsOneWidget);
     expect(find.text('HANGAR'), findsOneWidget);
     expect(_box(tester, 'hangar-category-generalAviation').onTap, isNull);
   });

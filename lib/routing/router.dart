@@ -4,6 +4,7 @@ import '../domain/models/library/aircraft_category.dart';
 import '../ui/checklist_detail/widgets/checklist_detail_screen.dart';
 import '../ui/checklist_list/widgets/checklist_list_screen.dart';
 import '../ui/connection/widgets/connection_screen.dart';
+import '../ui/edit_checklists/widgets/edit_checklists_screen.dart';
 import '../ui/get_checklists/widgets/get_checklists_screen.dart';
 import '../ui/home/widgets/hangar_browse_screen.dart';
 import '../ui/home/widgets/home_screen.dart';
@@ -56,6 +57,10 @@ GoRouter createRouter({String initialLocation = Routes.home}) {
               category: _category(state.pathParameters['category']),
               manufacturer: state.pathParameters['manufacturer'],
             ),
+          ),
+          GoRoute(
+            path: Routes.editChecklists,
+            builder: (context, state) => const EditChecklistsScreen(),
           ),
           GoRoute(
             path: Routes.list,

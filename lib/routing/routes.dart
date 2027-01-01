@@ -26,6 +26,9 @@ abstract final class Routes {
   /// The in-app browser that gets checklists.
   static const getChecklists = '/get-checklists';
 
+  /// The installed checklists as folders, to rename, move and remove.
+  static const editChecklists = '/edit-checklists';
+
   /// Checklist list screen.
   static const list = '/checklists';
 

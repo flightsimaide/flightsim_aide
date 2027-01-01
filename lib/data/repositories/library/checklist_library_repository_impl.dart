@@ -266,6 +266,47 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
   }
 
   @override
+  Future<Result<LibraryEntry>> refile(
+    String id, {
+    required AircraftCategory category,
+    required String manufacturer,
+    required String aircraft,
+  }) async {
+    try {
+      final stored = await _load();
+      final found = stored[id];
+      if (found == null) {
+        return Error(SourceReadFailure('This checklist is not installed'));
+      }
+      final name = aircraft.trim();
+      if (name.isEmpty) return Error(SourceReadFailure('Give it a name'));
+      final maker = manufacturer.trim();
+      final listed = _lists.listed(maker);
+      final entry = found.entry.filed(
+        category: category,
+        manufacturer: listed ?? maker,
+        aircraft: name,
+      );
+      final title = entry.title.toLowerCase();
+      if (stored.values.any(
+        (s) => s.entry.id != id && s.entry.title.toLowerCase() == title,
+      )) {
+        return Error(SourceReadFailure('${entry.title} is already installed'));
+      }
+      if (entry == found.entry) return Ok(entry);
+      if (maker.isNotEmpty && listed == null) {
+        _lists = _lists.adding(category, maker);
+      }
+      stored[id] = (entry: entry, text: found.text);
+      await _save();
+      _changes.add(null);
+      return Ok(entry);
+    } on Object catch (e) {
+      return Error(SourceReadFailure('Could not save the checklist: $e'));
+    }
+  }
+
+  @override
   Future<Result<void>> setFavorite(String id, bool favorite) async {
     try {
       final stored = await _load();

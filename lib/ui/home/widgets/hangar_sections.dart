@@ -64,14 +64,18 @@ class HomeGroup extends StatelessWidget {
               child: Center(
                 child: RotatedBox(
                   quarterTurns: 3,
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      label.toUpperCase(),
-                      maxLines: 1,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: theme.colorScheme.onSurface,
-                        letterSpacing: 1,
+                  // A short group shrinks its name rather than cut it.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        label.toUpperCase(),
+                        maxLines: 1,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.onSurface,
+                          letterSpacing: 1,
+                        ),
                       ),
                     ),
                   ),
@@ -267,8 +271,23 @@ class HangarTabs extends StatelessWidget {
               Expanded(
                 // "Manufacturer" is the longest word.
                 flex: tab == HangarTab.manufacturer ? 4 : 3,
-                child: _FolderTab(tab: tab, selected: tab == shown),
+                child: _FolderTab(
+                  key: Key('hangar-tab-${tab.name}'),
+                  label: tab.label,
+                  selected: tab == shown,
+                  onTap: () => context.read<HangarCubit>().setTab(tab),
+                ),
               ),
+            // Opens its own page, so it is never the selected one.
+            Expanded(
+              flex: 2,
+              child: _FolderTab(
+                key: const Key('hangar-tab-edit'),
+                label: 'Edit',
+                selected: false,
+                onTap: () => context.push(Routes.editChecklists),
+              ),
+            ),
             IconButton(
               key: const Key('hangar-search-open'),
               tooltip: 'Search checklists',
@@ -311,10 +330,16 @@ class HangarTabs extends StatelessWidget {
 }
 
 class _FolderTab extends StatelessWidget {
-  const _FolderTab({required this.tab, required this.selected});
+  const _FolderTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
 
-  final HangarTab tab;
+  final String label;
   final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -336,8 +361,7 @@ class _FolderTab extends StatelessWidget {
               ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          key: Key('hangar-tab-${tab.name}'),
-          onTap: () => context.read<HangarCubit>().setTab(tab),
+          onTap: onTap,
           child: SizedBox(
             height: selected ? 48 : 40,
             child: Padding(
@@ -346,7 +370,7 @@ class _FolderTab extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    tab.label,
+                    label,
                     style: theme.textTheme.labelLarge?.copyWith(
                       color: selected
                           ? theme.colorScheme.primary

@@ -671,3 +671,12 @@ Android or iOS, with an x-plane.org account.
 5. Download something that is not a checklist. Expected: a message that says why.
 
 Result: NOT RUN.
+
+## Editing the checklists (D-131)
+
+1. Home, Edit. Expected: the categories as folders, with manufacturers and checklists in them.
+2. Press and hold a checklist's name, then drag it to another category, near the bottom of a long list too. Expected: the list scrolls, and the checklist moves.
+3. Tap a checklist and change its name. Expected: the new name here and, if it is the selected one, on Home; its ticks are kept.
+4. Remove one with the bin. Expected: a confirmation first.
+
+Result: NOT RUN.

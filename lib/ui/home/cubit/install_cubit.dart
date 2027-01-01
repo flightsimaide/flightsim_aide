@@ -402,11 +402,13 @@ class InstallCubit extends Cubit<InstallState> {
     final files = from.files;
     // By title, what an imported file would overwrite.
     final installed = <String, LibraryEntry>{};
+    final ids = <String>{};
     if (from.fromFile) {
       final entries = await _library.entries();
       if (isClosed) return;
       for (final e in entries.valueOrNull ?? const <LibraryEntry>[]) {
         installed[e.title.toLowerCase()] = e;
+        ids.add(e.id);
       }
     }
     LibraryEntry? existing(InstallCandidate c) =>
@@ -448,7 +450,7 @@ class InstallCubit extends Cubit<InstallState> {
               ),
             )
           : await _library.installImported(
-              _imported(pick, replacing: existing(pick)),
+              _imported(pick, taken: ids, replacing: existing(pick)),
               text,
             );
       if (isClosed) return;
@@ -479,18 +481,30 @@ class InstallCubit extends Cubit<InstallState> {
   String _title(InstallCandidate c) =>
       c.manufacturer.isEmpty ? c.name : '${c.manufacturer} ${c.name}';
 
+  /// [id], or with a number added when a renamed entry still has it.
+  String _freeId(String id, Set<String> taken) {
+    var free = id;
+    for (var n = 2; taken.contains(free); n++) {
+      free = '$id#$n';
+    }
+    return free;
+  }
+
   /// The entry for an imported file. One that replaces another keeps what ties
   /// it to its simulator aircraft.
-  LibraryEntry _imported(InstallCandidate c, {LibraryEntry? replacing}) =>
-      LibraryEntry(
-        id: replacing?.id ?? 'file:${_title(c).toLowerCase()}',
-        aircraft: c.name,
-        manufacturer: c.manufacturer,
-        category: c.category!,
-        source: LibrarySource.downloaded,
-        code: replacing?.code ?? '',
-        aircraftPath: replacing?.aircraftPath ?? '',
-      );
+  LibraryEntry _imported(
+    InstallCandidate c, {
+    required Set<String> taken,
+    LibraryEntry? replacing,
+  }) => LibraryEntry(
+    id: replacing?.id ?? _freeId('file:${_title(c).toLowerCase()}', taken),
+    aircraft: c.name,
+    manufacturer: c.manufacturer,
+    category: c.category!,
+    source: LibrarySource.downloaded,
+    code: replacing?.code ?? '',
+    aircraftPath: replacing?.aircraftPath ?? '',
+  );
 
   /// Replaces [entry] with the simulator's file as it is now.
   Future<void> update(LibraryEntry entry) async {

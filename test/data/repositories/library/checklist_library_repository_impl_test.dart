@@ -247,4 +247,32 @@ void main() {
       isA<ParseFailure>(),
     );
   });
+
+  test('refiling keeps the id, and refuses a title another has', () async {
+    final repository = create();
+    await repository.install(fakeJet);
+    await repository.install(fakeKit);
+
+    final moved = await repository.refile(
+      fakeJet.id,
+      category: AircraftCategory.airliner,
+      manufacturer: 'Acme',
+      aircraft: ' Jet ',
+    );
+    expect(moved.valueOrNull?.id, fakeJet.id);
+    expect(moved.valueOrNull?.title, 'Acme Jet');
+    expect((await create().text(fakeJet.id)).valueOrNull, _file);
+    expect(
+      (await create().manufacturers()).valueOrNull!.isAdded('Acme'),
+      isTrue,
+    );
+
+    final clash = await repository.refile(
+      fakeJet.id,
+      category: AircraftCategory.airliner,
+      manufacturer: 'lancair',
+      aircraft: 'legacy',
+    );
+    expect(clash.isOk, isFalse);
+  });
 }

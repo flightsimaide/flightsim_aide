@@ -6,6 +6,7 @@ import '../../../data/repositories/checklist/checklist_progress_repository.dart'
 import '../../../data/repositories/checklist/checklist_repository.dart';
 import '../../../data/repositories/library/checklist_library_repository.dart';
 import '../../../domain/models/checklist/checklist_sequence.dart';
+import '../../../domain/models/library/aircraft_category.dart';
 import '../../../domain/models/library/library_entry.dart';
 import '../../../utils/result.dart';
 import 'hangar_state.dart';
@@ -89,6 +90,26 @@ class HangarCubit extends Cubit<HangarState> {
     );
     await _library?.remove(id);
   }
+
+  /// Lists and names [entry] anew.
+  Future<Result<LibraryEntry>?> refile(
+    LibraryEntry entry, {
+    AircraftCategory? category,
+    String? manufacturer,
+    String? aircraft,
+  }) async => _library?.refile(
+    entry.id,
+    category: category ?? entry.category,
+    manufacturer: manufacturer ?? entry.manufacturer,
+    aircraft: aircraft ?? entry.aircraft,
+  );
+
+  /// Renames a manufacturer the user added; why not, when it is refused.
+  Future<String?> renameManufacturer(String from, String to) async =>
+      switch (await _library?.renameManufacturer(from, to)) {
+        Error(:final error) => error.message,
+        _ => null,
+      };
 
   /// Picks a tab.
   void setTab(HangarTab tab) => emit(state.copyWith(tab: tab));

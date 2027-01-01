@@ -59,6 +59,25 @@ class LibraryEntry extends Equatable {
   /// Whether the user marked it as a favorite.
   final bool favorite;
 
+  /// A copy listed and named as given. The [id] stays, so that ticks and the
+  /// selection stay with it.
+  LibraryEntry filed({
+    required AircraftCategory category,
+    required String manufacturer,
+    required String aircraft,
+  }) => LibraryEntry(
+    id: id,
+    aircraft: aircraft,
+    manufacturer: manufacturer,
+    category: category,
+    source: source,
+    code: code,
+    aircraftPath: aircraftPath,
+    checklistModified: checklistModified,
+    checklistSize: checklistSize,
+    favorite: favorite,
+  );
+
   /// A copy made by [manufacturer].
   LibraryEntry withManufacturer(String manufacturer) => LibraryEntry(
     id: id,

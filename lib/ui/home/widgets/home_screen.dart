@@ -101,7 +101,7 @@ class _HomeView extends StatelessWidget {
                                 children: [
                                   Expanded(
                                     child: HomeGroup(
-                                      label: 'Checklist',
+                                      label: 'Selected checklist',
                                       child: _CurrentGroup(state),
                                     ),
                                   ),
