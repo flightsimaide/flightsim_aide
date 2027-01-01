@@ -60,6 +60,14 @@ class FakeChecklistLibraryRepository implements ChecklistLibraryRepository {
   }
 
   @override
+  Future<Result<void>> setFavorite(String id, bool favorite) async {
+    final at = installed.indexWhere((e) => e.id == id);
+    if (at >= 0) installed[at] = installed[at].withFavorite(favorite);
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
   Future<Result<void>> remove(String id) async {
     installed.removeWhere((e) => e.id == id);
     _changes.add(null);

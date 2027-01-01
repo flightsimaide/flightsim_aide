@@ -27,6 +27,26 @@ enum LibraryFilter {
   };
 }
 
+/// The Hangar's tabs.
+enum HangarTab {
+  /// The starred aircraft.
+  favorites('Favorites'),
+
+  /// Every aircraft, A to Z.
+  name('Name'),
+
+  /// By category.
+  category('Category'),
+
+  /// By manufacturer.
+  manufacturer('Manufacturer');
+
+  const HangarTab(this.label);
+
+  /// The name shown.
+  final String label;
+}
+
 /// Where the user is in the checklist that the selected-checklist card shows.
 class CurrentChecklist extends Equatable {
   /// Creates the summary.
@@ -65,7 +85,7 @@ class HangarState extends Equatable {
     this.entries = const [],
     this.filter = LibraryFilter.all,
     this.query = '',
-    this.adding = false,
+    this.tab,
     this.current,
   });
 
@@ -75,20 +95,45 @@ class HangarState extends Equatable {
   /// The radio that is selected.
   final LibraryFilter filter;
 
-  /// The text in the search bar.
+  /// The text in the search dialog.
   final String query;
 
-  /// Whether the "Add new checklist" panel is open.
-  final bool adding;
+  /// The tab the user chose, or null while none is.
+  final HangarTab? tab;
 
   /// The selected checklist, or null when none is.
   final CurrentChecklist? current;
 
+  /// The tab shown: the chosen one, else the favorites if there are any, else
+  /// the categories.
+  HangarTab get shownTab =>
+      tab ?? (favorites.isEmpty ? HangarTab.category : HangarTab.favorites);
+
+  /// Every installed checklist, A to Z.
+  List<LibraryEntry> get byName => [...entries]
+    ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+
+  /// The favorites, A to Z.
+  List<LibraryEntry> get favorites => [
+    for (final e in byName)
+      if (e.favorite) e,
+  ];
+
+  /// The manufacturers that have something installed, A to Z.
+  List<String> get manufacturers => {
+    for (final e in byName)
+      if (e.manufacturer.isNotEmpty) e.manufacturer,
+  }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+  /// The entries of [manufacturer], A to Z.
+  List<LibraryEntry> madeBy(String manufacturer) =>
+      byName.where((e) => e.manufacturer == manufacturer).toList();
+
   /// Whether [option] has anything to show.
   bool offers(LibraryFilter option) => entries.any(option.accepts);
 
-  /// The entries the selected filter leaves.
-  List<LibraryEntry> get filtered => entries.where(filter.accepts).toList();
+  /// The entries the selected filter leaves, A to Z.
+  List<LibraryEntry> get filtered => byName.where(filter.accepts).toList();
 
   /// The filtered entries that have every word of [query] in their
   /// manufacturer and aircraft, or in their type code. Case, spaces and
@@ -108,9 +153,9 @@ class HangarState extends Equatable {
   static String _plain(String text) =>
       text.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
 
-  /// The filtered entries in [category].
+  /// The entries in [category], A to Z.
   List<LibraryEntry> inCategory(AircraftCategory category) =>
-      filtered.where((e) => e.category == category).toList();
+      byName.where((e) => e.category == category).toList();
 
   /// The manufacturers to show in [category]: the listed ones, then any other
   /// an entry names.
@@ -125,17 +170,17 @@ class HangarState extends Equatable {
     List<LibraryEntry>? entries,
     LibraryFilter? filter,
     String? query,
-    bool? adding,
+    HangarTab? tab,
     CurrentChecklist? current,
     bool setCurrent = false,
   }) => HangarState(
     entries: entries ?? this.entries,
     filter: filter ?? this.filter,
     query: query ?? this.query,
-    adding: adding ?? this.adding,
+    tab: tab ?? this.tab,
     current: setCurrent ? current : this.current,
   );
 
   @override
-  List<Object?> get props => [entries, filter, query, adding, current];
+  List<Object?> get props => [entries, filter, query, tab, current];
 }

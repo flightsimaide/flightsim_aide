@@ -53,6 +53,14 @@ class _HomeView extends StatelessWidget {
           title: const Text(appName),
           actions: [const ConnectionStatusIndicator()],
         ),
+        floatingActionButton: Builder(
+          builder: (context) => FloatingActionButton.extended(
+            key: const Key('hangar-add'),
+            onPressed: () => showAddSheet(context),
+            icon: const Icon(Icons.add),
+            label: const Text('Add checklist'),
+          ),
+        ),
         body: BlocBuilder<HomeCubit, HomeState>(
           builder: (context, state) {
             final loading = state is HomeLoading;
@@ -68,39 +76,48 @@ class _HomeView extends StatelessWidget {
                     onDismiss: context.read<HomeCubit>().dismissError,
                   ),
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: hangarMaxWidth,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 12,
-                          children: [
-                            const HangarHeading(),
-                            SelectedChecklist(
-                              aircraftName: switch (state) {
-                                HomeLoaded(:final aircraft) =>
-                                  aircraft?.description,
-                                HomePromptRestore(:final aircraft) =>
-                                  aircraft?.description,
-                                HomeReconnectPrompt(:final aircraft) =>
-                                  aircraft?.description,
-                                _ => null,
-                              },
+                  // The checklist takes the room the Hangar leaves; on a short
+                  // screen the page scrolls instead.
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: hangarMaxWidth,
                             ),
-                            const SimulatorOffer(),
-                            const AddChecklist(),
-                            const LibrarySearch(),
-                            const SearchResults(otherwise: CategoryGrid()),
-                            if (loading)
-                              const Center(child: LoadingIndicator()),
-                          ],
+                            child: Padding(
+                              // Clear of the floating button.
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                16,
+                                16,
+                                88,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: 12,
+                                children: [
+                                  Expanded(
+                                    child: HomeGroup(
+                                      label: 'Checklist',
+                                      child: _CurrentGroup(state),
+                                    ),
+                                  ),
+                                  const HomeGroup(
+                                    label: 'Hangar',
+                                    child: HangarTabs(),
+                                  ),
+                                  if (loading)
+                                    const Center(child: LoadingIndicator()),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ],
@@ -110,6 +127,30 @@ class _HomeView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The selected checklist and what the simulator's aircraft needs.
+class _CurrentGroup extends StatelessWidget {
+  const _CurrentGroup(this.state);
+
+  final HomeState state;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 12,
+    children: [
+      SelectedChecklist(
+        aircraftName: switch (state) {
+          HomeLoaded(:final aircraft) => aircraft?.description,
+          HomePromptRestore(:final aircraft) => aircraft?.description,
+          HomeReconnectPrompt(:final aircraft) => aircraft?.description,
+          _ => null,
+        },
+      ),
+      const SimulatorOffer(),
+    ],
+  );
 }
 
 /// Asks whether to use the progress saved for this aircraft. The dialog cannot

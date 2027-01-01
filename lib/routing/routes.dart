@@ -9,6 +9,13 @@ abstract final class Routes {
   /// The aircraft of one manufacturer in a category.
   static const manufacturer = '/hangar/:category/:manufacturer';
 
+  /// The aircraft of one manufacturer, whatever their category.
+  static const maker = '/maker/:manufacturer';
+
+  /// Concrete location for every aircraft [manufacturer] makes.
+  static String makerPath(String manufacturer) =>
+      '/maker/${Uri.encodeComponent(manufacturer)}';
+
   /// Concrete location for the category called [name].
   static String categoryPath(String name) => '/hangar/$name';
 

@@ -6,6 +6,7 @@ import 'package:flightsim_aide/domain/models/checklist/checklist_document.dart';
 import 'package:flightsim_aide/domain/models/checklist/checklist_item.dart';
 import 'package:flightsim_aide/routing/router.dart';
 import 'package:flightsim_aide/ui/checklist_detail/widgets/checklist_detail_screen.dart';
+import 'package:flightsim_aide/ui/checklist_list/widgets/checklist_list_screen.dart';
 import 'package:flightsim_aide/ui/home/widgets/hangar_browse_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -63,29 +64,61 @@ InkWell _box(WidgetTester tester, String key) => tester.widget<InkWell>(
   find.descendant(of: find.byKey(Key(key)), matching: find.byType(InkWell)),
 );
 
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Finder _key(String key) => find.byKey(Key(key));
+
 void main() {
-  testWidgets('first start: nothing selected and everything greyed', (
+  testWidgets('first start: nothing selected, the categories greyed', (
     tester,
   ) async {
     await _pump(tester);
     expect(find.text('No Checklist Selected'), findsOneWidget);
-    expect(find.text('Add New checklist'), findsOneWidget);
+    expect(find.text('CHECKLIST'), findsOneWidget);
+    expect(find.text('HANGAR'), findsOneWidget);
     expect(_box(tester, 'hangar-category-generalAviation').onTap, isNull);
   });
 
-  testWidgets('+ puts the add panel in place of the button', (tester) async {
+  testWidgets('Add checklist opens the three sources', (tester) async {
     await _pump(tester);
-    await tester.tap(find.byKey(const Key('hangar-add')));
-    await tester.pumpAndSettle();
-    expect(find.text('Add New checklist'), findsNothing);
-    expect(find.text('Add new checklist'), findsOneWidget);
-    final sim = tester.widget<OutlinedButton>(
-      find.byKey(const Key('library-add-sim')),
+    await _tap(tester, _key('hangar-add'));
+    expect(_key('library-add-web'), findsOneWidget);
+    expect(_key('library-add-file'), findsOneWidget);
+    expect(
+      tester.widget<ListTile>(_key('library-add-sim')).enabled,
+      isFalse,
+      reason: 'no simulator connected',
     );
-    expect(sim.enabled, isFalse, reason: 'no simulator connected');
-    await tester.tap(find.byTooltip('Close'));
-    await tester.pumpAndSettle();
-    expect(find.text('Add New checklist'), findsOneWidget);
+    await _tap(tester, _key('library-add-file'));
+    expect(find.text('Import file is not built yet.'), findsOneWidget);
+  });
+
+  testWidgets('a star makes a favorite; the tab stays where it is', (
+    tester,
+  ) async {
+    await _pump(tester, installed: const [fakeJet]);
+    await _tap(tester, _key('hangar-tab-name'));
+    await _tap(
+      tester,
+      find.byTooltip('Add Bombardier Challenger 650 to favorites'),
+    );
+    expect(
+      find.byTooltip('Remove Bombardier Challenger 650 from favorites'),
+      findsOneWidget,
+    );
+    await _tap(tester, _key('hangar-tab-favorites'));
+    expect(_key('aircraft-jet.acf'), findsOneWidget);
+    await _tap(
+      tester,
+      find.byTooltip('Remove Bombardier Challenger 650 from favorites'),
+    );
+    expect(
+      find.text('Tap the star on an aircraft to add it here.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a category leads to its manufacturer and aircraft', (
@@ -93,44 +126,83 @@ void main() {
   ) async {
     await _pump(tester, installed: const [fakeJet]);
     expect(_box(tester, 'hangar-category-military').onTap, isNull);
-    await tester.tap(find.text('General Aviation'));
-    await tester.pumpAndSettle();
+    await _tap(tester, find.text('General Aviation'));
     expect(find.byType(HangarBrowseScreen), findsOneWidget);
     expect(find.text('1 checklist'), findsOneWidget);
-    await tester.tap(find.text('Bombardier'));
-    await tester.pumpAndSettle();
-    expect(find.text('Challenger 650'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('hangar-back')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('hangar-back')));
-    await tester.pumpAndSettle();
-    expect(find.text('Hangar'), findsOneWidget);
+    await _tap(tester, find.text('Bombardier'));
+    expect(_key('aircraft-jet.acf'), findsOneWidget);
+    await _tap(tester, _key('hangar-back'));
+    await _tap(tester, _key('hangar-back'));
+    expect(find.text('HANGAR'), findsOneWidget);
   });
 
-  testWidgets('searching replaces the grid with what matches', (tester) async {
+  testWidgets('the Manufacturer tab leads to what one makes', (tester) async {
     await _pump(tester, installed: const [fakeJet]);
-    await tester.enterText(find.byKey(const Key('hangar-search')), 'chall');
-    await tester.pumpAndSettle();
-    expect(find.text('Bombardier Challenger 650'), findsOneWidget);
-    expect(find.text('Military'), findsNothing);
+    await _tap(tester, _key('hangar-tab-manufacturer'));
+    await _tap(tester, _key('hangar-maker-Bombardier'));
+    expect(find.byType(HangarBrowseScreen), findsOneWidget);
+    expect(_key('aircraft-jet.acf'), findsOneWidget);
   });
 
-  testWidgets('clearing the search brings the grid back', (tester) async {
+  testWidgets('the search dialog: Select takes the picked result', (
+    tester,
+  ) async {
     await _pump(tester, installed: const [fakeJet]);
-    await tester.enterText(find.byKey(const Key('hangar-search')), 'zzz');
+    await _tap(tester, _key('hangar-search-open'));
+    await tester.enterText(_key('hangar-search'), 'zzz');
     await tester.pumpAndSettle();
     expect(find.text('No aircraft found.'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('hangar-search-clear')));
+    await _tap(tester, _key('hangar-search-clear'));
+    await tester.enterText(_key('hangar-search'), 'chall');
     await tester.pumpAndSettle();
-    expect(find.text('Military'), findsOneWidget);
-    expect(find.text('zzz'), findsNothing);
+    FilledButton select() => tester.widget<FilledButton>(_key('search-select'));
+    expect(select().enabled, isFalse);
+    await _tap(tester, _key('search-result-jet.acf'));
+    expect(select().enabled, isTrue);
+    await _tap(tester, _key('search-select'));
+    expect(_key('search-select'), findsNothing);
+    expect(find.byType(ChecklistListScreen), findsOneWidget);
+  });
+
+  testWidgets('the search dialog: a double tap opens the result', (
+    tester,
+  ) async {
+    await _pump(tester, installed: const [fakeJet]);
+    await _tap(tester, _key('hangar-search-open'));
+    await tester.tap(_key('search-result-jet.acf'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await _tap(tester, _key('search-result-jet.acf'));
+    expect(find.byType(ChecklistListScreen), findsOneWidget);
+  });
+
+  testWidgets('two slow taps only pick; Close opens nothing', (tester) async {
+    await _pump(tester, installed: const [fakeJet]);
+    await _tap(tester, _key('hangar-search-open'));
+    await tester.tap(_key('search-result-jet.acf'));
+    await tester.pump(const Duration(seconds: 1));
+    await _tap(tester, _key('search-result-jet.acf'));
+    expect(_key('search-select'), findsOneWidget);
+    await _tap(tester, _key('search-close'));
+    expect(find.byType(ChecklistListScreen), findsNothing);
   });
 
   testWidgets('Continue opens the selected checklist', (tester) async {
     await _pump(tester, document: _document);
     expect(find.text('Before start · 0 of 1'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('hangar-continue')));
-    await tester.pumpAndSettle();
+    await _tap(tester, _key('hangar-continue'));
     expect(find.byType(ChecklistDetailScreen), findsOneWidget);
+  });
+
+  testWidgets('a narrow phone lays the page out without overflow', (
+    tester,
+  ) async {
+    await _pump(tester, installed: const [fakeJet], document: _document);
+    tester.view.physicalSize = const Size(340, 600);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(_key('hangar-search-open'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

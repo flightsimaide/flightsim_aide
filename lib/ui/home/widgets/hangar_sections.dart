@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -34,29 +35,70 @@ ConnectionViewState? _watchConnection(BuildContext context) {
   }
 }
 
-/// "Hangar" with the button that opens the add panel.
-class HangarHeading extends StatelessWidget {
-  /// Creates the heading.
-  const HangarHeading({super.key});
+/// A titled part of the home page: its name down the side, then [child].
+class HomeGroup extends StatelessWidget {
+  /// Creates the group.
+  const HomeGroup({required this.label, required this.child, super.key});
+
+  /// The name on the side strip.
+  final String label;
+
+  /// What the group holds, centred when there is room to spare.
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text(
-          'Hangar',
-          style: Theme.of(context).textTheme.headlineMedium,
-        ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card.filled(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      color: theme.colorScheme.surfaceContainerLow,
+      // The strip is laid behind the content, so that it is as tall as the
+      // group whether that is given a height or takes its own.
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: _stripWidth,
+            child: ColoredBox(
+              color: theme.colorScheme.outlineVariant,
+              child: Center(
+                child: RotatedBox(
+                  quarterTurns: 3,
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      label.toUpperCase(),
+                      maxLines: 1,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: theme.colorScheme.onSurface,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(_stripWidth + 12, 12, 12, 12),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [child],
+            ),
+          ),
+        ],
       ),
-      IconButton.filledTonal(
-        key: const Key('hangar-add'),
-        tooltip: 'Add new checklist',
-        onPressed: context.read<HangarCubit>().toggleAdding,
-        icon: const Icon(Icons.add),
-      ),
-    ],
-  );
+    );
+  }
 }
+
+const _stripWidth = 34.0;
 
 /// The selected checklist with a Continue button, or the note that none is
 /// selected.
@@ -80,53 +122,48 @@ class SelectedChecklist extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (current == null)
-          Card.outlined(
+          Padding(
             key: const Key('hangar-none'),
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                'No Checklist Selected',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              'No Checklist Selected',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
           )
         else
-          Card.filled(
+          Padding(
             key: const Key('hangar-current'),
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(_title(current), style: theme.textTheme.headlineSmall),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${current.title} · ${current.done} of ${current.total}',
-                    style: theme.textTheme.bodyMedium,
+            padding: const EdgeInsets.all(4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(_title(current), style: theme.textTheme.headlineMedium),
+                const SizedBox(height: 16),
+                Text(
+                  '${current.title} · ${current.done} of ${current.total}',
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 16),
+                LinearProgressIndicator(
+                  value: current.total == 0 ? 0 : current.done / current.total,
+                  semanticsLabel: 'Checklist progress',
+                ),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  key: const Key('hangar-continue'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
                   ),
-                  const SizedBox(height: 12),
-                  LinearProgressIndicator(
-                    value: current.total == 0
-                        ? 0
-                        : current.done / current.total,
-                    semanticsLabel: 'Checklist progress',
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    key: const Key('hangar-continue'),
-                    onPressed: () => context
-                      ..push(Routes.list)
-                      ..push(Routes.detailPath(current.name)),
-                    icon: const Icon(Icons.chevron_right),
-                    label: const Text('Continue'),
-                  ),
-                ],
-              ),
+                  onPressed: () => context
+                    ..push(Routes.list)
+                    ..push(Routes.detailPath(current.name)),
+                  icon: const Icon(Icons.chevron_right),
+                  label: const Text('Continue'),
+                ),
+              ],
             ),
           ),
         if (noneForAircraft)
@@ -150,160 +187,479 @@ class SelectedChecklist extends StatelessWidget {
   }
 }
 
-/// The "Add New checklist" button, which the add panel replaces.
-class AddChecklist extends StatelessWidget {
-  /// Creates the button or panel.
-  const AddChecklist({super.key});
+/// What the loaded aircraft's checklist needs: installing, or updating when the
+/// simulator's file differs from the installed one. Empty otherwise.
+class SimulatorOffer extends StatelessWidget {
+  /// Creates the offer.
+  const SimulatorOffer({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final cubit = context.read<HangarCubit>();
-    final adding = context.select((HangarCubit c) => c.state.adding);
-    if (!adding) {
-      return OutlinedButton.icon(
-        key: const Key('hangar-add-new'),
-        onPressed: cubit.toggleAdding,
-        icon: const Icon(Icons.add),
-        label: const Text('Add New checklist'),
-      );
-    }
     final connection = _watchConnection(context);
-    final connected = connection != null && isLinkConnected(connection);
-    return Card.filled(
-      key: const Key('hangar-add-panel'),
+    final live = switch (connection) {
+      LinkConnected(:final aircraft) => aircraft,
+      LinkAircraftChanged(:final live) => live,
+      _ => null,
+    };
+    if (live == null || live.checklistPath == null) {
+      return const SizedBox.shrink();
+    }
+    final entry = context.select(
+      (HangarCubit c) => c.state.entries
+          .where((e) => e.aircraftPath == live.aircraftPath)
+          .firstOrNull,
+    );
+    final differs =
+        entry != null &&
+        (entry.checklistModified != live.checklistModified ||
+            entry.checklistSize != live.checklistSize);
+    if (entry != null && !differs) return const SizedBox.shrink();
+    final install = _maybeInstall(context);
+    if (install == null) return const SizedBox.shrink();
+    return Card.outlined(
+      key: const Key('hangar-offer'),
       margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Add new checklist',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Close',
-                  onPressed: cubit.toggleAdding,
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            OutlinedButton.icon(
-              key: const Key('library-add-web'),
-              onPressed: () => _notBuilt(context, 'Get checklists'),
-              icon: const Icon(Icons.public),
-              label: const Text('Get checklists'),
-            ),
-            OutlinedButton.icon(
-              key: const Key('library-add-sim'),
-              onPressed: connected
-                  ? () => _maybeInstall(context)?.start()
-                  : null,
-              icon: const Icon(Icons.flight),
-              label: const Text('Install from simulator'),
-            ),
-            OutlinedButton.icon(
-              key: const Key('library-add-file'),
-              onPressed: () => _notBuilt(context, 'Import file'),
-              icon: const Icon(Icons.file_open_outlined),
-              label: const Text('Import file'),
-            ),
-          ],
+      color: Theme.of(context).colorScheme.surface,
+      child: ListTile(
+        title: Text(entry?.title ?? live.developerName),
+        subtitle: Text(
+          differs ? 'Different checklist available' : 'Not installed',
+        ),
+        trailing: OutlinedButton(
+          key: const Key('hangar-offer-button'),
+          onPressed: () async {
+            if (entry == null) {
+              install.start();
+              return;
+            }
+            await install.update(entry);
+          },
+          child: Text(differs ? 'Update' : 'Install'),
         ),
       ),
     );
   }
 }
 
-/// The source radios and the search bar.
-class LibrarySearch extends StatelessWidget {
-  /// Creates the search controls.
-  const LibrarySearch({super.key});
+InstallCubit? _maybeInstall(BuildContext context) {
+  try {
+    return context.read<InstallCubit>();
+  } on ProviderNotFoundException {
+    return null;
+  }
+}
+
+/// The Hangar: folder tabs over the installed aircraft, and the looking glass
+/// that opens the search.
+class HangarTabs extends StatelessWidget {
+  /// Creates the tabs.
+  const HangarTabs({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final state = context.watch<HangarCubit>().state;
+    final shown = state.shownTab;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          spacing: 4,
+          children: [
+            for (final tab in HangarTab.values)
+              Expanded(
+                // "Manufacturer" is the longest word.
+                flex: tab == HangarTab.manufacturer ? 4 : 3,
+                child: _FolderTab(tab: tab, selected: tab == shown),
+              ),
+            IconButton(
+              key: const Key('hangar-search-open'),
+              tooltip: 'Search checklists',
+              color: theme.colorScheme.primary,
+              onPressed: () => _search(context),
+              icon: const Icon(Icons.search),
+            ),
+          ],
+        ),
+        Container(
+          constraints: const BoxConstraints(minHeight: 300),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(
+                shown == HangarTab.values.first ? 0 : 12,
+              ),
+              topRight: const Radius.circular(12),
+              bottomLeft: const Radius.circular(12),
+              bottomRight: const Radius.circular(12),
+            ),
+          ),
+          child: switch (shown) {
+            HangarTab.favorites => AircraftList(
+              state.favorites,
+              empty: 'Tap the star on an aircraft to add it here.',
+            ),
+            HangarTab.name => AircraftList(
+              state.byName,
+              empty: 'Nothing is installed yet.',
+            ),
+            HangarTab.category => const CategoryGrid(),
+            HangarTab.manufacturer => const ManufacturerGrid(),
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _FolderTab extends StatelessWidget {
+  const _FolderTab({required this.tab, required this.selected});
+
+  final HangarTab tab;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+    );
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? theme.colorScheme.surfaceContainerHighest
+            : Colors.transparent,
+        shape: selected
+            ? shape
+            : shape.copyWith(
+                side: BorderSide(color: theme.colorScheme.outlineVariant),
+              ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: Key('hangar-tab-${tab.name}'),
+          onTap: () => context.read<HangarCubit>().setTab(tab),
+          child: SizedBox(
+            height: selected ? 48 : 40,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    tab.label,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: selected
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One installed aircraft: a tap opens it, the star marks it, a long press
+/// removes it.
+class AircraftRow extends StatelessWidget {
+  /// Creates the row.
+  const AircraftRow(this.entry, {super.key});
+
+  /// The installed checklist.
+  final LibraryEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        key: Key('aircraft-${entry.id}'),
+        leading: const Icon(Icons.flight),
+        title: Text(entry.title),
+        subtitle: Text(entry.category.label),
+        onTap: () => openInstalled(context, entry),
+        onLongPress: () => _remove(context, entry),
+        trailing: IconButton(
+          tooltip: entry.favorite
+              ? 'Remove ${entry.title} from favorites'
+              : 'Add ${entry.title} to favorites',
+          isSelected: entry.favorite,
+          color: entry.favorite ? theme.colorScheme.primary : null,
+          onPressed: () => context.read<HangarCubit>().toggleFavorite(entry),
+          icon: const Icon(Icons.star_border),
+          selectedIcon: const Icon(Icons.star),
+        ),
+      ),
+    );
+  }
+}
+
+/// [entries] one under another, or [empty] when there are none.
+class AircraftList extends StatelessWidget {
+  /// Creates the list.
+  const AircraftList(this.entries, {required this.empty, super.key});
+
+  /// What to list.
+  final List<LibraryEntry> entries;
+
+  /// What to say instead of an empty list.
+  final String empty;
+
+  @override
+  Widget build(BuildContext context) => entries.isEmpty
+      ? Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(empty, textAlign: TextAlign.center),
+        )
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [for (final entry in entries) AircraftRow(entry)],
+        );
+}
+
+/// The manufacturers that have something installed.
+class ManufacturerGrid extends StatelessWidget {
+  /// Creates the grid.
+  const ManufacturerGrid({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<HangarCubit>().state;
+    final unnamed = state.madeBy('');
+    if (state.entries.isEmpty) {
+      return const AircraftList([], empty: 'Nothing is installed yet.');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        HangarGrid([
+          for (final name in state.manufacturers)
+            HangarBox(
+              key: Key('hangar-maker-$name'),
+              label: name,
+              detail: checklistCount(state.madeBy(name).length),
+              onTap: () => context.push(Routes.makerPath(name)),
+            ),
+        ]),
+        // An aircraft with no manufacturer has no box to be behind.
+        for (final entry in unnamed) AircraftRow(entry),
+      ],
+    );
+  }
+}
+
+/// Shows the three ways to add a checklist.
+Future<void> showAddSheet(BuildContext context) async {
+  ConnectionViewState? connection;
+  try {
+    connection = context.read<ConnectionCubit>().state;
+  } on ProviderNotFoundException {
+    // File and sample sources have no connection.
+  }
+  final install = _maybeInstall(context);
+  final connected = connection != null && isLinkConnected(connection);
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              'Add new checklist',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+          ListTile(
+            key: const Key('library-add-web'),
+            leading: const Icon(Icons.public),
+            title: const Text('Get checklists'),
+            onTap: () => Navigator.of(context).pop('web'),
+          ),
+          ListTile(
+            key: const Key('library-add-sim'),
+            leading: const Icon(Icons.flight),
+            title: const Text('Install from simulator'),
+            enabled: connected && install != null,
+            onTap: () => Navigator.of(context).pop('sim'),
+          ),
+          ListTile(
+            key: const Key('library-add-file'),
+            leading: const Icon(Icons.file_open_outlined),
+            title: const Text('Import file'),
+            onTap: () => Navigator.of(context).pop('file'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  switch (choice) {
+    case 'sim':
+      install?.start();
+    case 'web':
+      _notBuilt(context, 'Get checklists');
+    case 'file':
+      _notBuilt(context, 'Import file');
+  }
+}
+
+Future<void> _search(BuildContext context) async {
+  final hangar = context.read<HangarCubit>()..resetSearch();
+  final entry = await showDialog<LibraryEntry>(
+    context: context,
+    builder: (_) =>
+        BlocProvider.value(value: hangar, child: const _SearchDialog()),
+  );
+  if (entry == null || !context.mounted) return;
+  await openInstalled(context, entry);
+}
+
+/// The search: a field, the source radios and the results. A double tap on a
+/// result, or a tap and then Select, closes it with that entry.
+class _SearchDialog extends StatefulWidget {
+  const _SearchDialog();
+
+  @override
+  State<_SearchDialog> createState() => _SearchDialogState();
+}
+
+class _SearchDialogState extends State<_SearchDialog> {
+  final _text = TextEditingController();
+  String? _picked;
+
+  /// Runs while a second tap on [_picked] counts as a double tap. Waiting for
+  /// one with `onDoubleTap` would delay every single tap.
+  Timer? _double;
+
+  @override
+  void dispose() {
+    _double?.cancel();
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _tap(LibraryEntry entry) {
+    if (_picked == entry.id && (_double?.isActive ?? false)) {
+      Navigator.of(context).pop(entry);
+      return;
+    }
+    _double?.cancel();
+    _double = Timer(kDoubleTapTimeout, () {});
+    setState(() => _picked = entry.id);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cubit = context.read<HangarCubit>();
     final state = context.watch<HangarCubit>().state;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Search available checklist', style: theme.textTheme.titleSmall),
-        RadioGroup<LibraryFilter>(
-          groupValue: state.filter,
-          onChanged: (filter) {
-            if (filter != null) cubit.setFilter(filter);
-          },
-          child: Wrap(
-            spacing: 16,
-            children: [
-              for (final filter in LibraryFilter.values)
-                _FilterRadio(filter: filter, enabled: state.offers(filter)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        const _SearchField(),
-      ],
-    );
-  }
-}
-
-/// The search bar, with a button that empties it. Its text follows the cubit,
-/// which the pages share.
-class _SearchField extends StatefulWidget {
-  const _SearchField();
-
-  @override
-  State<_SearchField> createState() => _SearchFieldState();
-}
-
-class _SearchFieldState extends State<_SearchField> {
-  late final _text = TextEditingController(
-    text: context.read<HangarCubit>().state.query,
-  );
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cubit = context.read<HangarCubit>();
-    return BlocConsumer<HangarCubit, HangarState>(
-      listenWhen: (previous, current) => previous.query != current.query,
-      listener: (_, state) {
-        if (_text.text != state.query) _text.text = state.query;
-      },
-      buildWhen: (previous, current) =>
-          previous.query.isEmpty != current.query.isEmpty,
-      builder: (context, state) => TextField(
-        key: const Key('hangar-search'),
-        controller: _text,
-        onChanged: cubit.search,
-        decoration: InputDecoration(
-          hintText: 'Search Aircraft',
-          prefixIcon: const Icon(Icons.search),
-          suffixIcon: state.query.isEmpty
-              ? null
-              : IconButton(
-                  key: const Key('hangar-search-clear'),
-                  tooltip: 'Clear search',
-                  onPressed: () => cubit.search(''),
-                  icon: const Icon(Icons.close),
+    final matches = state.matches;
+    final picked = matches.where((e) => e.id == _picked).firstOrNull;
+    return AlertDialog(
+      title: const Text('Search checklists'),
+      scrollable: true,
+      content: SizedBox(
+        width: 480,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            TextField(
+              key: const Key('hangar-search'),
+              controller: _text,
+              autofocus: true,
+              onChanged: cubit.search,
+              decoration: InputDecoration(
+                hintText: 'Aircraft or manufacturer',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: state.query.isEmpty
+                    ? null
+                    : IconButton(
+                        key: const Key('hangar-search-clear'),
+                        tooltip: 'Clear search',
+                        onPressed: () {
+                          _text.clear();
+                          cubit.search('');
+                        },
+                        icon: const Icon(Icons.close),
+                      ),
+                border: const OutlineInputBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(28)),
                 ),
-          border: const OutlineInputBorder(
-            borderRadius: BorderRadius.all(Radius.circular(28)),
-          ),
+              ),
+            ),
+            RadioGroup<LibraryFilter>(
+              groupValue: state.filter,
+              onChanged: (filter) {
+                if (filter != null) cubit.setFilter(filter);
+              },
+              child: Wrap(
+                spacing: 16,
+                children: [
+                  for (final filter in LibraryFilter.values)
+                    _FilterRadio(filter: filter, enabled: state.offers(filter)),
+                ],
+              ),
+            ),
+            if (matches.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('No aircraft found.', textAlign: TextAlign.center),
+              ),
+            for (final entry in matches)
+              Material(
+                type: MaterialType.transparency,
+                child: ListTile(
+                  key: Key('search-result-${entry.id}'),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  selected: entry.id == _picked,
+                  selectedTileColor: theme.colorScheme.secondaryContainer,
+                  selectedColor: theme.colorScheme.onSecondaryContainer,
+                  leading: Icon(
+                    entry.id == _picked ? Icons.check : Icons.flight,
+                  ),
+                  title: Text(entry.title),
+                  subtitle: Text(entry.category.label),
+                  onTap: () => _tap(entry),
+                ),
+              ),
+          ],
         ),
       ),
+      actions: [
+        TextButton(
+          key: const Key('search-close'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+        FilledButton(
+          key: const Key('search-select'),
+          onPressed: picked == null
+              ? null
+              : () => Navigator.of(context).pop(picked),
+          child: const Text('Select'),
+        ),
+      ],
     );
   }
 }
@@ -360,6 +716,7 @@ class HangarBox extends StatelessWidget {
     final more = detail;
     return Card.filled(
       margin: EdgeInsets.zero,
+      color: theme.colorScheme.surface,
       clipBehavior: Clip.antiAlias,
       child: Semantics(
         button: true,
@@ -484,121 +841,4 @@ Future<void> _remove(BuildContext context, LibraryEntry entry) async {
   if (remove != true) return;
   await hangar.remove(entry.id);
   if (wasOpen) home.closed();
-}
-
-/// The aircraft [entry] as a box: a tap opens it, the bin removes it.
-class AircraftBox extends StatelessWidget {
-  /// Creates the box.
-  const AircraftBox(this.entry, {this.showManufacturer = false, super.key});
-
-  /// The installed checklist.
-  final LibraryEntry entry;
-
-  /// Whether to name the manufacturer too.
-  final bool showManufacturer;
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.passthrough,
-    children: [
-      HangarBox(
-        label: showManufacturer ? entry.title : entry.aircraft,
-        detail: checklistCount(1),
-        onTap: () => openInstalled(context, entry),
-      ),
-      Positioned(
-        right: 0,
-        top: 0,
-        child: IconButton(
-          tooltip: 'Remove ${entry.title}',
-          iconSize: 18,
-          onPressed: () => _remove(context, entry),
-          icon: const Icon(Icons.delete_outline),
-        ),
-      ),
-    ],
-  );
-}
-
-/// What the loaded aircraft's checklist needs: installing, or updating when the
-/// simulator's file differs from the installed one. Empty otherwise.
-class SimulatorOffer extends StatelessWidget {
-  /// Creates the offer.
-  const SimulatorOffer({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final connection = _watchConnection(context);
-    final live = switch (connection) {
-      LinkConnected(:final aircraft) => aircraft,
-      LinkAircraftChanged(:final live) => live,
-      _ => null,
-    };
-    if (live == null || live.checklistPath == null) {
-      return const SizedBox.shrink();
-    }
-    final entry = context.select(
-      (HangarCubit c) => c.state.entries
-          .where((e) => e.aircraftPath == live.aircraftPath)
-          .firstOrNull,
-    );
-    final differs =
-        entry != null &&
-        (entry.checklistModified != live.checklistModified ||
-            entry.checklistSize != live.checklistSize);
-    if (entry != null && !differs) return const SizedBox.shrink();
-    final install = _maybeInstall(context);
-    if (install == null) return const SizedBox.shrink();
-    return Card.outlined(
-      key: const Key('hangar-offer'),
-      margin: EdgeInsets.zero,
-      child: ListTile(
-        title: Text(entry?.title ?? live.developerName),
-        subtitle: Text(
-          differs ? 'Different checklist available' : 'Not installed',
-        ),
-        trailing: OutlinedButton(
-          key: const Key('hangar-offer-button'),
-          onPressed: () async {
-            if (entry == null) {
-              install.start();
-              return;
-            }
-            await install.update(entry);
-          },
-          child: Text(differs ? 'Update' : 'Install'),
-        ),
-      ),
-    );
-  }
-}
-
-InstallCubit? _maybeInstall(BuildContext context) {
-  try {
-    return context.read<InstallCubit>();
-  } on ProviderNotFoundException {
-    return null;
-  }
-}
-
-/// What the search found, in place of a grid while there is search text.
-class SearchResults extends StatelessWidget {
-  /// Creates the results, or [otherwise] when nothing is searched for.
-  const SearchResults({required this.otherwise, super.key});
-
-  /// The grid to show without a search.
-  final Widget otherwise;
-
-  @override
-  Widget build(BuildContext context) {
-    final state = context.watch<HangarCubit>().state;
-    if (state.query.trim().isEmpty) return otherwise;
-    final matches = state.matches;
-    if (matches.isEmpty) {
-      return const Text('No aircraft found.', textAlign: TextAlign.center);
-    }
-    return HangarGrid([
-      for (final entry in matches) AircraftBox(entry, showManufacturer: true),
-    ]);
-  }
 }

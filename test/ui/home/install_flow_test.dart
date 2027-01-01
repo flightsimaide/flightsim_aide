@@ -109,9 +109,15 @@ void main() {
     );
     expect(checklists.current, isNull, reason: 'nothing loads by itself');
     await tap(tester, 'install-yes');
-    expect(find.text('Category'), findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('Category')),
+      findsOneWidget,
+    );
     await tap(tester, 'install-continue');
-    expect(find.text('Manufacturer'), findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('Manufacturer')),
+      findsOneWidget,
+    );
     await tap(tester, 'install-continue');
     expect(find.text('Aircraft name'), findsOneWidget);
     await tap(tester, 'install-continue');
@@ -136,7 +142,10 @@ void main() {
     expect(find.text('Not installed'), findsOneWidget);
     expect(find.text('Hot Start Challenger 650'), findsOneWidget);
     await tap(tester, 'hangar-offer-button');
-    expect(find.text('Category'), findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('Category')),
+      findsOneWidget,
+    );
     await tap(tester, 'install-cancel');
     expect(dialog, findsNothing);
     await finish(tester);
@@ -197,9 +206,9 @@ void main() {
       ..selected = fakeJet.id;
     await pump(tester);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('hangar-search')), 'cl650');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Remove Bombardier Challenger 650'));
+    await tap(tester, 'hangar-tab-name');
+    await tester.ensureVisible(find.byKey(const Key('aircraft-jet.acf')));
+    await tester.longPress(find.byKey(const Key('aircraft-jet.acf')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();

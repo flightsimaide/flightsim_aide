@@ -114,11 +114,45 @@ void main() {
     );
   });
 
-  test('the add panel opens and closes', () async {
+  test('the categories are shown until there is a favorite', () async {
     final cubit = await create();
-    cubit.toggleAdding();
-    expect(cubit.state.adding, isTrue);
-    cubit.toggleAdding();
-    expect(cubit.state.adding, isFalse);
+    expect(cubit.state.shownTab, HangarTab.category);
+    cubit.setTab(HangarTab.name);
+    expect(cubit.state.shownTab, HangarTab.name);
+    await cubit.toggleFavorite(fakeKit);
+    await pumpEventQueue();
+    expect(cubit.state.favorites.single.id, 'kit');
+    expect(cubit.state.shownTab, HangarTab.name);
+  });
+
+  test('a favorite makes the favorites the first tab', () async {
+    final library = FakeChecklistLibraryRepository([
+      fakeJet,
+      fakeKit.withFavorite(true),
+    ]);
+    final cubit = HangarCubit(
+      checklists: checklists,
+      progress: progress,
+      library: library,
+    );
+    addTearDown(cubit.close);
+    await pumpEventQueue();
+    expect(cubit.state.shownTab, HangarTab.favorites);
+    await cubit.toggleFavorite(cubit.state.favorites.single);
+    await pumpEventQueue();
+    expect(cubit.state.favorites, isEmpty);
+    expect(cubit.state.shownTab, HangarTab.favorites, reason: 'no jump');
+  });
+
+  test('names and manufacturers are listed A to Z', () async {
+    final cubit = await create();
+    expect(cubit.state.byName, [fakeJet, fakeKit]);
+    expect(cubit.state.manufacturers, ['Bombardier', 'Lancair']);
+    expect(cubit.state.madeBy('Lancair'), [fakeKit]);
+    cubit
+      ..setFilter(LibraryFilter.downloaded)
+      ..search('x')
+      ..resetSearch();
+    expect((cubit.state.filter, cubit.state.query), (LibraryFilter.all, ''));
   });
 }

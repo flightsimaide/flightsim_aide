@@ -10,16 +10,13 @@ import '../cubit/hangar_cubit.dart';
 import 'hangar_sections.dart';
 
 /// The manufacturers of a category or, with a [manufacturer], its aircraft.
+/// Without a category, everything that manufacturer makes.
 class HangarBrowseScreen extends StatelessWidget {
   /// Creates the screen.
-  const HangarBrowseScreen({
-    required this.category,
-    this.manufacturer,
-    super.key,
-  });
+  const HangarBrowseScreen({this.category, this.manufacturer, super.key});
 
   /// The category being looked into.
-  final AircraftCategory category;
+  final AircraftCategory? category;
 
   /// The manufacturer being looked into, if any.
   final String? manufacturer;
@@ -28,19 +25,26 @@ class HangarBrowseScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<HangarCubit>().state;
     final maker = manufacturer;
-    final inCategory = state.inCategory(category);
+    final kind = category;
+    final inCategory = kind == null ? state.byName : state.inCategory(kind);
     // Glider and Other name no manufacturers, and an entry may have none.
-    final grid = maker == null
-        ? HangarGrid([
-            for (final name in state.manufacturersOf(category))
-              if (name.isNotEmpty) _manufacturerBox(context, name),
+    final grid = maker == null && kind != null
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              HangarGrid([
+                for (final name in state.manufacturersOf(kind))
+                  if (name.isNotEmpty) _manufacturerBox(context, kind, name),
+              ]),
+              for (final entry in inCategory)
+                if (entry.manufacturer.isEmpty) AircraftRow(entry),
+            ],
+          )
+        : AircraftList([
             for (final entry in inCategory)
-              if (entry.manufacturer.isEmpty) AircraftBox(entry),
-          ])
-        : HangarGrid([
-            for (final entry in inCategory)
-              if (entry.manufacturer == maker) AircraftBox(entry),
-          ]);
+              if (entry.manufacturer == maker) entry,
+          ], empty: 'Nothing is installed here.');
     return Scaffold(
       appBar: AppBar(
         title: const Text(appName),
@@ -63,15 +67,16 @@ class HangarBrowseScreen extends StatelessWidget {
                         ? context.pop()
                         : context.go(Routes.home),
                     icon: const Icon(Icons.chevron_left),
-                    label: Text(maker == null ? 'Hangar' : category.label),
+                    label: Text(
+                      maker == null || kind == null ? 'Hangar' : kind.label,
+                    ),
                   ),
                 ),
                 Text(
-                  maker ?? category.label,
+                  maker ?? kind?.label ?? '',
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
-                const LibrarySearch(),
-                SearchResults(otherwise: grid),
+                grid,
               ],
             ),
           ),
@@ -80,7 +85,11 @@ class HangarBrowseScreen extends StatelessWidget {
     );
   }
 
-  Widget _manufacturerBox(BuildContext context, String name) {
+  Widget _manufacturerBox(
+    BuildContext context,
+    AircraftCategory category,
+    String name,
+  ) {
     final count = context
         .read<HangarCubit>()
         .state

@@ -32,6 +32,12 @@ GoRouter createRouter({String initialLocation = Routes.home}) {
             builder: (context, state) => const HomeScreen(),
           ),
           GoRoute(
+            path: Routes.maker,
+            builder: (context, state) => HangarBrowseScreen(
+              manufacturer: state.pathParameters['manufacturer'],
+            ),
+          ),
+          GoRoute(
             path: Routes.category,
             builder: (context, state) => HangarBrowseScreen(
               category: _category(state.pathParameters['category']),

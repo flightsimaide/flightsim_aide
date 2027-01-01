@@ -54,6 +54,16 @@ void main() {
     expect(await create().selectedId(), isNull);
   });
 
+  test('a favorite is stored and stays over a reinstall', () async {
+    final first = create();
+    await first.install(fakeJet);
+    expect((await first.setFavorite(fakeJet.id, true)).isOk, isTrue);
+    await first.install(fakeJet);
+
+    final stored = (await create().entries()).valueOrNull!;
+    expect(stored.single.favorite, isTrue);
+  });
+
   test('a file without a checklist is refused', () async {
     source.result = const Ok(RawChecklistDocument(name: 'x', text: 'nothing'));
     final result = await create().install(fakeJet);

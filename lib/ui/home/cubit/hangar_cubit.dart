@@ -6,6 +6,7 @@ import '../../../data/repositories/checklist/checklist_progress_repository.dart'
 import '../../../data/repositories/checklist/checklist_repository.dart';
 import '../../../data/repositories/library/checklist_library_repository.dart';
 import '../../../domain/models/checklist/checklist_sequence.dart';
+import '../../../domain/models/library/library_entry.dart';
 import '../../../utils/result.dart';
 import 'hangar_state.dart';
 
@@ -76,14 +77,25 @@ class HangarCubit extends Cubit<HangarState> {
     await _library?.remove(id);
   }
 
+  /// Picks a tab.
+  void setTab(HangarTab tab) => emit(state.copyWith(tab: tab));
+
+  /// Stars or unstars [entry]. The tab stays, so that the last star going
+  /// does not move the page.
+  Future<void> toggleFavorite(LibraryEntry entry) async {
+    emit(state.copyWith(tab: state.shownTab));
+    await _library?.setFavorite(entry.id, !entry.favorite);
+  }
+
+  /// Empties the search dialog.
+  void resetSearch() =>
+      emit(state.copyWith(filter: LibraryFilter.all, query: ''));
+
   /// Picks a radio.
   void setFilter(LibraryFilter filter) => emit(state.copyWith(filter: filter));
 
   /// Sets the search text.
   void search(String query) => emit(state.copyWith(query: query));
-
-  /// Opens or closes the "Add new checklist" panel.
-  void toggleAdding() => emit(state.copyWith(adding: !state.adding));
 
   @override
   Future<void> close() async {

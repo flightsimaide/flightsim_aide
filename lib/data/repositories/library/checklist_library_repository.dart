@@ -11,8 +11,12 @@ abstract class ChecklistLibraryRepository {
 
   /// Installs or replaces [entry], taking the text from the aircraft the
   /// simulator has loaded now: the caller checks that it is the right one. A
-  /// file with no checklist in it is refused.
+  /// file with no checklist in it is refused. A replaced entry stays the
+  /// favorite it was.
   Future<Result<LibraryEntry>> install(LibraryEntry entry);
+
+  /// Marks the entry called [id] as a favorite or not.
+  Future<Result<void>> setFavorite(String id, bool favorite);
 
   /// Removes the entry called [id].
   Future<Result<void>> remove(String id);

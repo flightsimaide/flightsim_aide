@@ -55,13 +55,37 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
           if (_parser.parse(value.text).checklists.isEmpty) {
             return Error(ParseFailure('No checklists found in the file'));
           }
-          (await _load())[entry.id] = (entry: entry, text: value.text);
+          final stored = await _load();
+          final kept = entry.withFavorite(
+            stored[entry.id]?.entry.favorite ?? entry.favorite,
+          );
+          stored[entry.id] = (entry: kept, text: value.text);
           await _save();
           _changes.add(null);
-          return Ok(entry);
+          return Ok(kept);
       }
     } on Object catch (e) {
       return Error(SourceReadFailure('Could not install the checklist: $e'));
+    }
+  }
+
+  @override
+  Future<Result<void>> setFavorite(String id, bool favorite) async {
+    try {
+      final stored = await _load();
+      final found = stored[id];
+      if (found == null || found.entry.favorite == favorite) {
+        return const Ok(null);
+      }
+      stored[id] = (
+        entry: found.entry.withFavorite(favorite),
+        text: found.text,
+      );
+      await _save();
+      _changes.add(null);
+      return const Ok(null);
+    } on Object catch (e) {
+      return Error(SourceReadFailure('Could not save the favorite: $e'));
     }
   }
 
@@ -141,6 +165,7 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
           aircraftPath: map['aircraftPath'] as String? ?? '',
           checklistModified: map['checklistModified'] as int?,
           checklistSize: map['checklistSize'] as int?,
+          favorite: map['favorite'] as bool? ?? false,
         );
         result[entry.id] = (entry: entry, text: map['text']! as String);
       }
@@ -165,6 +190,7 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
             'aircraftPath': s.entry.aircraftPath,
             'checklistModified': s.entry.checklistModified,
             'checklistSize': s.entry.checklistSize,
+            'favorite': s.entry.favorite,
             'text': s.text,
           },
       ],

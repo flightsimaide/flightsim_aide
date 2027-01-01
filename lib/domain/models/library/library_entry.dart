@@ -25,6 +25,7 @@ class LibraryEntry extends Equatable {
     this.aircraftPath = '',
     this.checklistModified,
     this.checklistSize,
+    this.favorite = false,
   });
 
   /// What identifies it in the library. A checklist from the simulator uses
@@ -55,6 +56,23 @@ class LibraryEntry extends Equatable {
   /// The size of the simulator's file when it was installed.
   final int? checklistSize;
 
+  /// Whether the user marked it as a favorite.
+  final bool favorite;
+
+  /// A copy marked as a favorite or not.
+  LibraryEntry withFavorite(bool favorite) => LibraryEntry(
+    id: id,
+    aircraft: aircraft,
+    manufacturer: manufacturer,
+    category: category,
+    source: source,
+    code: code,
+    aircraftPath: aircraftPath,
+    checklistModified: checklistModified,
+    checklistSize: checklistSize,
+    favorite: favorite,
+  );
+
   /// Manufacturer and aircraft, as shown.
   String get title =>
       manufacturer.isEmpty ? aircraft : '$manufacturer $aircraft';
@@ -70,5 +88,6 @@ class LibraryEntry extends Equatable {
     aircraftPath,
     checklistModified,
     checklistSize,
+    favorite,
   ];
 }
