@@ -17,6 +17,11 @@ abstract class VoiceRepository {
   /// so the voice does not hear itself.
   Future<void> say(VoicePrompt prompt);
 
+  /// Says [prompt] and keeps it: a later [say] does not cut it off, it speaks
+  /// what is left of it first. For a warning about a checklist the pilot is
+  /// leaving.
+  Future<void> announce(VoicePrompt prompt);
+
   /// Stops speaking now.
   Future<void> stopSpeaking();
 

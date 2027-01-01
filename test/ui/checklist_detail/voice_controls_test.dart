@@ -4,6 +4,7 @@ import 'package:flightsim_aide/data/repositories/checklist/checklist_repository.
 import 'package:flightsim_aide/data/repositories/settings/settings_repository.dart';
 import 'package:flightsim_aide/data/repositories/voice/voice_repository.dart';
 import 'package:flightsim_aide/domain/models/settings/user_options.dart';
+import 'package:flightsim_aide/domain/models/voice/fo_level.dart';
 import 'package:flightsim_aide/ui/checklist_detail/widgets/checklist_detail_screen.dart';
 import 'package:flightsim_aide/ui/checklist_detail/widgets/voice_controls.dart';
 import 'package:flightsim_aide/ui/core/themes/app_theme.dart';
@@ -37,7 +38,12 @@ void main() {
     );
     progress = FakeChecklistProgressRepository();
     settings = FakeSettingsRepository();
-    await settings.update((o) => o.set(UserOptions.voiceFlowsOption, voiceOn));
+    await settings.update(
+      (o) => o.set(
+        UserOptions.firstOfficerOption,
+        voiceOn ? FoLevel.reader.index : FoLevel.off.index,
+      ),
+    );
     voice = FakeVoiceRepository()..micAvailable = micAvailable;
     await tester.pumpWidget(
       MultiRepositoryProvider(
@@ -74,7 +80,7 @@ void main() {
     expect(find.byKey(voicePauseButtonKey), findsNothing);
   });
 
-  testWidgets('with both switches off there are no voice controls', (
+  testWidgets('with no first officer there are no voice controls', (
     tester,
   ) async {
     await pump(tester, voiceOn: false);
@@ -145,7 +151,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(progress.current.isChecked('A', 0), isTrue);
-    expect(voice.texts.last, 'SET Flaps');
+    expect(voice.texts.last, 'Flaps');
   });
 
   testWidgets('a spoken skip skips the item', (tester) async {

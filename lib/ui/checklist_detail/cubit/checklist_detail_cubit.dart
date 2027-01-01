@@ -16,6 +16,7 @@ import '../../../domain/models/checklist/checklist_sequence.dart';
 import '../../../domain/models/flight_sim/connection_status.dart';
 import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../domain/models/settings/user_options.dart';
+import '../../../domain/models/voice/fo_level.dart';
 import '../../../domain/use_cases/autocheck/condition_evaluator.dart';
 import '../../../domain/use_cases/autocheck/evaluate_item_conditions_use_case.dart';
 import '../../../domain/use_cases/autocheck/signals_for.dart';
@@ -75,12 +76,14 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   /// or its condition goes false. Kept only while this page is open.
   int? _hold;
 
-  /// Whether auto-check is on for this checklist: the user's own choice (kept
-  /// in the settings) unless Reset put this checklist in manual for the
-  /// session.
+  /// Whether auto-check is on for this checklist: the first officer's level
+  /// decides (D-132), else the user's own choice (kept in the settings),
+  /// unless this checklist is in manual for the session.
   bool get _auto =>
       !_progressRepository.isManual(_checklistName) &&
-      (_settings?.options.autoMode ?? _localAuto);
+      _level.autoChecks(userAuto: _settings?.options.autoMode ?? _localAuto);
+
+  FoLevel get _level => _settings?.options.firstOfficer ?? FoLevel.off;
 
   /// The user's choice when there are no settings to keep it in.
   bool _localAuto = true;
@@ -93,6 +96,7 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   bool _hadBatch = false;
   StreamSubscription<ChecklistProgress>? _progressSubscription;
   StreamSubscription<ChecklistDocument?>? _documentSubscription;
+  StreamSubscription<UserOptions>? _optionsSubscription;
   ChecklistDocument? _document;
 
   /// Shows the checklist from the current document and follows later changes.
@@ -104,6 +108,13 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
       _evaluate();
     });
     _documentSubscription ??= _checklistRepository.changes.listen(_setDocument);
+    var level = _level;
+    _optionsSubscription ??= _settings?.optionsChanges.listen((_) {
+      if (level == _level) return;
+      level = _level;
+      _emitState();
+      if (_auto) _evaluate();
+    });
     _setDocument(_checklistRepository.current);
     if (_find() != null) _progressRepository.setLastViewed(_checklistName);
     _startWatching();
@@ -494,6 +505,7 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
   /// manual mode that Reset set for this checklist. Turning auto on checks at
   /// once what the sim already says is met.
   Future<void> toggleAuto() async {
+    if (_level.on) return;
     final auto = !_auto;
     _progressRepository.setManual(_checklistName, manual: false);
     _localAuto = auto;
@@ -589,6 +601,7 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
             : _nextChecklist(document, continueTo),
         stayManual: _stayManual(checklist, unavailable, progress),
         auto: _auto,
+        autoByLevel: _level.on,
         resets: _resets,
         pointer: _pointer(checklist, progress),
         name: checklist.name,
@@ -647,6 +660,7 @@ class ChecklistDetailCubit extends Cubit<ChecklistDetailState> {
     await _undoNotices.close();
     await _progressSubscription?.cancel();
     await _documentSubscription?.cancel();
+    await _optionsSubscription?.cancel();
     // Manual mode set by Reset or an untick lasts only while the page is open.
     _progressRepository.setManual(_checklistName, manual: false);
     return super.close();

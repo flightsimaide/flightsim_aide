@@ -153,7 +153,7 @@ sw_table_end
 
 ## 5d. App extension: challenge-response rows
 
-`sw_challenge` is not in XChecklist. It marks rows to be read as a **challenge and a response** by the voice (D-84): the app reads the item, the pilot answers, and a dataref (if the item has one) verifies it. Rows outside a block are **flow** rows: the voice reads the next item and waits for the pilot to do it. The text of the rows is the same in both kinds. A file that uses it is for this app only; the real plugin is expected to warn about the unknown keyword and show every item (not run).
+`sw_challenge` is not in XChecklist. It marks rows to be read as a **challenge and a response** by the voice (D-84): the app reads the item, the pilot answers, and a dataref (if the item has one) verifies it. Rows outside a block are **flow** rows. The first officer's level (D-132) treats both kinds the same; a checklist that starts with a challenge row first asks "Ready for <title>?". The text of the rows is the same in both kinds. A file that uses it is for this app only; the real plugin is expected to warn about the unknown keyword and show every item (not run).
 
 ```
 sw_checklist:Before start:Before start

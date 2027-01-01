@@ -142,8 +142,8 @@ lib/
 │   │   │   ├── dataref_value.dart
 │   │   │   ├── item_condition.dart
 │   │   │   └── connection_status.dart
-│   │   └── voice/                          # voice settings and prompts (D-84)
-│   │       ├── voice_settings.dart
+│   │   └── voice/                          # first officer level and prompts (D-84, D-132)
+│   │       ├── fo_level.dart
 │   │       ├── voice_prompt.dart
 │   │       └── spoken_input.dart
 │   └── use_cases/

@@ -10,7 +10,7 @@ class VoiceSessionState extends Equatable {
     this.micUnavailable = false,
   });
 
-  /// Whether the voice is on (at least one of the two switches).
+  /// Whether the voice is on (the first officer's level is not off).
   final bool active;
 
   /// Whether the pilot paused it; the screen flashes PAUSED.

@@ -2,93 +2,46 @@ import '../../models/checklist/checklist.dart';
 import '../../models/checklist/checklist_item.dart';
 import '../../models/checklist/checklist_progress.dart';
 import '../../models/checklist/flight_mark.dart';
+import '../../models/voice/fo_level.dart';
 import '../../models/voice/voice_prompt.dart';
-import '../../models/voice/voice_settings.dart';
 
-/// Works out what the voice says after a step, and what it waits for (D-84,
-/// `GRAMMAR.md` section 5d). Pure Dart.
+/// Works out what the first officer says after a step, and what it waits for
+/// (D-132, `GRAMMAR.md` section 5d). Pure Dart.
 ///
 /// A step is a tick by the pilot, a spoken answer, or one pass of auto-check
-/// that ticked some items. The voice then:
+/// that ticked some items. By level, the first officer then:
 ///
-/// - for the challenge rows auto-check just ticked: with one or two, says each
-///   one as a challenge, a pause, then the response; with more than two, says
-///   how many are verified;
-/// - for the flow rows ticked in the step (the pilot did the action): says the
-///   result as the confirmation, or with more than one the label and result of
-///   each, or how many are done when there are more than two;
-/// - reads the next unticked row as its label only: a challenge row waits for
-///   the pilot's answer, a flow row for the pilot to do it, and the result is
-///   said after the action;
-/// - says "Checklist complete" when there is none left.
+/// - from level 1, names the items the pilot has just passed over;
+/// - at level 4, says the result of the item it was waiting on, once that item
+///   is done;
+/// - from level 2, reads the next unticked row as its label only, and says
+///   "Checklist complete" when there is none left.
 ///
-/// A kind of row the voice is off for is not spoken and not waited on.
+/// Items ticked without having been read are not spoken.
 class BuildVoicePromptUseCase {
   /// Creates the use case.
   const BuildVoicePromptUseCase();
 
-  /// The silence between a challenge and its response.
-  static const challengePause = Duration(milliseconds: 700);
-
-  /// Above this many challenge rows ticked in one step the voice only counts
-  /// them.
+  /// Above this many missed items the voice only counts them.
   static const spokenRunLimit = 2;
 
   /// What to say after a step on [checklist]. [progress] is the state after
-  /// it; [autoChecked] are the item indexes auto-check ticked in the step.
+  /// it; [done] is the item the voice was waiting on, when the step ticked it;
+  /// [missed] are the items newly passed over.
   VoicePrompt afterStep({
     required Checklist checklist,
     required ChecklistProgress progress,
-    required VoiceSettings settings,
-    List<int> autoChecked = const [],
-    List<int> ticked = const [],
+    required FoLevel level,
+    int? done,
+    List<int> missed = const [],
   }) {
-    if (!settings.any) return VoicePrompt.silent;
-    final utterances = <VoiceUtterance>[];
-
-    final verified = [
-      for (final index in autoChecked)
-        if (index >= 0 &&
-            index < checklist.items.length &&
-            checklist.items[index].challenge &&
-            settings.challenges)
-          checklist.items[index],
-    ];
-    if (verified.length > spokenRunLimit) {
-      utterances.add(VoiceUtterance('${verified.length} verified'));
-    } else {
-      for (final item in verified) {
-        utterances.add(
-          VoiceUtterance(_say(item.label), pauseAfter: challengePause),
-        );
-        if (item.result.isNotEmpty) {
-          utterances.add(VoiceUtterance(_say(item.result)));
-        }
-      }
+    if (!level.on) return VoicePrompt.silent;
+    final utterances = <VoiceUtterance>[...missedWarning(checklist, missed)];
+    if (level.responds && done != null && done < checklist.items.length) {
+      final result = checklist.items[done].result;
+      if (result.isNotEmpty) utterances.add(VoiceUtterance(_say(result)));
     }
-
-    final done = [
-      for (final index in ticked)
-        if (index >= 0 &&
-            index < checklist.items.length &&
-            !checklist.items[index].challenge &&
-            settings.flows)
-          checklist.items[index],
-    ];
-    if (done.length > spokenRunLimit) {
-      utterances.add(VoiceUtterance('${done.length} done'));
-    } else if (done.length == 1) {
-      if (done.single.result.isNotEmpty) {
-        utterances.add(VoiceUtterance(_say(done.single.result)));
-      }
-    } else {
-      for (final item in done) {
-        final words = item.result.isEmpty
-            ? _say(item.label)
-            : '${_say(item.label)}, ${_say(item.result)}';
-        utterances.add(VoiceUtterance(words));
-      }
-    }
+    if (!level.reads) return VoicePrompt(utterances: utterances);
 
     final next = _pointer(checklist, progress);
     if (next == null) {
@@ -99,9 +52,6 @@ class BuildVoicePromptUseCase {
       return VoicePrompt(utterances: utterances);
     }
     final item = checklist.items[next];
-    if (!settings.speaksFor(challenge: item.challenge)) {
-      return VoicePrompt(utterances: utterances);
-    }
     utterances.add(VoiceUtterance(_say(item.label)));
     return VoicePrompt(
       utterances: utterances,
@@ -109,6 +59,40 @@ class BuildVoicePromptUseCase {
       waitingForChallenge: item.challenge,
     );
   }
+
+  /// Each item by name as missed for one or two, a count for more.
+  List<VoiceUtterance> missedWarning(Checklist checklist, List<int> missed) {
+    if (missed.length > spokenRunLimit) {
+      return [VoiceUtterance('${missed.length} items missed')];
+    }
+    return [
+      for (final index in missed)
+        VoiceUtterance('${_say(checklist.items[index].label)} missed'),
+    ];
+  }
+
+  /// The items passed over: shown check items, neither ticked nor skipped,
+  /// above a ticked one.
+  List<int> passedOver(Checklist checklist, ChecklistProgress progress) {
+    var last = -1;
+    for (var i = 0; i < checklist.items.length; i++) {
+      if (progress.isChecked(checklist.name, i)) last = i;
+    }
+    return [
+      for (final i in openItems(checklist, progress))
+        if (i < last) i,
+    ];
+  }
+
+  /// Every shown check item that is neither ticked nor skipped.
+  List<int> openItems(Checklist checklist, ChecklistProgress progress) => [
+    for (var i = 0; i < checklist.items.length; i++)
+      if (checklist.items[i].isCheckable &&
+          progress.isEnabled(checklist, i) &&
+          !progress.isChecked(checklist.name, i) &&
+          !progress.isSkipped(checklist.name, i))
+        i,
+  ];
 
   /// The title as it is spoken: the word "challenge" is dropped, all-capital
   /// words are read as words, and it ends with "checklist" (`CHALLENGE BEFORE

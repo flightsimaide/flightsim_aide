@@ -21,6 +21,9 @@ class VoiceRepositoryImpl implements VoiceRepository {
   /// Counts the calls to [say] and [stopSpeaking]; a speech in progress ends
   /// as soon as it is no longer the latest.
   int _turn = 0;
+
+  /// An announcement not yet spoken to the end.
+  final _kept = <VoiceUtterance>[];
   bool _speaking = false;
   bool _wantListening = false;
 
@@ -34,20 +37,28 @@ class VoiceRepositoryImpl implements VoiceRepository {
   bool get isListening => _wantListening;
 
   @override
+  Future<void> announce(VoicePrompt prompt) {
+    _kept.addAll(prompt.utterances);
+    return say(VoicePrompt.silent);
+  }
+
+  @override
   Future<void> say(VoicePrompt prompt) async {
     final turn = ++_turn;
     await _output.stop();
-    if (prompt.utterances.isEmpty) {
+    final utterances = [..._kept, ...prompt.utterances];
+    if (utterances.isEmpty) {
       _speaking = false;
       await _resumeListening(turn);
       return;
     }
     _speaking = true;
     if (_input.isListening) await _input.stop();
-    for (final utterance in prompt.utterances) {
+    for (final utterance in utterances) {
       if (turn != _turn) return;
       await _output.speak(utterance.text);
       if (turn != _turn) return;
+      _kept.remove(utterance);
       if (utterance.pauseAfter > Duration.zero) {
         await _wait(utterance.pauseAfter);
       }
@@ -61,6 +72,7 @@ class VoiceRepositoryImpl implements VoiceRepository {
   Future<void> stopSpeaking() async {
     final turn = ++_turn;
     _speaking = false;
+    _kept.clear();
     await _output.stop();
     await _resumeListening(turn);
   }

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flightsim_aide/data/parsers/aircraft_workflow_parser.dart';
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
+import 'package:flightsim_aide/domain/models/settings/user_options.dart';
+import 'package:flightsim_aide/domain/models/voice/fo_level.dart';
 import 'package:flightsim_aide/ui/checklist_detail/cubit/checklist_detail_cubit.dart';
 import 'package:flightsim_aide/ui/checklist_detail/cubit/checklist_detail_state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -128,6 +130,45 @@ void main() {
         progressRepository: progress,
       )..load();
       expect(loaded().rows.any((r) => r.checked), isFalse);
+    });
+  });
+
+  group('the first officer decides auto (D-132)', () {
+    Future<void> setLevel(FoLevel level) => settings.update(
+      (o) => o.set(UserOptions.firstOfficerOption, level.index),
+    );
+
+    test('at levels 1 and 2 nothing is ticked', () async {
+      await setLevel(FoLevel.reader);
+      cubit = open('Start');
+      setValues({'a/gear': 1});
+      await tick();
+      expect(loaded().auto, isFalse);
+      expect(loaded().autoByLevel, isTrue);
+      expect(loaded().done, 0);
+      await cubit.toggleAuto();
+      expect(loaded().auto, isFalse);
+    });
+
+    test('at levels 3 and 4 it ticks even if the pilot chose manual', () async {
+      await settings.update((o) => o.set(UserOptions.autoModeOption, false));
+      await setLevel(FoLevel.assist);
+      cubit = open('Start');
+      setValues({'a/gear': 1});
+      await tick();
+      expect(loaded().auto, isTrue);
+      expect(loaded().done, 1);
+    });
+
+    test('a level chosen while open takes effect', () async {
+      cubit = open('Start');
+      await setLevel(FoLevel.monitor);
+      await pumpEventQueue();
+      expect(loaded().auto, isFalse);
+      await setLevel(FoLevel.off);
+      await pumpEventQueue();
+      expect(loaded().auto, isTrue);
+      expect(loaded().autoByLevel, isFalse);
     });
   });
 

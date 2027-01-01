@@ -1,5 +1,6 @@
 import 'package:flightsim_aide/data/parsers/aircraft_workflow_parser.dart';
 import 'package:flightsim_aide/domain/models/settings/user_options.dart';
+import 'package:flightsim_aide/domain/models/voice/fo_level.dart';
 import 'package:flightsim_aide/ui/checklist_detail/cubit/voice_session_cubit.dart';
 import 'package:flightsim_aide/ui/checklist_detail/cubit/voice_session_state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,20 +31,24 @@ void main() {
       'sw_item:Strobes|ON\nsw_item:Nav|ON\nsw_item:Taxi|ON\nsw_item:Flaps|SET\n'
       'sw_challenge: OFF';
 
+  Future<void> setLevel(FoLevel level) => settings.update(
+    (o) => o.set(UserOptions.firstOfficerOption, level.index),
+  );
+
   Future<void> open(
     String file, {
-    bool flows = true,
-    bool challenges = true,
+    FoLevel level = FoLevel.reader,
+    bool mic = true,
+    Set<int> ticked = const {},
   }) async {
     final document = const AircraftWorkflowParser().parse(file);
     progress = FakeChecklistProgressRepository();
+    for (final index in ticked) {
+      progress.toggle('A', index);
+    }
     settings = FakeSettingsRepository();
-    await settings.update(
-      (o) => o
-          .set(UserOptions.voiceFlowsOption, flows)
-          .set(UserOptions.voiceChallengesOption, challenges),
-    );
-    voice = FakeVoiceRepository();
+    await setLevel(level);
+    voice = FakeVoiceRepository()..micAvailable = mic;
     checks = 0;
     skips = 0;
     cubit = VoiceSessionCubit(
@@ -54,46 +59,49 @@ void main() {
       voice: voice,
       checkNext: () => checks++,
       skipNext: () => skips++,
+      settleDelay: Duration.zero,
     )..load();
+    await settle();
     await settle();
   }
 
   tearDown(() => cubit.close());
 
   group('opening', () {
-    test('with both switches off it is silent and does not listen', () async {
-      await open(flowFile, flows: false, challenges: false);
+    test('with no first officer it is silent and does not listen', () async {
+      await open(flowFile, level: FoLevel.off);
       expect(cubit.state, const VoiceSessionState());
       expect(voice.said, isEmpty);
       expect(voice.isListening, isFalse);
     });
 
-    test('with a switch on it listens and reads the first item', () async {
-      await open(flowFile);
+    test('level 1 neither reads nor listens', () async {
+      await open(flowFile, level: FoLevel.monitor);
       expect(cubit.state.active, isTrue);
-      expect(cubit.state.listening, isTrue);
-      expect(voice.texts, ['Parking brake']);
+      expect(cubit.state.listening, isFalse);
+      expect(cubit.state.micUnavailable, isFalse);
+      expect(voice.said, isEmpty);
+    });
+
+    test('from level 2 it listens and reads the first item', () async {
+      for (final level in [FoLevel.reader, FoLevel.assist, FoLevel.full]) {
+        await open(flowFile, level: level);
+        expect(cubit.state.listening, isTrue, reason: level.name);
+        expect(voice.texts, ['Parking brake'], reason: level.name);
+        await cubit.close();
+      }
     });
 
     test('with no microphone it still speaks', () async {
-      voice = FakeVoiceRepository()..micAvailable = false;
-      final document = const AircraftWorkflowParser().parse(flowFile);
-      progress = FakeChecklistProgressRepository();
-      settings = FakeSettingsRepository();
-      await settings.update((o) => o.set(UserOptions.voiceFlowsOption, true));
-      cubit = VoiceSessionCubit(
-        checklistName: 'A',
-        checklistRepository: FakeChecklistRepository(current: document),
-        progressRepository: progress,
-        settings: settings,
-        voice: voice,
-        checkNext: () {},
-        skipNext: () {},
-      )..load();
-      await settle();
+      await open(flowFile, mic: false);
       expect(cubit.state.micUnavailable, isTrue);
       expect(cubit.state.listening, isFalse);
       expect(voice.texts, ['Parking brake']);
+    });
+
+    test('items ticked before it reads are passed without a word', () async {
+      await open(flowFile, level: FoLevel.full, ticked: {0});
+      expect(voice.texts, ['Flaps']);
     });
   });
 
@@ -144,9 +152,7 @@ void main() {
       progress = FakeChecklistProgressRepository()
         ..setManual('A', manual: true);
       settings = FakeSettingsRepository();
-      await settings.update(
-        (o) => o.set(UserOptions.voiceChallengesOption, true),
-      );
+      await setLevel(FoLevel.reader);
       voice = FakeVoiceRepository();
       cubit = VoiceSessionCubit(
         checklistName: 'A',
@@ -161,9 +167,9 @@ void main() {
       expect(voice.texts, ['Beacon']);
     });
 
-    test('with the challenge voice off it does not ask', () async {
-      await open(challengeFile, challenges: false);
-      expect(voice.texts.every((t) => t.isEmpty), isTrue);
+    test('level 1 does not ask', () async {
+      await open(challengeFile, level: FoLevel.monitor);
+      expect(voice.said, isEmpty);
     });
 
     test('pause and resume while waiting asks again', () async {
@@ -184,17 +190,34 @@ void main() {
       await open(flowFile);
       progress.toggle('A', 0);
       await settle();
+      expect(voice.texts.last, 'Flaps');
+    });
+
+    test('level 4 says the response when its item is done', () async {
+      await open(flowFile, level: FoLevel.full);
+      progress.autoCheck('A', {0}, cursor: 1);
+      await settle();
       expect(voice.texts.last, 'SET Flaps');
     });
 
-    test('three challenge rows ticked by auto are counted', () async {
-      await open(challengeFile);
-      voice.hear('yes');
+    test('items already done are ticked without a word', () async {
+      await open(flowFile, level: FoLevel.full);
+      progress.autoCheck('A', {0, 1}, cursor: 2);
       await settle();
-      expect(voice.texts, ['Ready for a checklist?', 'Beacon']);
-      progress.autoCheck('A', {0, 1, 2}, cursor: 3);
-      await settle();
-      expect(voice.texts.last, '3 verified Taxi');
+      expect(voice.texts, ['Parking brake', 'SET Lights']);
+    });
+
+    test('a passed over item is named once, at every level', () async {
+      for (final level in [FoLevel.monitor, FoLevel.full]) {
+        await open(flowFile, level: level);
+        progress.toggle('A', 1);
+        await settle();
+        expect(voice.texts.last, startsWith('Parking brake missed'));
+        progress.toggle('A', 2);
+        await settle();
+        expect(voice.texts.where((t) => t.contains('missed')), hasLength(1));
+        await cubit.close();
+      }
     });
 
     test('a tick against the sim says double check first', () async {
@@ -204,13 +227,20 @@ void main() {
       expect(voice.texts.last, 'Double check Parking brake Flaps');
     });
 
+    test('level 1 says double check and nothing else', () async {
+      await open(flowFile, level: FoLevel.monitor);
+      progress.toggle('A', 0, disagrees: true);
+      await settle();
+      expect(voice.texts, ['Double check Parking brake']);
+    });
+
     test('the last tick says the checklist is complete', () async {
       await open(flowFile);
       for (var i = 0; i < 3; i++) {
         progress.toggle('A', i);
         await settle();
       }
-      expect(voice.texts.last, 'ON Checklist complete');
+      expect(voice.texts.last, 'Checklist complete');
     });
 
     test('a change to another checklist is not spoken', () async {
@@ -219,6 +249,27 @@ void main() {
       progress.toggle('Other', 0);
       await settle();
       expect(voice.said.length, before);
+    });
+  });
+
+  group('moving on', () {
+    test('what is left undone is announced, and the voice stops', () async {
+      await open(flowFile, level: FoLevel.monitor);
+      progress.toggle('A', 0);
+      await settle();
+      cubit.leave();
+      expect(voice.announced.single.text, 'Flaps missed Lights missed');
+      expect(cubit.state, const VoiceSessionState());
+    });
+
+    test('an untouched or a finished checklist says nothing', () async {
+      await open(flowFile);
+      cubit.leave();
+      expect(voice.announced, isEmpty);
+      await cubit.close();
+      await open(flowFile, ticked: {0, 1, 2});
+      cubit.leave();
+      expect(voice.announced, isEmpty);
     });
   });
 
@@ -245,8 +296,8 @@ void main() {
       expect(checks, 0);
     });
 
-    test('nothing is ticked for a row the voice is off for', () async {
-      await open(flowFile, flows: false);
+    test('level 1 takes no spoken answer', () async {
+      await open(flowFile, level: FoLevel.monitor);
       voice.hear('set');
       await settle();
       expect(checks, 0);
@@ -342,48 +393,38 @@ void main() {
       expect(cubit.state.paused, isFalse);
     });
 
-    test('pause is ignored while the voice is off', () async {
-      await open(flowFile, flows: false, challenges: false);
+    test('pause is ignored with no first officer', () async {
+      await open(flowFile, level: FoLevel.off);
       cubit.pause();
       expect(cubit.state.paused, isFalse);
     });
   });
 
-  group('the settings change while it is open', () {
-    test('turning the voice on starts it', () async {
-      await open(flowFile, flows: false, challenges: false);
-      await settings.update((o) => o.set(UserOptions.voiceFlowsOption, true));
+  group('the level changes while it is open', () {
+    test('choosing one starts it', () async {
+      await open(flowFile, level: FoLevel.off);
+      await setLevel(FoLevel.reader);
       await settle();
       expect(cubit.state.active, isTrue);
       expect(voice.texts, ['Parking brake']);
     });
 
-    test('turning both off stops it', () async {
+    test('off stops it', () async {
       await open(flowFile);
-      await settings.update(
-        (o) => o
-            .set(UserOptions.voiceFlowsOption, false)
-            .set(UserOptions.voiceChallengesOption, false),
-      );
+      await setLevel(FoLevel.off);
       await settle();
       expect(cubit.state, const VoiceSessionState());
       expect(voice.isListening, isFalse);
       expect(voice.stops, 1);
     });
 
-    test(
-      'turning one kind off reads the item again for what is left',
-      () async {
-        await open(flowFile);
-        await settings.update(
-          (o) => o.set(UserOptions.voiceFlowsOption, false),
-        );
-        await settle();
-        expect(voice.texts.last, '');
-        voice.hear('set');
-        await settle();
-        expect(checks, 0);
-      },
-    );
+    test('level 1 stops the listening', () async {
+      await open(flowFile);
+      await setLevel(FoLevel.monitor);
+      await settle();
+      expect(cubit.state.active, isTrue);
+      expect(cubit.state.listening, isFalse);
+      expect(voice.isListening, isFalse);
+    });
   });
 }

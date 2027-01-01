@@ -46,7 +46,7 @@ class SettingsScreen extends StatelessWidget {
           ListTile(
             key: const Key('settings-voice'),
             leading: const Icon(Icons.record_voice_over_outlined),
-            title: const Text('Voice Options'),
+            title: const Text('First Officer'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(Routes.voice),
           ),

@@ -12,6 +12,9 @@ class FakeVoiceRepository implements VoiceRepository {
   /// Every prompt passed to [say], in order.
   final List<VoicePrompt> said = [];
 
+  /// Every prompt passed to [announce], in order.
+  final List<VoicePrompt> announced = [];
+
   /// How many times speaking was stopped.
   int stops = 0;
 
@@ -36,6 +39,9 @@ class FakeVoiceRepository implements VoiceRepository {
 
   @override
   Future<void> say(VoicePrompt prompt) async => said.add(prompt);
+
+  @override
+  Future<void> announce(VoicePrompt prompt) async => announced.add(prompt);
 
   @override
   Future<void> stopSpeaking() async => stops++;

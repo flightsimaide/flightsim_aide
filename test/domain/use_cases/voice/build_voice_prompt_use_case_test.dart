@@ -1,16 +1,15 @@
 import 'package:flightsim_aide/data/parsers/aircraft_workflow_parser.dart';
 import 'package:flightsim_aide/domain/models/checklist/checklist.dart';
 import 'package:flightsim_aide/domain/models/checklist/checklist_progress.dart';
+import 'package:flightsim_aide/domain/models/voice/fo_level.dart';
 import 'package:flightsim_aide/domain/models/voice/voice_prompt.dart';
-import 'package:flightsim_aide/domain/models/voice/voice_settings.dart';
 import 'package:flightsim_aide/domain/use_cases/voice/build_voice_prompt_use_case.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// The prompt after a step (D-84, GRAMMAR.md section 5d).
+// The prompt after a step (D-132, GRAMMAR.md section 5d).
 // AC-60
 
 const useCase = BuildVoicePromptUseCase();
-const both = VoiceSettings(flows: true, challenges: true);
 
 Checklist list(String body) => const AircraftWorkflowParser()
     .parse('sw_checklist:A\n$body')
@@ -31,15 +30,15 @@ ChecklistProgress done(Iterable<int> indexes, {int cursor = 0}) =>
 VoicePrompt after(
   Checklist checklist,
   ChecklistProgress progress, {
-  VoiceSettings settings = both,
-  List<int> auto = const [],
-  List<int>? ticked,
+  FoLevel level = FoLevel.reader,
+  int? ticked,
+  List<int> missed = const [],
 }) => useCase.afterStep(
   checklist: checklist,
   progress: progress,
-  settings: settings,
-  autoChecked: auto,
-  ticked: ticked ?? auto,
+  level: level,
+  done: ticked,
+  missed: missed,
 );
 
 void main() {
@@ -103,47 +102,91 @@ void main() {
     });
   });
 
-  group('after the action on a flow row', () {
+  group('the response', () {
     final c = list(
-      'sw_item:Parking brake|SET\nsw_item:Flaps|SET\nsw_item:Lights|ON\n'
-      'sw_item:Doors',
+      'sw_item:Parking brake|SET\nsw_item:Flaps|UP\nsw_item:Doors',
     );
 
-    test('the result is said, then the next item', () {
-      final p = after(c, done([0], cursor: 1), ticked: [0]);
+    test('level 4 says it for the item it was waiting on', () {
+      final p = after(c, done([0], cursor: 1), level: FoLevel.full, ticked: 0);
       expect(p.text, 'SET Flaps');
       expect(p.waitingFor, 1);
     });
 
-    test('no result gives nothing to confirm', () {
-      final p = after(c, done([3]), ticked: [3]);
+    test('below level 4 it is not said', () {
+      for (final level in [FoLevel.reader, FoLevel.assist]) {
+        final p = after(c, done([0], cursor: 1), level: level, ticked: 0);
+        expect(p.text, 'Flaps', reason: level.name);
+      }
+    });
+
+    test('an item with no result gives nothing to say', () {
+      final p = after(c, done([2]), level: FoLevel.full, ticked: 2);
       expect(p.text, 'Parking brake');
     });
+  });
 
-    test('two rows done at once are said with their results', () {
-      final p = after(c, done([0, 1], cursor: 2), ticked: [0, 1]);
-      expect(p.text, 'Parking brake, SET Flaps, SET Lights');
+  group('missed items', () {
+    final c = list(
+      'sw_item:One|ON\nsw_item:Two|ON\nsw_item:Three|ON\nsw_item:Four|ON',
+    );
+
+    test('one or two are named, more are counted', () {
+      String say(List<int> missed) =>
+          after(c, done([3]), level: FoLevel.monitor, missed: missed).text;
+      expect(say([0]), 'One missed');
+      expect(say([0, 1]), 'One missed Two missed');
+      expect(say([0, 1, 2]), '3 items missed');
     });
 
-    test('more than two are counted', () {
-      final p = after(c, done([0, 1, 2], cursor: 3), ticked: [0, 1, 2]);
-      expect(p.text, '3 done Doors');
-    });
-
-    test('a challenge row ticked by hand is not echoed', () {
-      final ch = list('sw_challenge: ON\nsw_item:Beacon|ON\nsw_item:Nav|ON');
-      final p = after(ch, done([0], cursor: 1), ticked: [0]);
-      expect(p.text, 'Nav');
-    });
-
-    test('with flows off the result is not said', () {
-      final p = after(
-        c,
-        done([0], cursor: 1),
-        ticked: [0],
-        settings: const VoiceSettings(challenges: true),
+    test('passed over means open above a ticked item', () {
+      expect(useCase.passedOver(c, done([2])), [0, 1]);
+      expect(useCase.passedOver(c, done([])), isEmpty);
+      final skipped = ChecklistProgress.marks(
+        checked: {
+          'A': {2},
+        },
+        skipped: {
+          'A': {0},
+        },
       );
-      expect(p.text, '');
+      expect(useCase.passedOver(c, skipped), [1]);
+      expect(useCase.openItems(c, skipped), [1, 3]);
+    });
+  });
+
+  group('level 1', () {
+    test('reads nothing and waits for nothing', () {
+      final p = after(list('sw_item:One|ON'), done([]), level: FoLevel.monitor);
+      expect(p.utterances, isEmpty);
+      expect(p.waitingFor, isNull);
+    });
+
+    test('does not say the checklist is complete', () {
+      final p = after(
+        list('sw_item:One|ON'),
+        done([0]),
+        level: FoLevel.monitor,
+      );
+      expect(p.utterances, isEmpty);
+    });
+  });
+
+  group('the levels', () {
+    test('off is silent', () {
+      final p = after(list('sw_item:One|ON'), done([]), level: FoLevel.off);
+      expect(p, VoicePrompt.silent);
+    });
+
+    test('auto-check: the level decides, the pilot only while it is off', () {
+      expect(FoLevel.off.autoChecks(userAuto: true), isTrue);
+      expect(FoLevel.off.autoChecks(userAuto: false), isFalse);
+      for (final level in [FoLevel.monitor, FoLevel.reader]) {
+        expect(level.autoChecks(userAuto: true), isFalse, reason: level.name);
+      }
+      for (final level in [FoLevel.assist, FoLevel.full]) {
+        expect(level.autoChecks(userAuto: false), isTrue, reason: level.name);
+      }
     });
   });
 
@@ -191,91 +234,6 @@ void main() {
         },
       );
       expect(after(c, progress).complete, isTrue);
-    });
-  });
-
-  group('auto-checked challenge rows', () {
-    final c = list(
-      '${challenge}sw_item:Beacon|ON\nsw_item:Strobes|ON\nsw_item:Nav|ON\n'
-      'sw_item:Taxi|ON\n${flow}sw_item:Flaps|SET',
-    );
-
-    test('one row is said as challenge, a pause, then the response', () {
-      final p = after(c, done([0], cursor: 1), auto: [0]);
-      expect(p.utterances.take(2), [
-        const VoiceUtterance(
-          'Beacon',
-          pauseAfter: BuildVoicePromptUseCase.challengePause,
-        ),
-        const VoiceUtterance('ON'),
-      ]);
-      expect(p.waitingFor, 1);
-      expect(p.text, 'Beacon ON Strobes');
-    });
-
-    test('two rows are both said in full', () {
-      final p = after(c, done([0, 1], cursor: 2), auto: [0, 1]);
-      expect(p.text, 'Beacon ON Strobes ON Nav');
-    });
-
-    test('three or more are counted, then the next is read', () {
-      final p = after(c, done([0, 1, 2], cursor: 3), auto: [0, 1, 2]);
-      expect(p.text, '3 verified Taxi');
-      expect(p.waitingFor, 3);
-      final four = after(c, done([0, 1, 2, 3], cursor: 4), auto: [0, 1, 2, 3]);
-      expect(four.text, '4 verified Flaps');
-      expect(four.waitingForChallenge, isFalse);
-    });
-
-    test('flow rows ticked by auto are counted as done, not verified', () {
-      final f = list(
-        'sw_item:One|ON\nsw_item:Two|ON\nsw_item:Three|ON\nsw_item:Four|ON',
-      );
-      final p = after(f, done([0, 1, 2], cursor: 3), auto: [0, 1, 2]);
-      expect(p.text, '3 done Four');
-    });
-
-    test('with challenges off nothing is said for them', () {
-      final p = after(
-        c,
-        done([0], cursor: 1),
-        auto: [0],
-        settings: const VoiceSettings(flows: true),
-      );
-      expect(p.text, '');
-      expect(p.waitingFor, isNull);
-    });
-  });
-
-  group('the settings', () {
-    test('both off is silent', () {
-      final p = after(
-        list('sw_item:One|ON'),
-        done([]),
-        settings: const VoiceSettings(),
-      );
-      expect(p, VoicePrompt.silent);
-      expect(const VoiceSettings().any, isFalse);
-    });
-
-    test('flows off: a flow row is not spoken or waited for', () {
-      final p = after(
-        list('sw_item:One|ON'),
-        done([]),
-        settings: const VoiceSettings(challenges: true),
-      );
-      expect(p.utterances, isEmpty);
-      expect(p.waitingFor, isNull);
-    });
-
-    test('challenges off: a challenge row is not spoken or waited for', () {
-      final p = after(
-        list('${challenge}sw_item:One|ON\n$flow'),
-        done([]),
-        settings: const VoiceSettings(flows: true),
-      );
-      expect(p.utterances, isEmpty);
-      expect(p.waitingFor, isNull);
     });
   });
 
