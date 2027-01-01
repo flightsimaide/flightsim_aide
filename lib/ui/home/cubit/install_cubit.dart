@@ -168,15 +168,20 @@ class InstallCubit extends Cubit<InstallState> {
 
   /// Picks a file on the device and takes the checklists in it through the
   /// same steps.
-  Future<void> chooseFile() => _chooseFrom(_library.pickImport);
+  Future<void> chooseFile() =>
+      _chooseFrom(_library.pickImport, fromPicker: true);
 
   /// As [chooseFile], with a file the in-app browser was asked to download.
   Future<void> chooseDownload(ChecklistDownload wanted) =>
       _chooseFrom(() => _library.download(wanted));
 
+  /// Takes what [read] gives through the steps. When the user picks nothing,
+  /// [before] stays as it was.
   Future<void> _chooseFrom(
-    Future<Result<List<ImportedChecklist>>> Function() read,
-  ) async {
+    Future<Result<List<ImportedChecklist>>> Function() read, {
+    bool fromPicker = false,
+    InstallState before = const InstallState(),
+  }) async {
     final listing = ++_listing;
     emit(const InstallState(step: InstallStep.loading, fromList: true));
     final picked = await read();
@@ -184,7 +189,7 @@ class InstallCubit extends Cubit<InstallState> {
     if (isClosed || listing != _listing) return;
     switch (picked) {
       case Error(error: SourceCancelled()):
-        emit(const InstallState());
+        emit(before);
       case Error(:final error):
         emit(
           InstallState(
@@ -201,6 +206,7 @@ class InstallCubit extends Cubit<InstallState> {
           step: InstallStep.pick,
           fromList: true,
           candidates: candidates,
+          fromPicker: fromPicker,
           files: {for (final f in value) f.fileName: f.text},
           picked: {if (candidates.length == 1) candidates.single.path},
         );
@@ -250,6 +256,7 @@ class InstallCubit extends Cubit<InstallState> {
         picked: state.picked,
         editing: editing,
         files: state.files,
+        fromPicker: state.fromPicker,
       );
 
   InstallState _review(List<InstallCandidate> candidates) => InstallState(
@@ -258,6 +265,7 @@ class InstallCubit extends Cubit<InstallState> {
     candidates: candidates,
     picked: state.picked,
     files: state.files,
+    fromPicker: state.fromPicker,
   );
 
   /// Goes to the step before, keeping what was answered.
@@ -270,6 +278,12 @@ class InstallCubit extends Cubit<InstallState> {
         emit(state.copyWith(step: InstallStep.manufacturer));
       case InstallStep.category when state.editing != null:
         emit(_review(state.candidates));
+      // Before the ticks, or the one file that skipped them, came the picker.
+      case InstallStep.pick:
+      case InstallStep.category when state.candidates.length == 1:
+        unawaited(
+          _chooseFrom(_library.pickImport, fromPicker: true, before: state),
+        );
       default:
         // From the review, or the first step of one pick, to the ticks.
         emit(
@@ -279,6 +293,7 @@ class InstallCubit extends Cubit<InstallState> {
             candidates: state.candidates,
             picked: state.picked,
             files: state.files,
+            fromPicker: state.fromPicker,
           ),
         );
     }
@@ -413,6 +428,7 @@ class InstallCubit extends Cubit<InstallState> {
           picked: {for (final p in picks) p.path},
           files: files,
           clashes: clashes,
+          fromPicker: from.fromPicker,
         ),
       );
       return;

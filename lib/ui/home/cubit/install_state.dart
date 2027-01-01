@@ -60,6 +60,7 @@ class InstallState extends Equatable {
     this.editing,
     this.files = const {},
     this.clashes = const [],
+    this.fromPicker = false,
     this.lists = const ManufacturerLists(),
   });
 
@@ -108,6 +109,10 @@ class InstallState extends Equatable {
   /// Whether the picks are files of the device.
   bool get fromFile => files.isNotEmpty;
 
+  /// Whether the files were chosen in the device's file picker, so that Back
+  /// can open it again.
+  final bool fromPicker;
+
   /// The manufacturers there are to choose from.
   final ManufacturerLists lists;
 
@@ -151,8 +156,9 @@ class InstallState extends Equatable {
   /// Whether there is a step before this one.
   bool get canGoBack => switch (step) {
     InstallStep.category =>
-      editing != null || (fromList && candidates.length > 1),
+      editing != null || (fromList && (candidates.length > 1 || fromPicker)),
     InstallStep.manufacturer || InstallStep.name || InstallStep.review => true,
+    InstallStep.pick => fromPicker,
     _ => false,
   };
 
@@ -197,6 +203,7 @@ class InstallState extends Equatable {
     editing: editing,
     files: files,
     clashes: clashes,
+    fromPicker: fromPicker,
     lists: lists,
   );
 
@@ -217,6 +224,7 @@ class InstallState extends Equatable {
     editing: editing,
     files: files,
     clashes: clashes,
+    fromPicker: fromPicker,
     lists: lists,
   );
 
@@ -237,6 +245,7 @@ class InstallState extends Equatable {
     editing,
     files,
     clashes,
+    fromPicker,
     lists,
   ];
 }

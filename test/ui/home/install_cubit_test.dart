@@ -358,4 +358,39 @@ void main() {
     expect(cubit.state.manufacturer, 'Cessna');
     expect(cubit.state.name, '172SP');
   });
+
+  test('Back from a picked file opens the picker again', () async {
+    const one = ImportedChecklist(fileName: 'Lancair_clist.txt', text: '');
+    library.picked = const Ok([one]);
+    final cubit = await create();
+    await cubit.chooseFile();
+    expect(cubit.state.canGoBack, isTrue);
+    final before = cubit.state;
+
+    // Leaving the picker without a file changes nothing.
+    library.picked = Error(SourceCancelled());
+    cubit.back();
+    await pumpEventQueue();
+    expect(cubit.state, before);
+
+    library.picked = const Ok([
+      one,
+      ImportedChecklist(fileName: 'Cessna_clist.txt', text: ''),
+    ]);
+    cubit.back();
+    await pumpEventQueue();
+    expect(cubit.state.step, InstallStep.pick);
+    expect(cubit.state.canGoBack, isTrue);
+  });
+
+  test('a download has no picker to go back to', () async {
+    library.picked = const Ok([
+      ImportedChecklist(fileName: 'Lancair_clist.txt', text: ''),
+    ]);
+    final cubit = await create();
+    await cubit.chooseDownload(
+      ChecklistDownload(url: Uri.parse('https://example.com/f')),
+    );
+    expect(cubit.state.canGoBack, isFalse);
+  });
 }

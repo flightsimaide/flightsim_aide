@@ -965,7 +965,7 @@ Install from simulator (D-125) lists every aircraft in the simulator that has a 
 
 Installing from the simulator (D-123): the plugin sends the aircraft's name, manufacturer and category flags from its `.acf` file (protocol section 4), and `guess_aircraft.dart` turns them into the pre-selected answers. It is the one place that guesses, so a table of known aircraft can be added there. The library is one `library.json` in the app's support directory. A box in the grid has a bin to remove its checklist; saved progress is kept.
 
-Import file (D-126) takes a `.txt` or a `.zip` through the same steps, asking before it replaces one of the same manufacturer and name.
+Import file (D-126) takes a `.txt` or a `.zip` through the same steps, asking before it replaces one of the same manufacturer and name. Back on its first step opens the file picker again.
 
 The top of an imported file, up to its first item and at most 100 lines (D-130), pre-fills the manufacturer and name, and the manufacturers can be added to in Settings (D-127).
 
