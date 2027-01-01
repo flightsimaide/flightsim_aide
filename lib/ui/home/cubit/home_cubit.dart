@@ -200,7 +200,10 @@ class HomeCubit extends Cubit<HomeState> {
     final aircraft = AircraftIdentity(
       icao: followsSim ? live.icao : entry.code,
       description: entry.title,
-      aircraftPath: entry.aircraftPath,
+      // One that belongs to no simulator aircraft keeps its own ticks.
+      aircraftPath: entry.aircraftPath.isEmpty
+          ? 'library:${entry.id}'
+          : entry.aircraftPath,
       checklistPath: followsSim ? live.checklistPath : null,
       checklistModified: entry.checklistModified,
       checklistSize: entry.checklistSize,

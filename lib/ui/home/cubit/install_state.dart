@@ -18,6 +18,9 @@ enum InstallStep {
   /// Checking how several picks will be filed.
   review,
 
+  /// Asking whether to replace installed checklists of the same name.
+  replace,
+
   /// "Use this checklist?"
   ask,
 
@@ -54,6 +57,8 @@ class InstallState extends Equatable {
     this.candidates = const [],
     this.picked = const {},
     this.editing,
+    this.files = const {},
+    this.clashes = const [],
   });
 
   /// The step shown.
@@ -95,6 +100,31 @@ class InstallState extends Equatable {
   /// The path of the pick being changed from the review, or null.
   final String? editing;
 
+  /// The text of each picked file, by candidate path; empty unless importing.
+  final Map<String, String> files;
+
+  /// Whether the picks are files of the device.
+  bool get fromFile => files.isNotEmpty;
+
+  /// The titles a replacement would overwrite.
+  final List<String> clashes;
+
+  /// The picks that would end up under one title, by path.
+  Set<String> get sameTitle {
+    final byTitle = <String, List<String>>{};
+    for (final c in chosen) {
+      byTitle
+          .putIfAbsent('${c.manufacturer} ${c.name}'.toLowerCase(), () => [])
+          .add(c.path);
+    }
+    return fromFile
+        ? {
+            for (final paths in byTitle.values)
+              if (paths.length > 1) ...paths,
+          }
+        : const {};
+  }
+
   /// The ticked candidates, in the list's order.
   List<InstallCandidate> get chosen => [
     for (final c in candidates)
@@ -111,6 +141,14 @@ class InstallState extends Equatable {
     return chosen == null || chosen.isEmpty ? otherManufacturer.trim() : chosen;
   }
 
+  /// Whether there is a step before this one.
+  bool get canGoBack => switch (step) {
+    InstallStep.category =>
+      editing != null || (fromList && candidates.length > 1),
+    InstallStep.manufacturer || InstallStep.name || InstallStep.review => true,
+    _ => false,
+  };
+
   /// Whether the step can be left.
   bool get canContinue => switch (step) {
     InstallStep.category => category != null,
@@ -119,7 +157,10 @@ class InstallState extends Equatable {
     InstallStep.name => name.trim().isNotEmpty,
     InstallStep.pick => picked.isNotEmpty,
     InstallStep.review =>
-      picked.isNotEmpty && chosen.every((c) => c.isComplete),
+      picked.isNotEmpty &&
+          chosen.every((c) => c.isComplete) &&
+          sameTitle.isEmpty,
+    InstallStep.replace => true,
     _ => false,
   };
 
@@ -147,6 +188,8 @@ class InstallState extends Equatable {
     candidates: candidates ?? this.candidates,
     picked: picked ?? this.picked,
     editing: editing,
+    files: files,
+    clashes: clashes,
   );
 
   @override
@@ -164,5 +207,7 @@ class InstallState extends Equatable {
     candidates,
     picked,
     editing,
+    files,
+    clashes,
   ];
 }

@@ -10,7 +10,9 @@ import '../../../domain/models/flight_sim/simulator.dart';
 import '../../../domain/models/library/aircraft_category.dart';
 import '../../../domain/models/library/library_entry.dart';
 import '../../../domain/use_cases/library/guess_aircraft.dart';
+import '../../../domain/use_cases/library/imported_candidate.dart';
 import '../../../domain/use_cases/library/install_candidates.dart';
+import '../../../utils/app_exception.dart';
 import '../../../utils/result.dart';
 import 'install_state.dart';
 
@@ -145,6 +147,39 @@ class InstallCubit extends Cubit<InstallState> {
     );
   }
 
+  /// Picks a file on the device and takes the checklists in it through the
+  /// same steps.
+  Future<void> chooseFile() async {
+    final listing = ++_listing;
+    emit(const InstallState(step: InstallStep.loading, fromList: true));
+    final picked = await _library.pickImport();
+    if (isClosed || listing != _listing) return;
+    switch (picked) {
+      case Error(error: SourceCancelled()):
+        emit(const InstallState());
+      case Error(:final error):
+        emit(
+          InstallState(
+            step: InstallStep.failed,
+            fromList: true,
+            error: error.message,
+          ),
+        );
+      case Ok(:final value):
+        final candidates = [for (final f in value) importedCandidate(f)];
+        final state = InstallState(
+          step: InstallStep.pick,
+          fromList: true,
+          candidates: candidates,
+          files: {for (final f in value) f.fileName: f.text},
+          picked: {if (candidates.length == 1) candidates.single.path},
+        );
+        emit(state);
+        // With one file there is nothing to tick.
+        if (candidates.length == 1) emit(_filing(candidates.single));
+    }
+  }
+
   /// Ticks or unticks the aircraft at [path].
   void toggle(String path) => emit(
     state.copyWith(
@@ -184,6 +219,7 @@ class InstallCubit extends Cubit<InstallState> {
         candidates: state.candidates,
         picked: state.picked,
         editing: editing,
+        files: state.files,
       );
 
   InstallState _review(List<InstallCandidate> candidates) => InstallState(
@@ -191,10 +227,43 @@ class InstallCubit extends Cubit<InstallState> {
     fromList: true,
     candidates: candidates,
     picked: state.picked,
+    files: state.files,
   );
+
+  /// Goes to the step before, keeping what was answered.
+  void back() {
+    if (!state.canGoBack) return;
+    switch (state.step) {
+      case InstallStep.manufacturer:
+        emit(state.copyWith(step: InstallStep.category));
+      case InstallStep.name:
+        emit(state.copyWith(step: InstallStep.manufacturer));
+      case InstallStep.category when state.editing != null:
+        emit(_review(state.candidates));
+      default:
+        // From the review, or the first step of one pick, to the ticks.
+        emit(
+          InstallState(
+            step: InstallStep.pick,
+            fromList: true,
+            candidates: state.candidates,
+            picked: state.picked,
+            files: state.files,
+          ),
+        );
+    }
+  }
 
   /// Drops the install; from a change started in the review, goes back to it.
   void cancel() {
+    if (state.step == InstallStep.replace) {
+      // Back to where a name can be changed.
+      final chosen = state.chosen;
+      emit(
+        chosen.length > 1 ? _review(state.candidates) : _filing(chosen.single),
+      );
+      return;
+    }
     if (state.editing != null) {
       emit(_review(state.candidates));
       return;
@@ -239,6 +308,8 @@ class InstallCubit extends Cubit<InstallState> {
         }
       case InstallStep.review:
         await _installPicked(state.chosen);
+      case InstallStep.replace:
+        await _installPicked(state.chosen, replace: true);
       default:
         break;
     }
@@ -278,19 +349,62 @@ class InstallCubit extends Cubit<InstallState> {
   }
 
   /// Installs [picks] one after the other; those that work stay installed.
-  Future<void> _installPicked(List<InstallCandidate> picks) async {
+  Future<void> _installPicked(
+    List<InstallCandidate> picks, {
+    bool replace = false,
+  }) async {
+    final from = state;
+    final files = from.files;
+    // By title, what an imported file would overwrite.
+    final installed = <String, LibraryEntry>{};
+    if (from.fromFile) {
+      final entries = await _library.entries();
+      if (isClosed) return;
+      for (final e in entries.valueOrNull ?? const <LibraryEntry>[]) {
+        installed[e.title.toLowerCase()] = e;
+      }
+    }
+    LibraryEntry? existing(InstallCandidate c) =>
+        installed[_title(c).toLowerCase()];
+    final clashes = [
+      for (final pick in picks)
+        if (existing(pick) != null) _title(pick),
+    ];
+    if (!replace && clashes.isNotEmpty) {
+      emit(
+        InstallState(
+          step: InstallStep.replace,
+          fromList: true,
+          // The picks as they are filed now, so that Cancel keeps it.
+          candidates: [
+            for (final c in from.candidates)
+              picks.where((p) => p.path == c.path).firstOrNull ?? c,
+          ],
+          picked: {for (final p in picks) p.path},
+          files: files,
+          clashes: clashes,
+        ),
+      );
+      return;
+    }
     emit(const InstallState(step: InstallStep.saving, fromList: true));
     final done = <LibraryEntry>[];
     final failed = <String>[];
     for (final pick in picks) {
-      final result = await _library.installListed(
-        _entry(
-          pick.aircraft,
-          name: pick.name,
-          manufacturer: pick.manufacturer,
-          category: pick.category!,
-        ),
-      );
+      final text = files[pick.path];
+      final result = text == null
+          ? await _library.installListed(
+              _entry(
+                pick.aircraft,
+                name: pick.name,
+                manufacturer: pick.manufacturer,
+                category: pick.category!,
+              ),
+            )
+          : await _library.installImported(
+              _imported(pick, replacing: existing(pick)),
+              text,
+            );
       if (isClosed) return;
       switch (result) {
         case Ok(:final value):
@@ -315,6 +429,22 @@ class InstallCubit extends Cubit<InstallState> {
         : done.where((e) => e.aircraftPath == loaded).firstOrNull;
     if (open != null) _onInstalled(open);
   }
+
+  String _title(InstallCandidate c) =>
+      c.manufacturer.isEmpty ? c.name : '${c.manufacturer} ${c.name}';
+
+  /// The entry for an imported file. One that replaces another keeps what ties
+  /// it to its simulator aircraft.
+  LibraryEntry _imported(InstallCandidate c, {LibraryEntry? replacing}) =>
+      LibraryEntry(
+        id: replacing?.id ?? 'file:${_title(c).toLowerCase()}',
+        aircraft: c.name,
+        manufacturer: c.manufacturer,
+        category: c.category!,
+        source: LibrarySource.downloaded,
+        code: replacing?.code ?? '',
+        aircraftPath: replacing?.aircraftPath ?? '',
+      );
 
   /// Replaces [entry] with the simulator's file as it is now.
   Future<void> update(LibraryEntry entry) async {

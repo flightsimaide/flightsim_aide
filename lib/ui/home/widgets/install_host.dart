@@ -54,7 +54,14 @@ class _InstallHostState extends State<InstallHost> {
       barrierDismissible: false,
       builder: (_) => BlocProvider<InstallCubit>.value(
         value: cubit,
-        child: const PopScope(canPop: false, child: _InstallDialog()),
+        child: PopScope(
+          canPop: false,
+          // The device's back button goes a step back, never out.
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) cubit.back();
+          },
+          child: const _InstallDialog(),
+        ),
       ),
     );
     _route = route;
@@ -122,12 +129,12 @@ class _InstallDialog extends StatelessWidget {
             ],
           ),
           InstallStep.loading => (
-            'Install from simulator',
+            'Opening',
             const Center(heightFactor: 1, child: CircularProgressIndicator()),
             [cancel],
           ),
           InstallStep.pick => (
-            'Install from simulator',
+            state.fromFile ? 'Import file' : 'Install from simulator',
             state.candidates.isEmpty
                 ? const Text('There is no new or changed checklist to install.')
                 : _PickList(state: state),
@@ -137,6 +144,14 @@ class _InstallDialog extends StatelessWidget {
             'Check before installing',
             _ReviewList(state: state),
             [cancel, go('Install')],
+          ),
+          InstallStep.replace => (
+            'Replace?',
+            Text(
+              'Already installed:\n${state.clashes.join('\n')}\n\n'
+              'Replace with the imported file?',
+            ),
+            [cancel, go('Replace')],
           ),
           InstallStep.category => (
             'Category',
@@ -211,6 +226,11 @@ class _InstallDialog extends StatelessWidget {
             const <Widget>[],
           ),
         };
+        final back = TextButton(
+          key: const Key('install-back'),
+          onPressed: cubit.back,
+          child: const Text('Back'),
+        );
         return AlertDialog(
           key: const Key('install-dialog'),
           scrollable: true,
@@ -227,7 +247,7 @@ class _InstallDialog extends StatelessWidget {
             width: 400,
             child: content,
           ),
-          actions: actions,
+          actions: [if (state.canGoBack) back, ...actions],
         );
       },
     );
@@ -290,18 +310,22 @@ class _ReviewList extends StatelessWidget {
             key: Key('install-review-${candidate.path}'),
             contentPadding: EdgeInsets.zero,
             title: Text(
-              [
-                candidate.manufacturer,
-                candidate.name,
-              ].where((part) => part.isNotEmpty).join(' '),
+              candidate.name.isEmpty
+                  ? candidate.aircraft.description
+                  : [
+                      candidate.manufacturer,
+                      candidate.name,
+                    ].where((part) => part.isNotEmpty).join(' '),
             ),
             subtitle: Text(
-              candidate.isComplete
+              state.sameTitle.contains(candidate.path)
+                  ? 'Same name as another one here'
+                  : candidate.isComplete
                   ? [
                       candidate.category!.label,
                       if (candidate.update) 'Update',
                     ].join(', ')
-                  : 'Tap to choose the category and manufacturer',
+                  : 'Tap to choose the category, manufacturer and name',
             ),
             trailing: const Icon(Icons.edit_outlined),
             onTap: () => cubit.edit(candidate.path),

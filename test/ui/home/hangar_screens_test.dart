@@ -92,8 +92,8 @@ void main() {
       isFalse,
       reason: 'no simulator connected',
     );
-    await _tap(tester, _key('library-add-file'));
-    expect(find.text('Import file is not built yet.'), findsOneWidget);
+    await _tap(tester, _key('library-add-web'));
+    expect(find.text('Get checklists is not built yet.'), findsOneWidget);
   });
 
   testWidgets('a star makes a favorite; the tab stays where it is', (

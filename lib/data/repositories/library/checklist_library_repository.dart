@@ -1,5 +1,7 @@
 import '../../../domain/models/aircraft/aircraft_identity.dart';
+import '../../../domain/models/library/imported_checklist.dart';
 import '../../../domain/models/library/library_entry.dart';
+import '../../../utils/app_exception.dart';
 import '../../../utils/result.dart';
 
 /// The checklists installed on this device (D-120).
@@ -22,6 +24,13 @@ abstract class ChecklistLibraryRepository {
   /// As [install], taking the text of the aircraft at the entry's path, which
   /// need not be loaded. It is one [simulatorAircraft] returned.
   Future<Result<LibraryEntry>> installListed(LibraryEntry entry);
+
+  /// Lets the user pick a file on the device and gives the checklists in it:
+  /// at least one. [SourceCancelled] when none was picked.
+  Future<Result<List<ImportedChecklist>>> pickImport();
+
+  /// As [install], with the text of a picked file.
+  Future<Result<LibraryEntry>> installImported(LibraryEntry entry, String text);
 
   /// Marks the entry called [id] as a favorite or not.
   Future<Result<void>> setFavorite(String id, bool favorite);

@@ -1,10 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flightsim_aide/data/repositories/library/checklist_library_repository_impl.dart';
 import 'package:flightsim_aide/data/services/checklist/aircraft_catalog_service.dart';
 import 'package:flightsim_aide/data/services/checklist/checklist_source_service.dart';
 import 'package:flightsim_aide/data/services/checklist/model/raw_checklist_document.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_aircraft_info.dart';
+import 'package:flightsim_aide/data/services/local/checklist_file_service.dart';
 import 'package:flightsim_aide/data/services/local/library_storage_service.dart';
 import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
 import 'package:flightsim_aide/utils/app_exception.dart';
@@ -23,6 +26,13 @@ class _Source implements ChecklistSourceService {
 
   @override
   Future<Result<RawChecklistDocument>> load() async => result;
+}
+
+class _Picker implements ChecklistFileService {
+  Result<PickedFile> result = Error(SourceCancelled());
+
+  @override
+  Future<Result<PickedFile>> pick() async => result;
 }
 
 class _Catalog implements AircraftCatalogService {
@@ -139,5 +149,26 @@ void main() {
   test('without a catalog nothing is listed', () async {
     expect((await create().simulatorAircraft()).isOk, isFalse);
     expect((await create().installListed(fakeJet)).isOk, isFalse);
+  });
+  test('a picked file is read, checked and installed', () async {
+    final picker = _Picker();
+    final repository = ChecklistLibraryRepositoryImpl(
+      storage: storage,
+      simulator: source,
+      picker: picker,
+    );
+    expect((await repository.pickImport()).errorOrNull, isA<SourceCancelled>());
+    PickedFile file(String text) =>
+        (name: 'jet.txt', bytes: Uint8List.fromList(utf8.encode(text)));
+    picker.result = Ok(file('nothing here'));
+    expect((await repository.pickImport()).errorOrNull, isA<ParseFailure>());
+    picker.result = Ok(file(_file));
+    final found = (await repository.pickImport()).valueOrNull!.single;
+    expect(found.fileName, 'jet.txt');
+    expect(
+      (await repository.installImported(fakeKit, found.text)).isOk,
+      isTrue,
+    );
+    expect((await repository.text(fakeKit.id)).valueOrNull, _file);
   });
 }

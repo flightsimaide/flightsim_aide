@@ -15,14 +15,18 @@ enum AircraftCategory {
 
   /// X-Plane's `is_general_aviation`, business jets included.
   generalAviation('General Aviation', [
+    'Beechcraft',
     'Bombardier',
+    'Cessna',
     'Cirrus',
     'Daher',
     'Dassault Aviation',
+    'De Havilland',
     'Diamond Aircraft',
     'Embraer',
     'Gulfstream',
     'Honda Aircraft',
+    'Mooney',
     'Pilatus',
     'Piper',
     'Tecnam',

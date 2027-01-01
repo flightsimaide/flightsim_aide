@@ -8,6 +8,7 @@ import '../data/repositories/library/checklist_library_repository_impl.dart';
 import '../data/repositories/settings/settings_repository.dart';
 import '../data/repositories/voice/voice_repository.dart';
 import '../data/repositories/voice/voice_repository_impl.dart';
+import '../data/services/local/checklist_file_service.dart';
 import '../data/services/local/library_storage_service.dart';
 import '../data/services/local/progress_storage_service.dart';
 import '../data/services/voice/flutter_tts_speech_output_service.dart';
@@ -49,6 +50,7 @@ List<RepositoryProvider<dynamic>> productionProviders({
         storage: FileLibraryStorageService.inApplicationSupport(),
         simulator: link.source,
         catalog: link.catalog,
+        picker: DeviceChecklistFileService(),
       ),
     ),
     RepositoryProvider<VoiceRepository>(

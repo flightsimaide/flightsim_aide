@@ -503,6 +503,7 @@ Future<void> showAddSheet(BuildContext context) async {
             key: const Key('library-add-file'),
             leading: const Icon(Icons.file_open_outlined),
             title: const Text('Import file'),
+            enabled: install != null,
             onTap: () => Navigator.of(context).pop('file'),
           ),
         ],
@@ -516,7 +517,7 @@ Future<void> showAddSheet(BuildContext context) async {
     case 'web':
       _notBuilt(context, 'Get checklists');
     case 'file':
-      _notBuilt(context, 'Import file');
+      await install?.chooseFile();
   }
 }
 

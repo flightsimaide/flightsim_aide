@@ -10,6 +10,7 @@ import 'package:flightsim_aide/data/services/checklist/model/raw_checklist_docum
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
 import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
+import 'package:flightsim_aide/domain/models/library/imported_checklist.dart';
 import 'package:flightsim_aide/routing/router.dart';
 import 'package:flightsim_aide/utils/app_exception.dart';
 import 'package:flightsim_aide/utils/result.dart';
@@ -249,6 +250,28 @@ void main() {
     await tap(tester, 'install-continue');
     expect(dialog, findsNothing);
     expect(library.installed.map((e) => e.id), ['jet.acf', 'a.acf', 'b.acf']);
+    await finish(tester);
+  });
+  testWidgets('Import file goes through the steps and opens it', (
+    tester,
+  ) async {
+    library.picked = const Ok([
+      ImportedChecklist(fileName: 'Lancair_Legacy_clist.txt', text: ''),
+    ]);
+    await pump(tester);
+    await tester.pumpAndSettle();
+    // The acknowledgment asked without a simulator is not under test here.
+    await connect(tester);
+    await tap(tester, 'install-no');
+    await tap(tester, 'hangar-add');
+    await tap(tester, 'library-add-file');
+    await tap(tester, 'install-category-experimental');
+    await tap(tester, 'install-continue');
+    await tap(tester, 'install-continue');
+    await tap(tester, 'install-continue');
+    expect(dialog, findsNothing);
+    expect(library.installed.single.title, 'Lancair Legacy');
+    expect(checklists.current, isNotNull);
     await finish(tester);
   });
 }

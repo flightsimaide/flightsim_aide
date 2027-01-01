@@ -2,6 +2,7 @@ import 'package:flightsim_aide/data/repositories/flight_sim/flight_sim_repositor
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
 import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
+import 'package:flightsim_aide/domain/models/library/imported_checklist.dart';
 import 'package:flightsim_aide/domain/models/library/library_entry.dart';
 import 'package:flightsim_aide/ui/home/cubit/install_cubit.dart';
 import 'package:flightsim_aide/ui/home/cubit/install_state.dart';
@@ -207,6 +208,134 @@ void main() {
       await cubit.chooseFromSimulator();
       expect(cubit.state.step, InstallStep.failed);
       expect(cubit.state.error, contains('Update'));
+    });
+  });
+  group('back', () {
+    test('goes a step back and keeps the answers', () async {
+      final cubit = await create();
+      await connect('a.acf');
+      cubit.accept();
+      expect(cubit.state.canGoBack, isFalse, reason: 'the first step');
+      cubit.setCategory(AircraftCategory.experimental);
+      await cubit.next();
+      cubit.setManufacturer('Lancair');
+      await cubit.next();
+      cubit.back();
+      expect(cubit.state.step, InstallStep.manufacturer);
+      expect(cubit.state.manufacturer, 'Lancair');
+      cubit.back();
+      expect(cubit.state.step, InstallStep.category);
+      expect(cubit.state.category, AircraftCategory.experimental);
+    });
+
+    test('from the review and from one pick, to the ticks', () async {
+      library.picked = const Ok([
+        ImportedChecklist(fileName: 'a.txt', text: ''),
+        ImportedChecklist(fileName: 'b.txt', text: ''),
+      ]);
+      final cubit = await create();
+      await cubit.chooseFile();
+      cubit.pickAll();
+      await cubit.next();
+      cubit.edit('a.txt');
+      cubit.back();
+      expect(cubit.state.step, InstallStep.review);
+      cubit.back();
+      expect(cubit.state.step, InstallStep.pick);
+      expect(cubit.state.picked, {'a.txt', 'b.txt'});
+      cubit.toggle('b.txt');
+      await cubit.next();
+      cubit.back();
+      expect(cubit.state.step, InstallStep.pick);
+    });
+  });
+
+  group('from a file', () {
+    ImportedChecklist file(String name) =>
+        ImportedChecklist(fileName: name, text: 'text of $name');
+
+    Future<InstallCubit> open(List<ImportedChecklist> files) async {
+      library.picked = Ok(files);
+      final cubit = await create();
+      await cubit.chooseFile();
+      return cubit;
+    }
+
+    /// Answers the three steps, choosing what was not guessed.
+    Future<void> file3(InstallCubit cubit, String maker) async {
+      cubit.setCategory(AircraftCategory.experimental);
+      await cubit.next();
+      cubit.setManufacturer(maker);
+      await cubit.next();
+      await cubit.next();
+    }
+
+    test('nothing picked says nothing', () async {
+      final cubit = await create();
+      await cubit.chooseFile();
+      expect(cubit.state.step, InstallStep.none);
+    });
+
+    test('a file with no checklist says why', () async {
+      library.picked = Error(ParseFailure('No checklist found'));
+      final cubit = await create();
+      await cubit.chooseFile();
+      expect(cubit.state.step, InstallStep.failed);
+      expect(cubit.state.error, 'No checklist found');
+    });
+
+    test('one file goes straight to the steps and is opened', () async {
+      final cubit = await open([file('Legacy_clist.txt')]);
+      expect(cubit.state.step, InstallStep.category);
+      await file3(cubit, 'Lancair');
+      expect(cubit.state.step, InstallStep.none);
+      final entry = library.installed.single;
+      expect(entry.title, 'Lancair Legacy');
+      expect(entry.source, LibrarySource.downloaded);
+      expect(entry.aircraftPath, isEmpty);
+      expect(library.imported[entry.id], 'text of Legacy_clist.txt');
+      expect(installed.single, entry);
+    });
+
+    test('an installed one of the same name is asked about', () async {
+      library.installed.add(fakeJet);
+      final cubit = await open([file('Challenger 650.txt')]);
+      await file3(cubit, 'Bombardier');
+      expect(cubit.state.step, InstallStep.replace);
+      expect(cubit.state.clashes, ['Bombardier Challenger 650']);
+      cubit.cancel();
+      expect(cubit.state.step, InstallStep.category);
+      expect(library.installed, [fakeJet]);
+      await file3(cubit, 'Bombardier');
+      await cubit.next();
+      final entry = library.installed.single;
+      expect(entry.id, fakeJet.id);
+      expect(entry.aircraftPath, fakeJet.aircraftPath);
+      expect(entry.source, LibrarySource.downloaded);
+    });
+
+    test('several are ticked and reviewed, and names must differ', () async {
+      final cubit = await open([file('a/Legacy.txt'), file('b/Legacy.txt')]);
+      expect(cubit.state.step, InstallStep.pick);
+      cubit.pickAll();
+      await cubit.next();
+      for (final path in ['a/Legacy.txt', 'b/Legacy.txt']) {
+        cubit.edit(path);
+        await file3(cubit, 'Lancair');
+      }
+      expect(cubit.state.sameTitle, {'a/Legacy.txt', 'b/Legacy.txt'});
+      expect(cubit.state.canContinue, isFalse);
+      cubit.edit('b/Legacy.txt');
+      await cubit.next();
+      await cubit.next();
+      cubit.setName('Legacy FG');
+      await cubit.next();
+      await cubit.next();
+      expect(cubit.state.step, InstallStep.none);
+      expect(library.installed.map((e) => e.title), [
+        'Lancair Legacy',
+        'Lancair Legacy FG',
+      ]);
     });
   });
 }

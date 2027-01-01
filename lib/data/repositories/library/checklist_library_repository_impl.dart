@@ -3,12 +3,15 @@ import 'dart:convert';
 
 import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/library/aircraft_category.dart';
+import '../../../domain/models/library/imported_checklist.dart';
 import '../../../domain/models/library/library_entry.dart';
 import '../../../utils/app_exception.dart';
 import '../../../utils/result.dart';
 import '../../parsers/aircraft_workflow_parser.dart';
+import '../../parsers/checklist_archive.dart';
 import '../../services/checklist/aircraft_catalog_service.dart';
 import '../../services/checklist/checklist_source_service.dart';
+import '../../services/local/checklist_file_service.dart';
 import '../../services/local/library_storage_service.dart';
 import '../flight_sim/aircraft_identity_mapper.dart';
 import 'checklist_library_repository.dart';
@@ -24,12 +27,14 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
     required this._storage,
     required this._simulator,
     this._catalog,
+    this._picker,
     this._parser = const AircraftWorkflowParser(),
   });
 
   final LibraryStorageService _storage;
   final ChecklistSourceService _simulator;
   final AircraftCatalogService? _catalog;
+  final ChecklistFileService? _picker;
   final AircraftWorkflowParser _parser;
   final _changes = StreamController<void>.broadcast();
   Map<String, _Stored>? _entries;
@@ -80,6 +85,37 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
     if (catalog == null) return Error(PluginNotDetected());
     return _store(entry, () => catalog.checklist(entry.aircraftPath));
   }
+
+  @override
+  Future<Result<List<ImportedChecklist>>> pickImport() async {
+    final picker = _picker;
+    if (picker == null) {
+      return Error(SourceReadFailure('Files cannot be picked here'));
+    }
+    try {
+      switch (await picker.pick()) {
+        case Error(:final error):
+          return Error(error);
+        case Ok(:final value):
+          final found = [
+            for (final file in textFilesIn(value.name, value.bytes))
+              if (_parser.parse(file.text).checklists.isNotEmpty) file,
+          ];
+          if (found.isEmpty) {
+            return Error(ParseFailure('No checklist found in ${value.name}'));
+          }
+          return Ok(found);
+      }
+    } on Object catch (e) {
+      return Error(SourceReadFailure('Could not read the file: $e'));
+    }
+  }
+
+  @override
+  Future<Result<LibraryEntry>> installImported(
+    LibraryEntry entry,
+    String text,
+  ) => _store(entry, () async => Ok(text));
 
   Future<Result<LibraryEntry>> _store(
     LibraryEntry entry,
