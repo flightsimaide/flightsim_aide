@@ -1,5 +1,6 @@
 import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/library/aircraft_category.dart';
+import '../../../domain/models/library/checklist_download.dart';
 import '../../../domain/models/library/imported_checklist.dart';
 import '../../../domain/models/library/library_entry.dart';
 import '../../../domain/models/library/manufacturer_lists.dart';
@@ -31,7 +32,10 @@ abstract class ChecklistLibraryRepository {
   /// at least one. [SourceCancelled] when none was picked.
   Future<Result<List<ImportedChecklist>>> pickImport();
 
-  /// As [install], with the text of a picked file.
+  /// As [pickImport], with a file the in-app browser was asked to download.
+  Future<Result<List<ImportedChecklist>>> download(ChecklistDownload wanted);
+
+  /// As [install], with the text of a picked or downloaded file.
   Future<Result<LibraryEntry>> installImported(LibraryEntry entry, String text);
 
   /// The manufacturers to choose from.

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/library/aircraft_category.dart';
+import '../../../domain/models/library/checklist_download.dart';
 import '../../../domain/models/library/imported_checklist.dart';
 import '../../../domain/models/library/library_entry.dart';
 import '../../../domain/models/library/manufacturer_lists.dart';
@@ -11,6 +13,7 @@ import '../../../utils/result.dart';
 import '../../parsers/aircraft_workflow_parser.dart';
 import '../../parsers/checklist_archive.dart';
 import '../../services/checklist/aircraft_catalog_service.dart';
+import '../../services/checklist/checklist_download_service.dart';
 import '../../services/checklist/checklist_source_service.dart';
 import '../../services/local/checklist_file_service.dart';
 import '../../services/local/library_storage_service.dart';
@@ -29,6 +32,7 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
     required this._simulator,
     this._catalog,
     this._picker,
+    this._downloader,
     this._parser = const AircraftWorkflowParser(),
   });
 
@@ -36,6 +40,7 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
   final ChecklistSourceService _simulator;
   final AircraftCatalogService? _catalog;
   final ChecklistFileService? _picker;
+  final ChecklistDownloadService? _downloader;
   final AircraftWorkflowParser _parser;
   final _changes = StreamController<void>.broadcast();
   Map<String, _Stored>? _entries;
@@ -99,18 +104,58 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
         case Error(:final error):
           return Error(error);
         case Ok(:final value):
-          final found = [
-            for (final file in textFilesIn(value.name, value.bytes))
-              if (_parser.parse(file.text).checklists.isNotEmpty) file,
-          ];
-          if (found.isEmpty) {
-            return Error(ParseFailure('No checklist found in ${value.name}'));
-          }
-          return Ok(found);
+          return _checklistsIn(value.name, value.bytes);
       }
     } on Object catch (e) {
       return Error(SourceReadFailure('Could not read the file: $e'));
     }
+  }
+
+  @override
+  Future<Result<List<ImportedChecklist>>> download(
+    ChecklistDownload wanted,
+  ) async {
+    final downloader = _downloader;
+    if (downloader == null) {
+      return Error(SourceReadFailure('Files cannot be downloaded here'));
+    }
+    try {
+      switch (await downloader.fetch(wanted.url, userAgent: wanted.userAgent)) {
+        case Error(:final error):
+          return Error(error);
+        case Ok(:final value):
+          final name = [
+            wanted.suggestedName,
+            value.name,
+            // Says nothing about the aircraft, so the page's title will.
+            'clist.txt',
+          ].firstWhere((n) => n.isNotEmpty);
+          return _checklistsIn(name, value.bytes, title: wanted.pageTitle);
+      }
+    } on Object catch (e) {
+      return Error(SourceReadFailure('The download failed: $e'));
+    }
+  }
+
+  /// The checklist files in the file called [name]: at least one.
+  Result<List<ImportedChecklist>> _checklistsIn(
+    String name,
+    Uint8List bytes, {
+    String title = '',
+  }) {
+    final found = [
+      for (final file in textFilesIn(name, bytes))
+        if (_parser.parse(file.text).checklists.isNotEmpty)
+          ImportedChecklist(
+            fileName: file.fileName,
+            text: file.text,
+            title: title,
+          ),
+    ];
+    if (found.isEmpty) {
+      return Error(ParseFailure('No checklist found in $name'));
+    }
+    return Ok(found);
   }
 
   @override

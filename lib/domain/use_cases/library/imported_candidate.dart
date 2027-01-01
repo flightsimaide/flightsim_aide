@@ -2,7 +2,6 @@ import '../../models/aircraft/aircraft_identity.dart';
 import '../../models/library/imported_checklist.dart';
 import '../../models/library/manufacturer_lists.dart';
 import 'checklist_header.dart';
-import 'guess_aircraft.dart';
 import 'install_candidates.dart';
 
 /// The aircraft name a checklist file's name suggests, such as `Cessna 172SP`
@@ -20,31 +19,59 @@ String nameFromFile(String fileName) {
   return clean(parts[parts.length - 2]);
 }
 
-/// [file] as something to file in the library, from the comments at its top
-/// and then from its name. What neither says is left for the user. It belongs
-/// to no simulator aircraft; [InstallCandidate.path] only tells the picks
-/// apart.
+/// The aircraft name a download page's title suggests: the title without the
+/// site's and the section's names at its end.
+String nameFromTitle(String title) => title
+    .split(RegExp(r'\s+[-|–]\s+'))
+    .takeWhile(
+      (part) => !RegExp(
+        r'x-?plane\.org|xchecklist',
+        caseSensitive: false,
+      ).hasMatch(part),
+    )
+    .join(' - ')
+    .trim();
+
+/// [file] as something to file in the library. The maker is looked for in the
+/// comments at its top, its name, the title of the page it was downloaded from
+/// and then its headings and text lines; the first that names one also names
+/// the aircraft. What none says is left for the user. It belongs to no
+/// simulator aircraft; [InstallCandidate.path] only tells the picks apart.
 InstallCandidate importedCandidate(
   ImportedChecklist file, [
   ManufacturerLists lists = const ManufacturerLists(),
 ]) {
-  final aircraft = AircraftIdentity(
-    icao: '',
-    description: file.fileName,
-    aircraftPath: file.fileName,
-    name: nameFromFile(file.fileName),
-  );
-  final guess = guessAircraft(aircraft, lists);
-  final header = readChecklistHeader(file.text, lists);
-  final manufacturer = header.manufacturer.isNotEmpty
-      ? header.manufacturer
-      : guess.manufacturer;
-  // With no name in the file's name, nothing is guessed from it.
-  final fromName = aircraft.name.isEmpty ? '' : guess.name;
+  final fromFile = nameFromFile(file.fileName);
+  final fromTitle = nameFromTitle(file.title);
+  final comments = readChecklistHeader(file.text, lists);
+  // Read one at a time: a later source is only needed when none before spoke.
+  final sources = <ChecklistHeader Function()>[
+    () => comments,
+    () => findMaker([fromFile], lists),
+    () => findMaker([fromTitle], lists),
+    () => readChecklistText(file.text, lists),
+  ];
+  final found = sources
+      .map((read) => read())
+      .firstWhere(
+        (header) => header.manufacturer.isNotEmpty,
+        orElse: ChecklistHeader.new,
+      );
+  final name = [
+    found.name,
+    comments.name,
+    fromFile,
+    fromTitle,
+  ].firstWhere((n) => n.isNotEmpty, orElse: () => '');
   return InstallCandidate(
-    aircraft: aircraft,
-    category: lists.onlyCategoryOf(manufacturer),
-    manufacturer: manufacturer,
-    name: header.name.isNotEmpty ? header.name : fromName,
+    aircraft: AircraftIdentity(
+      icao: '',
+      description: file.fileName,
+      aircraftPath: file.fileName,
+      name: fromFile.isNotEmpty ? fromFile : fromTitle,
+    ),
+    category: lists.onlyCategoryOf(found.manufacturer),
+    manufacturer: found.manufacturer,
+    name: name,
   );
 }

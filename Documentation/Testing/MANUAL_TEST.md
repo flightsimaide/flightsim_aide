@@ -659,3 +659,15 @@ Needs plugin 0.23.0.
 5. Edit the aircraft's checklist file and connect. Expected: "Different checklist available"; nothing changes until Update.
 
 Result: NOT RUN.
+
+## Get checklists (D-129)
+
+Android or iOS, with an x-plane.org account.
+
+1. Home, Add checklist, Get checklists. Expected: the XChecklist downloads of x-plane.org, after the site's own check.
+2. Log in and download a checklist. Expected: the browser closes and the category step comes up, pre-filled where the file or the page names the aircraft. Continue to the end. Expected: the checklist is open.
+3. Restart the app and open Get checklists. Expected: still logged in.
+4. Back button. Expected: a page back, and out of the browser from the first page.
+5. Download something that is not a checklist. Expected: a message that says why.
+
+Result: NOT RUN.

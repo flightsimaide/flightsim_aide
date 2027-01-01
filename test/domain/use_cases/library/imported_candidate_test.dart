@@ -29,4 +29,50 @@ void main() {
     expect(c.name, isEmpty);
     expect(c.manufacturer, isEmpty);
   });
+
+  test('the page a file came from names it when the file does not', () {
+    expect(
+      nameFromTitle('Cessna 172 SP - XChecklist - X-Plane.Org Forum'),
+      'Cessna 172 SP',
+    );
+    expect(nameFromTitle('Downloads | X-Plane.Org'), 'Downloads');
+    expect(
+      importedCandidate(
+        const ImportedChecklist(
+          fileName: 'Legacy_clist.txt',
+          text: '',
+          title: 'Another name - X-Plane.Org',
+        ),
+      ).name,
+      'Legacy',
+    );
+  });
+
+  test('text lines above the first item name the aircraft', () {
+    final candidate = importedCandidate(
+      const ImportedChecklist(
+        fileName: 'Phenom300_clist.txt',
+        text:
+            '\uFEFF# Colors table:\n'
+            'sw_checklist: CHECKLIST  - v1.2:Initial\n'
+            'sw_itemvoid_c:\\white\\    For the Embraer Phenom 300\n'
+            'sw_itemvoid_c:\\white\\                 (by Aerobask)\n',
+      ),
+    );
+    expect((candidate.manufacturer, candidate.name), ('Embraer', 'Phenom 300'));
+    // Embraer is in two categories, so the user picks.
+    expect(candidate.category, isNull);
+  });
+
+  test('nothing is read from the first item on, or past line 100', () {
+    for (final above in ['sw_item:Battery|ON\n', '\n' * 100]) {
+      final candidate = importedCandidate(
+        ImportedChecklist(
+          fileName: 'clist.txt',
+          text: 'sw_checklist:A\n${above}sw_itemvoid:Cessna 172\n',
+        ),
+      );
+      expect(candidate.manufacturer, '');
+    }
+  });
 }

@@ -23,6 +23,9 @@ abstract final class Routes {
   static String manufacturerPath(String category, String manufacturer) =>
       '/hangar/$category/${Uri.encodeComponent(manufacturer)}';
 
+  /// The in-app browser that gets checklists.
+  static const getChecklists = '/get-checklists';
+
   /// Checklist list screen.
   static const list = '/checklists';
 

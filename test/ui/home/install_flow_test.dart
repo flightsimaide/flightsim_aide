@@ -286,4 +286,52 @@ void main() {
     expect(checklists.current, isNotNull);
     await finish(tester);
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets(
+      'Get checklists is offered on ${platform.name} only with a browser',
+      (tester) async {
+        await pump(tester);
+        await connect(tester);
+        await tap(tester, 'install-no');
+        await tap(tester, 'hangar-add');
+        final android = platform == TargetPlatform.android;
+        expect(
+          tester
+              .widget<ListTile>(find.byKey(const Key('library-add-web')))
+              .enabled,
+          android,
+        );
+        expect(
+          find.text('Not on this device: use Import file'),
+          android ? findsNothing : findsOneWidget,
+        );
+        await finish(tester);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+
+  testWidgets('a manufacturer that is not listed is added in its own dialog', (
+    tester,
+  ) async {
+    await pump(tester);
+    await connect(tester);
+    await tap(tester, 'install-yes');
+    await tap(tester, 'install-category-other');
+    await tap(tester, 'install-continue');
+    expect(find.byKey(const Key('install-other')), findsNothing);
+    await tap(tester, 'install-manufacturer-add');
+    await tester.enterText(
+      find.byKey(const Key('install-other')),
+      'Homebuilt Co',
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'install-other-add');
+    expect(find.text('Homebuilt Co'), findsOneWidget);
+    await tap(tester, 'install-continue');
+    await tap(tester, 'install-continue');
+    expect(library.installed.single.manufacturer, 'Homebuilt Co');
+    await finish(tester);
+  });
 }

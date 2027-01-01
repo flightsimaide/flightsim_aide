@@ -4,12 +4,14 @@ import 'dart:typed_data';
 
 import 'package:flightsim_aide/data/repositories/library/checklist_library_repository_impl.dart';
 import 'package:flightsim_aide/data/services/checklist/aircraft_catalog_service.dart';
+import 'package:flightsim_aide/data/services/checklist/checklist_download_service.dart';
 import 'package:flightsim_aide/data/services/checklist/checklist_source_service.dart';
 import 'package:flightsim_aide/data/services/checklist/model/raw_checklist_document.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_aircraft_info.dart';
 import 'package:flightsim_aide/data/services/local/checklist_file_service.dart';
 import 'package:flightsim_aide/data/services/local/library_storage_service.dart';
 import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
+import 'package:flightsim_aide/domain/models/library/checklist_download.dart';
 import 'package:flightsim_aide/utils/app_exception.dart';
 import 'package:flightsim_aide/utils/result.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +35,17 @@ class _Picker implements ChecklistFileService {
 
   @override
   Future<Result<PickedFile>> pick() async => result;
+}
+
+class _Downloader implements ChecklistDownloadService {
+  Result<DownloadedFile> result = Error(SourceReadFailure('no'));
+  String? agent;
+
+  @override
+  Future<Result<DownloadedFile>> fetch(Uri url, {String userAgent = ''}) async {
+    agent = userAgent;
+    return result;
+  }
 }
 
 class _Catalog implements AircraftCatalogService {
@@ -199,5 +212,39 @@ void main() {
     await second.removeManufacturer('SONEX');
     expect((await second.manufacturers()).valueOrNull!.listed('SONEX'), isNull);
     expect((await second.entries()).valueOrNull!.single.manufacturer, 'SONEX');
+  });
+
+  test('a download is read like a picked file, and keeps its page', () async {
+    final downloader = _Downloader();
+    final repository = ChecklistLibraryRepositoryImpl(
+      storage: storage,
+      simulator: source,
+      downloader: downloader,
+    );
+    final wanted = ChecklistDownload(
+      url: Uri.parse('https://example.com/index.php?do=download'),
+      userAgent: 'Browser',
+      pageTitle: 'Some page',
+    );
+    expect((await repository.download(wanted)).errorOrNull?.message, 'no');
+
+    downloader.result = Ok((
+      name: '',
+      bytes: Uint8List.fromList(utf8.encode(_file)),
+    ));
+    final found = (await repository.download(wanted)).valueOrNull!.single;
+    expect(
+      (found.fileName, found.title, downloader.agent),
+      ('clist.txt', 'Some page', 'Browser'),
+    );
+
+    downloader.result = Ok((
+      name: 'page.txt',
+      bytes: Uint8List.fromList(utf8.encode('hello')),
+    ));
+    expect(
+      (await repository.download(wanted)).errorOrNull,
+      isA<ParseFailure>(),
+    );
   });
 }

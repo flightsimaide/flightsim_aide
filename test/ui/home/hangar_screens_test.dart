@@ -92,8 +92,11 @@ void main() {
       isFalse,
       reason: 'no simulator connected',
     );
-    await _tap(tester, _key('library-add-web'));
-    expect(find.text('Get checklists is not built yet.'), findsOneWidget);
+    expect(
+      tester.widget<ListTile>(_key('library-add-web')).enabled,
+      isFalse,
+      reason: 'nothing here can install',
+    );
   });
 
   testWidgets('a star makes a favorite; the tab stays where it is', (

@@ -36,9 +36,9 @@ void main() {
     );
   });
 
-  test('only comments above the first checklist are read', () {
+  test('only comments above the first item are read', () {
     expect(
-      _read('sw_define_colour:red:1,0,0\nsw_checklist:A\n# Cessna 172'),
+      _read('sw_checklist:A\nsw_item:Battery|ON\n# Cessna 172'),
       const ChecklistHeader(),
     );
     expect(_read('####\n# PREFLIGHT\n'), const ChecklistHeader());

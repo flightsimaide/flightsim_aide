@@ -187,19 +187,19 @@ class _InstallDialog extends StatelessWidget {
                 children: [
                   for (final name in state.manufacturers)
                     RadioListTile(value: name, title: Text(name), dense: true),
-                  const RadioListTile(
-                    key: Key('install-manufacturer-other'),
-                    value: '',
-                    title: Text('Other'),
-                    dense: true,
-                  ),
-                  TextFormField(
-                    key: const Key('install-other'),
-                    initialValue: state.otherManufacturer,
-                    onChanged: cubit.setOtherManufacturer,
-                    decoration: const InputDecoration(
-                      labelText: 'Other manufacturer',
+                  // The one typed in, which no list has yet.
+                  if (state.otherManufacturer.trim().isNotEmpty)
+                    RadioListTile(
+                      value: '',
+                      title: Text(state.otherManufacturer.trim()),
+                      dense: true,
                     ),
+                  ListTile(
+                    key: const Key('install-manufacturer-add'),
+                    leading: const Icon(Icons.add),
+                    title: const Text('Add manufacturer'),
+                    dense: true,
+                    onTap: () => _addManufacturer(context, cubit),
                   ),
                 ],
               ),
@@ -333,4 +333,62 @@ class _ReviewList extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Asks for a manufacturer that is not in the list and chooses it.
+Future<void> _addManufacturer(BuildContext context, InstallCubit cubit) async {
+  final typed = await showDialog<String>(
+    context: context,
+    builder: (_) => const _AddManufacturerDialog(),
+  );
+  final name = typed?.trim() ?? '';
+  if (name.isEmpty || cubit.isClosed) return;
+  // One that is listed already is chosen as it is spelled there.
+  final listed = cubit.state.manufacturers
+      .where((m) => m.toLowerCase() == name.toLowerCase())
+      .firstOrNull;
+  if (listed != null) {
+    cubit.setManufacturer(listed);
+  } else {
+    cubit.setOtherManufacturer(name);
+  }
+}
+
+class _AddManufacturerDialog extends StatefulWidget {
+  const _AddManufacturerDialog();
+
+  @override
+  State<_AddManufacturerDialog> createState() => _AddManufacturerDialogState();
+}
+
+class _AddManufacturerDialogState extends State<_AddManufacturerDialog> {
+  var _name = '';
+
+  void _add() {
+    if (_name.trim().isNotEmpty) Navigator.of(context).pop(_name);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Add manufacturer'),
+    content: TextField(
+      key: const Key('install-other'),
+      autofocus: true,
+      textCapitalization: TextCapitalization.words,
+      onChanged: (value) => setState(() => _name = value),
+      onSubmitted: (_) => _add(),
+      decoration: const InputDecoration(labelText: 'Manufacturer'),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const Key('install-other-add'),
+        onPressed: _name.trim().isEmpty ? null : _add,
+        child: const Text('Add'),
+      ),
+    ],
+  );
 }

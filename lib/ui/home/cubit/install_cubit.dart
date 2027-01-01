@@ -8,6 +8,8 @@ import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/flight_sim/connection_status.dart';
 import '../../../domain/models/flight_sim/simulator.dart';
 import '../../../domain/models/library/aircraft_category.dart';
+import '../../../domain/models/library/checklist_download.dart';
+import '../../../domain/models/library/imported_checklist.dart';
 import '../../../domain/models/library/library_entry.dart';
 import '../../../domain/models/library/manufacturer_lists.dart';
 import '../../../domain/use_cases/library/guess_aircraft.dart';
@@ -166,10 +168,18 @@ class InstallCubit extends Cubit<InstallState> {
 
   /// Picks a file on the device and takes the checklists in it through the
   /// same steps.
-  Future<void> chooseFile() async {
+  Future<void> chooseFile() => _chooseFrom(_library.pickImport);
+
+  /// As [chooseFile], with a file the in-app browser was asked to download.
+  Future<void> chooseDownload(ChecklistDownload wanted) =>
+      _chooseFrom(() => _library.download(wanted));
+
+  Future<void> _chooseFrom(
+    Future<Result<List<ImportedChecklist>>> Function() read,
+  ) async {
     final listing = ++_listing;
     emit(const InstallState(step: InstallStep.loading, fromList: true));
-    final picked = await _library.pickImport();
+    final picked = await read();
     await _loadLists();
     if (isClosed || listing != _listing) return;
     switch (picked) {

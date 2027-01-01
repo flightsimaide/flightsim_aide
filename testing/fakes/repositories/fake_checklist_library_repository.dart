@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flightsim_aide/data/repositories/library/checklist_library_repository.dart';
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
+import 'package:flightsim_aide/domain/models/library/checklist_download.dart';
 import 'package:flightsim_aide/domain/models/library/imported_checklist.dart';
 import 'package:flightsim_aide/domain/models/library/library_entry.dart';
 import 'package:flightsim_aide/domain/models/library/manufacturer_lists.dart';
@@ -78,6 +79,17 @@ class FakeChecklistLibraryRepository implements ChecklistLibraryRepository {
 
   /// What [pickImport] answers.
   Result<List<ImportedChecklist>> picked = Error(SourceCancelled());
+
+  /// What [download] was last asked for.
+  ChecklistDownload? wanted;
+
+  @override
+  Future<Result<List<ImportedChecklist>>> download(
+    ChecklistDownload wanted,
+  ) async {
+    this.wanted = wanted;
+    return picked;
+  }
 
   /// The text last given to [installImported].
   final imported = <String, String>{};

@@ -2,6 +2,7 @@ import 'package:flightsim_aide/data/repositories/flight_sim/flight_sim_repositor
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
 import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
+import 'package:flightsim_aide/domain/models/library/checklist_download.dart';
 import 'package:flightsim_aide/domain/models/library/imported_checklist.dart';
 import 'package:flightsim_aide/domain/models/library/library_entry.dart';
 import 'package:flightsim_aide/ui/home/cubit/install_cubit.dart';
@@ -337,5 +338,24 @@ void main() {
         'Lancair Legacy FG',
       ]);
     });
+  });
+
+  test('a download goes through the same steps as a picked file', () async {
+    library.picked = const Ok([
+      ImportedChecklist(
+        fileName: 'clist.txt',
+        text: 'sw_checklist:A\nsw_item:one|CHECK\n',
+        title: 'Cessna 172SP - XChecklist Checklists - X-Plane.Org Forum',
+      ),
+    ]);
+    final cubit = await create();
+    final wanted = ChecklistDownload(url: Uri.parse('https://example.com/f'));
+
+    await cubit.chooseDownload(wanted);
+
+    expect(library.wanted, wanted);
+    expect(cubit.state.step, InstallStep.category);
+    expect(cubit.state.manufacturer, 'Cessna');
+    expect(cubit.state.name, '172SP');
   });
 }

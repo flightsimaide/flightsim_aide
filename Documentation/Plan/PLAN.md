@@ -953,7 +953,9 @@ The installed checklists are listed, the last used first. Ticking is by hand: no
 
 #### In-app browser
 
-Tested on an Android 9 tablet with a throwaway app (2026-12-31): the site loads after its own verification (slow, so the page says this is normal), login and the password manager work, the login is kept after a restart, and the app receives the download. Untested on iOS and Windows. `flutter_inappwebview` 6.1.5 does not build with the current Android Gradle plugin without `android.r8.proguardAndroidTxt.disallowed=false`; a newer release is checked first.
+"Get checklists" (D-129) is a full-screen page on Android and iOS with Close, Back and Reload; the device's back button goes back a page before it leaves. The page closes with the first download. The app fetches the file with the browser's cookies and user agent (at most 20 MB; a web page or an error status is refused with the reason) and continues as Import file does. A file without a useful name takes the aircraft name from the download page's title. The app never reads the password; the login is kept by the browser. Windows and Linux show the entry greyed out.
+
+Tested with a throwaway app on an Android 9 tablet (2026-12-31): the site loads after its own verification (slow, so the page says this can take a moment), login and the password manager work, the login is kept after a restart, and the app receives the download. Untested on iOS.
 
 #### Home page
 
@@ -965,14 +967,12 @@ Installing from the simulator (D-123): the plugin sends the aircraft's name, man
 
 Import file (D-126) takes a `.txt` or a `.zip` through the same steps, asking before it replaces one of the same manufacturer and name.
 
-An imported file's opening comments pre-fill the manufacturer and name, and the manufacturers can be added to in Settings (D-127).
-
-Not built yet: Get checklists (the browser), which will use the same steps.
+The top of an imported file, up to its first item and at most 100 lines (D-130), pre-fills the manufacturer and name, and the manufacturers can be added to in Settings (D-127).
 
 Sources that have no library (the file and sample sources used by tests) still load their file directly.
 
 #### Open
 
 - Whether an imported or downloaded entry that is bound to an aircraft should also announce a different simulator checklist (there is no time or size to compare).
-- Size limits for downloads and zips.
+- The limits are 20 MB for a download or a picked file and 2 MB for one checklist in a zip.
 

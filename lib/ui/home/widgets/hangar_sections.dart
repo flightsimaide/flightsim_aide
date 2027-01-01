@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../domain/models/library/aircraft_category.dart';
+import '../../../domain/models/library/checklist_download.dart';
 import '../../../domain/models/library/library_entry.dart';
 import '../../../routing/routes.dart';
 import '../../connection/cubit/connection_cubit.dart';
@@ -18,12 +20,6 @@ import '../cubit/install_cubit.dart';
 
 /// The widest the home page's column gets on a wide screen.
 const hangarMaxWidth = 600.0;
-
-void _notBuilt(BuildContext context, String what) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text('$what is not built yet.')));
-}
 
 /// The connection state, or null without a connection (file and sample
 /// sources). Rebuilds the caller when it changes.
@@ -488,6 +484,11 @@ class ManufacturerGrid extends StatelessWidget {
   }
 }
 
+// The browser is tried on Android and iOS only.
+bool get _hasBrowser =>
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.iOS;
+
 /// Shows the three ways to add a checklist.
 Future<void> showAddSheet(BuildContext context) async {
   ConnectionViewState? connection;
@@ -517,6 +518,10 @@ Future<void> showAddSheet(BuildContext context) async {
             key: const Key('library-add-web'),
             leading: const Icon(Icons.public),
             title: const Text('Get checklists'),
+            subtitle: _hasBrowser
+                ? null
+                : const Text('Not on this device: use Import file'),
+            enabled: _hasBrowser && install != null,
             onTap: () => Navigator.of(context).pop('web'),
           ),
           ListTile(
@@ -542,7 +547,10 @@ Future<void> showAddSheet(BuildContext context) async {
     case 'sim':
       await install?.chooseFromSimulator();
     case 'web':
-      _notBuilt(context, 'Get checklists');
+      final wanted = await context.push<ChecklistDownload>(
+        Routes.getChecklists,
+      );
+      if (wanted != null) await install?.chooseDownload(wanted);
     case 'file':
       await install?.chooseFile();
   }
