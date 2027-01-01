@@ -2,8 +2,10 @@ name: app
 
 # Runs the same gate as a developer does before a commit, `tools/verify.sh`:
 # folder structure, layer rules, fixtures, acceptance tags, format, analyze and
-# the Flutter tests. Linux only: it is the cheapest runner, and the Dart code
-# is the same on every platform. The plugin has its own workflow (plugin.yml).
+# the Flutter tests. The gate runs on Linux only: it is the cheapest runner, and
+# the Dart code is the same on every platform. A second job compiles the iOS app
+# without signing it, so that a broken Xcode project or iOS dependency shows up
+# without a Mac. The plugin has its own workflow (plugin.yml).
 on:
   push:
     branches: [main]
@@ -32,3 +34,21 @@ jobs:
 
       - name: Verify
         run: tools/verify.sh
+
+  # Compiles only: nothing is signed, installed or run.
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+
+      - name: Dependencies
+        run: flutter pub get
+
+      - name: Build the iOS app
+        run: flutter build ios --release --no-codesign
