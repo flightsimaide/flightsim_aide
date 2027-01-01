@@ -2,11 +2,21 @@ import 'package:equatable/equatable.dart';
 
 import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/library/aircraft_category.dart';
+import '../../../domain/use_cases/library/install_candidates.dart';
 
 /// The step of an install the user is on.
 enum InstallStep {
   /// Nothing is being installed.
   none,
+
+  /// Asking the simulator which aircraft it has.
+  loading,
+
+  /// Ticking the aircraft to install.
+  pick,
+
+  /// Checking how several picks will be filed.
+  review,
 
   /// "Use this checklist?"
   ask,
@@ -40,6 +50,10 @@ class InstallState extends Equatable {
     this.guessed = '',
     this.name = '',
     this.error = '',
+    this.fromList = false,
+    this.candidates = const [],
+    this.picked = const {},
+    this.editing,
   });
 
   /// The step shown.
@@ -69,6 +83,24 @@ class InstallState extends Equatable {
   /// Why it failed.
   final String error;
 
+  /// Whether the install started from the list of the simulator's aircraft.
+  final bool fromList;
+
+  /// The aircraft that can be ticked.
+  final List<InstallCandidate> candidates;
+
+  /// The ticked aircraft, by path.
+  final Set<String> picked;
+
+  /// The path of the pick being changed from the review, or null.
+  final String? editing;
+
+  /// The ticked candidates, in the list's order.
+  List<InstallCandidate> get chosen => [
+    for (final c in candidates)
+      if (picked.contains(c.path)) c,
+  ];
+
   /// The manufacturers to choose from, without "Other".
   List<String> get manufacturers =>
       {...?category?.manufacturers, if (guessed.isNotEmpty) guessed}.toList();
@@ -85,6 +117,9 @@ class InstallState extends Equatable {
     InstallStep.manufacturer =>
       manufacturer != null && chosenManufacturer.isNotEmpty,
     InstallStep.name => name.trim().isNotEmpty,
+    InstallStep.pick => picked.isNotEmpty,
+    InstallStep.review =>
+      picked.isNotEmpty && chosen.every((c) => c.isComplete),
     _ => false,
   };
 
@@ -96,6 +131,8 @@ class InstallState extends Equatable {
     String? otherManufacturer,
     String? name,
     String? error,
+    List<InstallCandidate>? candidates,
+    Set<String>? picked,
   }) => InstallState(
     step: step ?? this.step,
     aircraft: aircraft,
@@ -106,6 +143,10 @@ class InstallState extends Equatable {
     guessed: guessed,
     name: name ?? this.name,
     error: error ?? this.error,
+    fromList: fromList,
+    candidates: candidates ?? this.candidates,
+    picked: picked ?? this.picked,
+    editing: editing,
   );
 
   @override
@@ -119,5 +160,9 @@ class InstallState extends Equatable {
     guessed,
     name,
     error,
+    fromList,
+    candidates,
+    picked,
+    editing,
   ];
 }

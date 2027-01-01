@@ -215,7 +215,7 @@ int main(int argc, char** argv) {
   config.simVersion = "core_test_server";
   if (scenario == "choice") config.choice = &choice;
   config.os = flightsim_aide::hostOsName();
-  config.pluginVersion = "0.24.0";
+  config.pluginVersion = "0.25.0";
   config.runId = flightsim_aide::makeRunId();
   // Same start path as the plugin shell. An explicit --port is the only port
   // tried; without one the OS picks (tests, device runs).

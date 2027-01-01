@@ -93,6 +93,16 @@ class NoChecklistForAircraft extends AppException {
   String get message => 'The loaded aircraft has no checklist';
 }
 
+/// The plugin predates what was asked of it.
+class PluginTooOld extends AppException {
+  /// Creates the failure.
+  PluginTooOld();
+
+  @override
+  String get message =>
+      'Update the FlightSim Aide plugin in X-Plane to list its aircraft';
+}
+
 /// The plugin answered something the protocol does not allow.
 class ProtocolError extends AppException {
   /// Creates a protocol failure described by [detail].

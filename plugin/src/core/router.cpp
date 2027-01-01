@@ -20,11 +20,12 @@ Response errorResponse(int status, const std::string& code, const std::string& m
 
 }  // namespace
 
-Response route(const Request& request, const CacheData& cache, const ServerInfo& info, ChecklistChoice* choice) {
+Response route(const Request& request, const CacheData& cache, const ServerInfo& info, ChecklistChoice* choice,
+               AircraftCatalog* catalog) {
   // The query string is ignored; the rest of the path is compared verbatim.
   const std::string path = request.path.substr(0, request.path.find('?'));
 
-  enum class Target { hello, aircraft, checklist, checklists, choice, stream, diag, pair, none };
+  enum class Target { hello, aircraft, checklist, checklists, choice, installed, installedChecklist, stream, diag, pair, none };
   Target target = Target::none;
   if (path == "/v1/hello") {
     target = Target::hello;
@@ -42,6 +43,10 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
     target = Target::checklists;
   } else if (path == "/v1/checklist-choice" && choice != nullptr) {
     target = Target::choice;
+  } else if (path == "/v1/installed" && catalog != nullptr) {
+    target = Target::installed;
+  } else if (path == "/v1/installed-checklist" && catalog != nullptr) {
+    target = Target::installedChecklist;
   }
 
   if (target == Target::none) {
@@ -72,6 +77,14 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
     }
     return handleChecklistChoice(request, *choice);
   }
+  if (target == Target::installedChecklist) {
+    if (request.method != "POST") {
+      Response r = errorResponse(405, "method_not_allowed", "Only POST is allowed.");
+      r.headers.push_back({"Allow", "POST"});
+      return r;
+    }
+    return handleInstalledChecklist(request, *catalog);
+  }
   if (request.method != "GET" && request.method != "HEAD") {
     Response r = errorResponse(405, "method_not_allowed", "Only GET and HEAD are allowed.");
     r.headers.push_back({"Allow", "GET, HEAD"});
@@ -88,6 +101,9 @@ Response route(const Request& request, const CacheData& cache, const ServerInfo&
       return handleChecklist(request, cache);
     case Target::checklists:
       return handleChecklists(request, *choice);
+    case Target::installed:
+      return handleInstalled(request, *catalog);
+    case Target::installedChecklist:
     case Target::choice:
     case Target::pair:
       break;

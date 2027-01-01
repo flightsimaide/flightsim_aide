@@ -959,6 +959,8 @@ Tested on an Android 9 tablet with a throwaway app (2026-12-31): the site loads 
 
 The home page (D-124) has two groups, each named down its side. **Checklist**, the larger, holds the selected checklist with its progress and Continue (or "No Checklist Selected") and, for the simulator's aircraft, Install or Update. **Hangar** has folder tabs: Favorites, Name (A to Z), Category (the eight categories, then manufacturers, then aircraft) and Manufacturer; it shows Favorites when there are any and else Category. A tap on an aircraft opens it, the star marks a favorite, a long press removes it. A looking glass after the tabs opens a search dialog with the All / Simulator / Downloaded radios; a result opens by a double tap, or a tap and Select. The floating "Add checklist" button offers Get checklists, Install from simulator and Import file.
 
+Install from simulator (D-125) lists every aircraft in the simulator that has a checklist and is not installed with that same file (a changed one says Update), with checkboxes, Select all, Clear, Cancel and Install. One new pick goes through the category, manufacturer and name steps; several are shown on one review screen.
+
 Installing from the simulator (D-123): the plugin sends the aircraft's name, manufacturer and category flags from its `.acf` file (protocol section 4), and `guess_aircraft.dart` turns them into the pre-selected answers. It is the one place that guesses, so a table of known aircraft can be added there. The library is one `library.json` in the app's support directory. A box in the grid has a bin to remove its checklist; saved progress is kept.
 
 Not built yet: Get checklists (the browser) and Import file, which will use the same steps.

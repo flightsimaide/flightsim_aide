@@ -4,6 +4,7 @@ import '../data/repositories/checklist/checklist_choice_repository.dart';
 import '../data/repositories/flight_sim/flight_sim_repository_remote.dart';
 import '../data/repositories/settings/settings_repository.dart';
 import '../data/repositories/settings/settings_repository_impl.dart';
+import '../data/services/checklist/aircraft_catalog_service.dart';
 import '../data/services/checklist/network_checklist_source_service.dart';
 import '../data/services/flight_sim/companion_beacon_discovery.dart';
 import '../data/services/flight_sim/companion_plugin_service.dart';
@@ -70,6 +71,10 @@ class NetworkLink {
       companion: _http,
       cache: FileChecklistCacheService.inApplicationSupport(),
     );
+    catalog = NetworkAircraftCatalogService(
+      sessions: sessions,
+      companion: _http,
+    );
   }
 
   /// The sim machine's address.
@@ -106,6 +111,9 @@ class NetworkLink {
 
   /// The checklist source the repository reads from.
   late final NetworkChecklistSourceService source;
+
+  /// The aircraft that can be installed without being loaded.
+  late final NetworkAircraftCatalogService catalog;
 
   /// Starts listening and connects to the sim (does not wait for the plugin).
   void start() {

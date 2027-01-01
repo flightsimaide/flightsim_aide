@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flightsim_aide/data/services/flight_sim/companion_plugin_service.dart';
 import 'package:flightsim_aide/data/services/flight_sim/flight_sim_connection_service.dart';
@@ -71,6 +72,17 @@ class _CountingCompanion implements CompanionPluginService {
     PluginEndpoint endpoint, {
     String? ifNoneMatch,
   }) => inner.getChecklist(endpoint, ifNoneMatch: ifNoneMatch);
+
+  @override
+  Future<Result<List<RawAircraftInfo>>> getInstalledAircraft(
+    PluginEndpoint endpoint,
+  ) => inner.getInstalledAircraft(endpoint);
+
+  @override
+  Future<Result<Uint8List>> getInstalledChecklist(
+    PluginEndpoint endpoint,
+    String aircraftPath,
+  ) => inner.getInstalledChecklist(endpoint, aircraftPath);
 
   @override
   Future<Result<RawChecklistChoices>> getChecklists(PluginEndpoint endpoint) =>

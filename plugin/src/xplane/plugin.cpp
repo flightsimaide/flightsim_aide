@@ -15,6 +15,7 @@
 #include "XPLMProcessing.h"
 #include "XPLMUtilities.h"
 #include "aircraft_checklists.h"
+#include "folder_catalog.h"
 #include "aircraft_info.h"
 #include "device_window.h"
 #include "cache.h"
@@ -51,6 +52,7 @@ Cache gCache;
 std::unique_ptr<flightsim_aide::ServerLifecycle> gServer;
 std::unique_ptr<flightsim_aide::ChecklistWatcher> gWatcher;
 std::unique_ptr<flightsim_aide::AircraftChecklists> gChecklists;
+std::unique_ptr<flightsim_aide::FolderCatalog> gCatalog;
 flightsim_aide::ValueSourceXplm gSource;
 flightsim_aide::LoopTimer gLoopTimer;  // one log line a minute: the cost of the flight loop
 XPLMFlightLoopID gLoop = nullptr;
@@ -144,6 +146,7 @@ void startServer() {
   config.pluginVersion = flightsim_aide::pluginVersion();
   config.runId = gRunId;
   config.choice = gChecklists.get();
+  config.catalog = gCatalog.get();
   config.writesAllowed = &gCanWrite;
   config.diagnostics = &gDiag;
   config.pairing = &gPairing;
@@ -319,6 +322,14 @@ XCL_API int XPluginStart(char* name, char* sig, char* desc) {
       book.resize(cut + 1);
       book += flightsim_aide::AircraftChecklists::bookFileName();
       gChecklists = std::make_unique<flightsim_aide::AircraftChecklists>(gCache, book, logLine);
+      {
+        // Where every aircraft is; ends in a separator.
+        char system[1024] = {0};
+        XPLMGetSystemPath(system);
+        gCatalog = std::make_unique<flightsim_aide::FolderCatalog>(
+            std::string(system) + "Aircraft",
+            [](const std::string& acf) { return gChecklists->peek(acf); });
+      }
       gStatusFile = book.substr(0, cut + 1) + flightsim_aide::statusFileName();
       gDiagSettingFile = book.substr(0, cut + 1) + flightsim_aide::diagSettingFileName();
       gDiag.setVerbose(flightsim_aide::loadVerboseSetting(gDiagSettingFile));
@@ -362,6 +373,7 @@ XCL_API void XPluginStop(void) {
     gLoop = nullptr;
   }
   gServer.reset();
+  gCatalog.reset();
   gChecklists.reset();
   gWatcher.reset();
   logLine("stopped");

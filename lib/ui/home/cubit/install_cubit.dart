@@ -10,6 +10,7 @@ import '../../../domain/models/flight_sim/simulator.dart';
 import '../../../domain/models/library/aircraft_category.dart';
 import '../../../domain/models/library/library_entry.dart';
 import '../../../domain/use_cases/library/guess_aircraft.dart';
+import '../../../domain/use_cases/library/install_candidates.dart';
 import '../../../utils/result.dart';
 import 'install_state.dart';
 
@@ -37,6 +38,8 @@ class InstallCubit extends Cubit<InstallState> {
   final bool Function(AircraftIdentity) _mayAsk;
   final _subscriptions = <StreamSubscription<Object?>>[];
   final _asked = <String>{};
+  // Rises on every new list and on cancel, so a late answer is dropped.
+  var _listing = 0;
 
   AircraftIdentity? get _live => _flightSim.current is ConnectionConnected
       ? _flightSim.currentAircraft
@@ -47,6 +50,7 @@ class InstallCubit extends Cubit<InstallState> {
     final live = _live;
     final pending = state.aircraft;
     if (pending != null &&
+        !state.fromList &&
         state.step != InstallStep.saving &&
         live?.aircraftPath != pending.aircraftPath) {
       // What was being asked about is gone.
@@ -109,8 +113,95 @@ class InstallCubit extends Cubit<InstallState> {
     );
   }
 
-  /// Drops the install.
-  void cancel() => emit(const InstallState());
+  /// Lists the simulator's aircraft with a checklist, to tick what to install.
+  /// Microsoft Flight Simulator cannot list them: there it is the loaded one.
+  Future<void> chooseFromSimulator() async {
+    if (_flightSim.currentTarget?.simulator == Simulator.msfs) {
+      start();
+      return;
+    }
+    final listing = ++_listing;
+    emit(const InstallState(step: InstallStep.loading, fromList: true));
+    final listed = await _library.simulatorAircraft();
+    final entries = await _library.entries();
+    if (isClosed || listing != _listing) return;
+    final (catalog, installed) = (listed.valueOrNull, entries.valueOrNull);
+    if (catalog == null || installed == null) {
+      final error = switch ((listed, entries)) {
+        (Error(:final error), _) || (_, Error(:final error)) => error.message,
+        _ => '',
+      };
+      emit(
+        InstallState(step: InstallStep.failed, fromList: true, error: error),
+      );
+      return;
+    }
+    emit(
+      InstallState(
+        step: InstallStep.pick,
+        fromList: true,
+        candidates: installCandidates(catalog, installed),
+      ),
+    );
+  }
+
+  /// Ticks or unticks the aircraft at [path].
+  void toggle(String path) => emit(
+    state.copyWith(
+      picked: state.picked.contains(path)
+          ? ({...state.picked}..remove(path))
+          : {...state.picked, path},
+    ),
+  );
+
+  /// Ticks every aircraft.
+  void pickAll() =>
+      emit(state.copyWith(picked: {for (final c in state.candidates) c.path}));
+
+  /// Unticks every aircraft.
+  void pickNone() => emit(state.copyWith(picked: const {}));
+
+  /// Changes how the pick at [path] will be filed.
+  void edit(String path) {
+    final candidate = state.chosen.where((c) => c.path == path).firstOrNull;
+    if (state.step == InstallStep.review && candidate != null) {
+      emit(_filing(candidate, editing: path));
+    }
+  }
+
+  /// The category, manufacturer and name steps for [candidate].
+  InstallState _filing(InstallCandidate candidate, {String? editing}) =>
+      InstallState(
+        step: InstallStep.category,
+        aircraft: candidate.aircraft,
+        category: candidate.category,
+        manufacturer: candidate.manufacturer.isEmpty
+            ? null
+            : candidate.manufacturer,
+        guessed: candidate.manufacturer,
+        name: candidate.name,
+        fromList: true,
+        candidates: state.candidates,
+        picked: state.picked,
+        editing: editing,
+      );
+
+  InstallState _review(List<InstallCandidate> candidates) => InstallState(
+    step: InstallStep.review,
+    fromList: true,
+    candidates: candidates,
+    picked: state.picked,
+  );
+
+  /// Drops the install; from a change started in the review, goes back to it.
+  void cancel() {
+    if (state.editing != null) {
+      emit(_review(state.candidates));
+      return;
+    }
+    _listing++;
+    emit(const InstallState());
+  }
 
   /// Picks a category.
   void setCategory(AircraftCategory category) =>
@@ -136,17 +227,93 @@ class InstallCubit extends Cubit<InstallState> {
       case InstallStep.manufacturer:
         emit(state.copyWith(step: InstallStep.name));
       case InstallStep.name:
-        await _install(
-          _entry(
-            state.aircraft!,
-            name: state.name.trim(),
-            manufacturer: state.chosenManufacturer,
-            category: state.category!,
-          ),
-        );
+        await _named();
+      case InstallStep.pick:
+        final chosen = state.chosen;
+        if (chosen.length > 1) {
+          emit(_review(state.candidates));
+        } else if (chosen.single.update) {
+          await _installPicked(chosen);
+        } else {
+          emit(_filing(chosen.single));
+        }
+      case InstallStep.review:
+        await _installPicked(state.chosen);
       default:
         break;
     }
+  }
+
+  Future<void> _named() async {
+    final name = state.name.trim();
+    final manufacturer = state.chosenManufacturer;
+    final category = state.category!;
+    if (!state.fromList) {
+      await _install(
+        _entry(
+          state.aircraft!,
+          name: name,
+          manufacturer: manufacturer,
+          category: category,
+        ),
+      );
+      return;
+    }
+    final path = state.aircraft!.aircraftPath;
+    final filed = [
+      for (final c in state.candidates)
+        c.path == path
+            ? c.filed(
+                category: category,
+                manufacturer: manufacturer,
+                name: name,
+              )
+            : c,
+    ];
+    if (state.editing != null) {
+      emit(_review(filed));
+    } else {
+      await _installPicked(filed.where((c) => c.path == path).toList());
+    }
+  }
+
+  /// Installs [picks] one after the other; those that work stay installed.
+  Future<void> _installPicked(List<InstallCandidate> picks) async {
+    emit(const InstallState(step: InstallStep.saving, fromList: true));
+    final done = <LibraryEntry>[];
+    final failed = <String>[];
+    for (final pick in picks) {
+      final result = await _library.installListed(
+        _entry(
+          pick.aircraft,
+          name: pick.name,
+          manufacturer: pick.manufacturer,
+          category: pick.category!,
+        ),
+      );
+      if (isClosed) return;
+      switch (result) {
+        case Ok(:final value):
+          done.add(value);
+        case Error(:final error):
+          failed.add('${pick.aircraft.developerName}: ${error.message}');
+      }
+    }
+    emit(
+      failed.isEmpty
+          ? const InstallState()
+          : InstallState(
+              step: InstallStep.failed,
+              fromList: true,
+              error: failed.join('\n'),
+            ),
+    );
+    // One is opened; of several, only the aircraft being flown.
+    final loaded = _live?.aircraftPath;
+    final open = done.length == 1
+        ? done.single
+        : done.where((e) => e.aircraftPath == loaded).firstOrNull;
+    if (open != null) _onInstalled(open);
   }
 
   /// Replaces [entry] with the simulator's file as it is now.

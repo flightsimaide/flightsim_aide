@@ -1,9 +1,12 @@
 import 'dart:io';
 
 import 'package:flightsim_aide/data/repositories/library/checklist_library_repository_impl.dart';
+import 'package:flightsim_aide/data/services/checklist/aircraft_catalog_service.dart';
 import 'package:flightsim_aide/data/services/checklist/checklist_source_service.dart';
 import 'package:flightsim_aide/data/services/checklist/model/raw_checklist_document.dart';
+import 'package:flightsim_aide/data/services/flight_sim/model/raw_aircraft_info.dart';
 import 'package:flightsim_aide/data/services/local/library_storage_service.dart';
+import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
 import 'package:flightsim_aide/utils/app_exception.dart';
 import 'package:flightsim_aide/utils/result.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +23,30 @@ class _Source implements ChecklistSourceService {
 
   @override
   Future<Result<RawChecklistDocument>> load() async => result;
+}
+
+class _Catalog implements AircraftCatalogService {
+  final asked = <String>[];
+
+  @override
+  Future<Result<List<RawAircraftInfo>>> aircraft() async => const Ok([
+    RawAircraftInfo(
+      protocolVersion: 1,
+      generation: 0,
+      icao: 'CL60',
+      description: 'jet',
+      aircraftPath: 'jet.acf',
+      checklistModified: 1,
+      checklistSize: 10,
+      categories: ['general_aviation', 'unknown'],
+    ),
+  ]);
+
+  @override
+  Future<Result<String>> checklist(String aircraftPath) async {
+    asked.add(aircraftPath);
+    return const Ok(_file);
+  }
 }
 
 void main() {
@@ -93,5 +120,24 @@ void main() {
     await store.write('one');
     await store.write('two');
     expect(await store.read(), 'two');
+  });
+  test('an aircraft that is not loaded is listed and installed', () async {
+    final catalog = _Catalog();
+    final repository = ChecklistLibraryRepositoryImpl(
+      storage: storage,
+      simulator: source,
+      catalog: catalog,
+    );
+    final listed = (await repository.simulatorAircraft()).valueOrNull!.single;
+    expect(listed.aircraftPath, 'jet.acf');
+    expect(listed.categories, {AircraftCategory.generalAviation});
+    expect((await repository.installListed(fakeJet)).isOk, isTrue);
+    expect(catalog.asked, ['jet.acf']);
+    expect((await repository.text(fakeJet.id)).valueOrNull, _file);
+  });
+
+  test('without a catalog nothing is listed', () async {
+    expect((await create().simulatorAircraft()).isOk, isFalse);
+    expect((await create().installListed(fakeJet)).isOk, isFalse);
   });
 }

@@ -89,6 +89,11 @@ class _InstallDialog extends StatelessWidget {
           onPressed: state.canContinue ? cubit.next : null,
           child: Text(label),
         );
+        final close = FilledButton(
+          key: const Key('install-close'),
+          onPressed: cubit.cancel,
+          child: const Text('Close'),
+        );
         final (
           String title,
           Widget content,
@@ -115,6 +120,23 @@ class _InstallDialog extends StatelessWidget {
                 child: const Text('Yes'),
               ),
             ],
+          ),
+          InstallStep.loading => (
+            'Install from simulator',
+            const Center(heightFactor: 1, child: CircularProgressIndicator()),
+            [cancel],
+          ),
+          InstallStep.pick => (
+            'Install from simulator',
+            state.candidates.isEmpty
+                ? const Text('There is no new or changed checklist to install.')
+                : _PickList(state: state),
+            state.candidates.isEmpty ? [close] : [cancel, go('Install')],
+          ),
+          InstallStep.review => (
+            'Check before installing',
+            _ReviewList(state: state),
+            [cancel, go('Install')],
           ),
           InstallStep.category => (
             'Category',
@@ -180,13 +202,9 @@ class _InstallDialog extends StatelessWidget {
                 prefixText: '${state.chosenManufacturer} ',
               ),
             ),
-            [cancel, go('Install')],
+            [cancel, go(state.editing == null ? 'Install' : 'Done')],
           ),
-          InstallStep.failed => (
-            'Not installed',
-            Text(state.error),
-            [FilledButton(onPressed: cubit.cancel, child: const Text('Close'))],
-          ),
+          InstallStep.failed => ('Not installed', Text(state.error), [close]),
           InstallStep.saving || InstallStep.none => (
             'Installing',
             const Center(heightFactor: 1, child: CircularProgressIndicator()),
@@ -212,6 +230,83 @@ class _InstallDialog extends StatelessWidget {
           actions: actions,
         );
       },
+    );
+  }
+}
+
+class _PickList extends StatelessWidget {
+  const _PickList({required this.state});
+
+  final InstallState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<InstallCubit>();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            TextButton(
+              key: const Key('install-all'),
+              onPressed: cubit.pickAll,
+              child: const Text('Select all'),
+            ),
+            TextButton(
+              key: const Key('install-clear'),
+              onPressed: cubit.pickNone,
+              child: const Text('Clear'),
+            ),
+          ],
+        ),
+        for (final candidate in state.candidates)
+          CheckboxListTile(
+            key: Key('install-pick-${candidate.path}'),
+            value: state.picked.contains(candidate.path),
+            onChanged: (_) => cubit.toggle(candidate.path),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            title: Text(candidate.aircraft.developerName),
+            subtitle: candidate.update ? const Text('Update') : null,
+          ),
+      ],
+    );
+  }
+}
+
+class _ReviewList extends StatelessWidget {
+  const _ReviewList({required this.state});
+
+  final InstallState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<InstallCubit>();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final candidate in state.chosen)
+          ListTile(
+            key: Key('install-review-${candidate.path}'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              [
+                candidate.manufacturer,
+                candidate.name,
+              ].where((part) => part.isNotEmpty).join(' '),
+            ),
+            subtitle: Text(
+              candidate.isComplete
+                  ? [
+                      candidate.category!.label,
+                      if (candidate.update) 'Update',
+                    ].join(', ')
+                  : 'Tap to choose the category and manufacturer',
+            ),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => cubit.edit(candidate.path),
+          ),
+      ],
     );
   }
 }

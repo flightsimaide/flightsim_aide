@@ -97,4 +97,33 @@ std::string errorJson(const std::string& code, const std::string& message) {
   return "{\"error\":" + jsonString(code) + ",\"message\":" + jsonString(message) + "}";
 }
 
+std::string installedJson(const std::vector<CatalogAircraft>& aircraft) {
+  std::string out = "{\"aircraft\":[";
+  const auto optional = [&](const char* key, const std::string& value) {
+    if (!value.empty()) out += std::string(",\"") + key + "\":" + jsonString(value);
+  };
+  for (size_t i = 0; i < aircraft.size(); ++i) {
+    const CatalogAircraft& a = aircraft[i];
+    if (i > 0) out += ',';
+    out += "{\"aircraftPath\":" + jsonString(a.aircraftPath) +
+           ",\"checklistModified\":" + std::to_string(a.checklistModified) +
+           ",\"checklistSize\":" + std::to_string(a.checklistSize);
+    optional("icao", a.icao);
+    optional("description", a.description);
+    optional("name", a.name);
+    optional("manufacturer", a.manufacturer);
+    optional("developer", a.developer);
+    if (!a.categories.empty()) {
+      out += ",\"categories\":[";
+      for (size_t c = 0; c < a.categories.size(); ++c) {
+        if (c > 0) out += ',';
+        out += jsonString(a.categories[c]);
+      }
+      out += ']';
+    }
+    out += '}';
+  }
+  return out + "]}";
+}
+
 }  // namespace flightsim_aide

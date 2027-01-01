@@ -11,6 +11,8 @@ struct AcfMetadata {
   std::string name;          // `acf/_name`
   std::string manufacturer;  // `acf/_manufacturer`
   std::string developer;     // `acf/_studio`, else `acf/_author`
+  std::string icao;          // `acf/_ICAO`
+  std::string description;   // `acf/_descrip`
   /// The `acf/_is_*` flags that are 1, as the protocol names them (section 4).
   std::vector<std::string> categories;
 };

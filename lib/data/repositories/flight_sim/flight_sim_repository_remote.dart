@@ -7,7 +7,6 @@ import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
 import '../../../domain/models/flight_sim/simulator.dart';
 import '../../../domain/models/flight_sim/switch_offer.dart';
-import '../../../domain/models/library/aircraft_category.dart';
 import '../../../utils/app_exception.dart';
 import '../../../utils/clock.dart';
 import '../../../utils/ipv4.dart';
@@ -23,6 +22,7 @@ import '../../services/flight_sim/plugin_session_source.dart';
 import '../../services/flight_sim/plugin_state.dart';
 import '../../services/flight_sim/sim_discovery_service.dart';
 import '../settings/settings_repository.dart';
+import 'aircraft_identity_mapper.dart';
 import 'dataref_watch.dart';
 import 'dataref_watch_hub.dart';
 import 'flight_sim_repository.dart';
@@ -695,33 +695,10 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
 
   // --- derived values -----------------------------------------------------
 
-  static const _categories = {
-    'airliner': AircraftCategory.airliner,
-    'general_aviation': AircraftCategory.generalAviation,
-    'military': AircraftCategory.military,
-    'experimental': AircraftCategory.experimental,
-    'ultralight': AircraftCategory.ultralight,
-    'helicopter': AircraftCategory.helicopter,
-    'glider': AircraftCategory.glider,
-  };
-
-  AircraftIdentity _identity(PluginSession session) {
-    final a = session.aircraft;
-    return AircraftIdentity(
-      icao: a.icao,
-      description: a.description,
-      aircraftPath: a.aircraftPath,
-      checklistModified: a.checklistModified,
-      checklistSize: a.checklistSize,
-      checklistPath: a.checklistPath,
-      generation: a.generation,
-      choiceNeeded: a.choiceNeeded,
-      name: a.name,
-      manufacturer: a.manufacturer,
-      developer: a.developer,
-      categories: {for (final word in a.categories) ?_categories[word]},
-    );
-  }
+  AircraftIdentity _identity(PluginSession session) => aircraftIdentity(
+    session.aircraft,
+    generation: session.aircraft.generation,
+  );
 
   void _setAircraft(AircraftIdentity? aircraft) {
     if (aircraft == _aircraft) return;

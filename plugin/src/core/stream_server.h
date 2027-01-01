@@ -9,6 +9,7 @@
 #include <thread>
 
 #include "cache.h"
+#include "aircraft_catalog.h"
 #include "checklist_choice.h"
 #include "diagnostics.h"
 #include "http_types.h"
@@ -44,6 +45,9 @@ struct ServerConfig {
   /// (`/v1/checklists`, `/v1/checklist-choice`). Null when there is nothing to pick from. Not owned;
   /// it must outlive the server.
   ChecklistChoice* choice = nullptr;
+  /// The installed aircraft (`/v1/installed`, `/v1/installed-checklist`). Null
+  /// when this companion cannot list them. Not owned; it must outlive the server.
+  AircraftCatalog* catalog = nullptr;
   /// The switch that lets clients write (`set`, `command`) and that the hello
   /// reports as `writes`. Null: this companion cannot write (the MSFS one).
   /// Not owned; it must outlive the server.

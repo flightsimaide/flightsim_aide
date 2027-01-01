@@ -165,6 +165,44 @@ Response handleChecklistChoice(const Request& request, ChecklistChoice& choice) 
   return jsonResponse(request, 400, errorJson("bad_request", "Not understood."));
 }
 
+Response handleInstalled(const Request& request, AircraftCatalog& catalog) {
+  return jsonResponse(request, 200, installedJson(catalog.list()));
+}
+
+Response handleInstalledChecklist(const Request& request, AircraftCatalog& catalog) {
+  if (request.body.size() > kMaxRequestBody) {
+    return jsonResponse(request, 413, errorJson("too_large", "The request body is larger than 1 KB."));
+  }
+  JsonValue json;
+  std::string error;
+  if (!parseJson(request.body, json, error) || json.kind != JsonValue::Kind::object) {
+    return jsonResponse(request, 400, errorJson("bad_request", "The body must be a JSON object."));
+  }
+  const JsonValue* path = json.find("aircraftPath");
+  if (path == nullptr || path->kind != JsonValue::Kind::string) {
+    return jsonResponse(request, 400, errorJson("bad_request", "\"aircraftPath\" must be a text."));
+  }
+  CatalogChecklist found = catalog.checklist(path->text);
+  switch (found.status) {
+    case CatalogChecklist::Status::ok:
+      break;
+    case CatalogChecklist::Status::tooLarge:
+      return jsonResponse(request, 413, errorJson("too_large", "The checklist file is larger than 2 MB."));
+    case CatalogChecklist::Status::unreadable:
+      return jsonResponse(request, 500, errorJson("unreadable", "The checklist file could not be read."));
+    case CatalogChecklist::Status::unknownAircraft:
+      return jsonResponse(request, 404, errorJson("unknown_aircraft", "No listed aircraft has that path."));
+  }
+  Response r;
+  r.status = 200;
+  r.headers = {{"Content-Type", "text/plain"},
+               {"ETag", makeEtag(found.modifiedMs, found.size)},
+               {"Cache-Control", "no-store"},
+               {"Content-Length", std::to_string(found.text.size())}};
+  r.body = std::move(found.text);
+  return r;
+}
+
 Response handleChecklist(const Request& request, const CacheData& cache) {
   if (!cache.hasChecklist) {
     return jsonResponse(request, 404,

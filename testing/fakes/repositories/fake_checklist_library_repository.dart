@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flightsim_aide/data/repositories/library/checklist_library_repository.dart';
+import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
 import 'package:flightsim_aide/domain/models/library/library_entry.dart';
+import 'package:flightsim_aide/utils/app_exception.dart';
 import 'package:flightsim_aide/utils/result.dart';
 
 /// One business jet from the simulator.
@@ -39,6 +41,12 @@ class FakeChecklistLibraryRepository implements ChecklistLibraryRepository {
   /// The text of every entry.
   String fileText = 'sw_checklist:A\nsw_item:one|CHECK\n';
 
+  /// What [simulatorAircraft] answers.
+  Result<List<AircraftIdentity>> catalog = const Ok([]);
+
+  /// Paths whose install from the list fails.
+  final unreadable = <String>{};
+
   /// The id last given to [select].
   String? selected;
 
@@ -58,6 +66,15 @@ class FakeChecklistLibraryRepository implements ChecklistLibraryRepository {
     _changes.add(null);
     return Ok(entry);
   }
+
+  @override
+  Future<Result<List<AircraftIdentity>>> simulatorAircraft() async => catalog;
+
+  @override
+  Future<Result<LibraryEntry>> installListed(LibraryEntry entry) async =>
+      unreadable.contains(entry.aircraftPath)
+      ? Error(ParseFailure('No checklists found in the file'))
+      : install(entry);
 
   @override
   Future<Result<void>> setFavorite(String id, bool favorite) async {

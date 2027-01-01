@@ -217,4 +217,38 @@ void main() {
     expect(checklists.current, isNull);
     await finish(tester);
   });
+  testWidgets('the simulator list leaves out what is installed and installs '
+      'the ticked ones', (tester) async {
+    AircraftIdentity listed(String path, String maker, String name) =>
+        AircraftIdentity(
+          icao: '',
+          description: name,
+          aircraftPath: path,
+          checklistModified: 1,
+          checklistSize: 10,
+          name: name,
+          manufacturer: maker,
+          categories: const {AircraftCategory.airliner},
+        );
+    library = FakeChecklistLibraryRepository(const [fakeJet])
+      ..catalog = Ok([
+        _jet,
+        listed('a.acf', 'Boeing', '737'),
+        listed('b.acf', 'Airbus', 'A320'),
+      ]);
+    await pump(tester);
+    await connect(tester);
+    await tap(tester, 'hangar-add');
+    await tap(tester, 'library-add-sim');
+    expect(find.byKey(const Key('install-pick-jet.acf')), findsNothing);
+    expect(find.byType(CheckboxListTile), findsNWidgets(2));
+    await tap(tester, 'install-all');
+    await tap(tester, 'install-continue');
+    expect(find.text('Check before installing'), findsOneWidget);
+    expect(find.text('Boeing 737'), findsOneWidget);
+    await tap(tester, 'install-continue');
+    expect(dialog, findsNothing);
+    expect(library.installed.map((e) => e.id), ['jet.acf', 'a.acf', 'b.acf']);
+    await finish(tester);
+  });
 }

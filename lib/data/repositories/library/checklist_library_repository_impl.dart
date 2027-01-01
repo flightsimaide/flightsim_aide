@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/library/aircraft_category.dart';
 import '../../../domain/models/library/library_entry.dart';
 import '../../../utils/app_exception.dart';
 import '../../../utils/result.dart';
 import '../../parsers/aircraft_workflow_parser.dart';
+import '../../services/checklist/aircraft_catalog_service.dart';
 import '../../services/checklist/checklist_source_service.dart';
 import '../../services/local/library_storage_service.dart';
+import '../flight_sim/aircraft_identity_mapper.dart';
 import 'checklist_library_repository.dart';
 
 const _version = 1;
@@ -20,11 +23,13 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
   ChecklistLibraryRepositoryImpl({
     required this._storage,
     required this._simulator,
+    this._catalog,
     this._parser = const AircraftWorkflowParser(),
   });
 
   final LibraryStorageService _storage;
   final ChecklistSourceService _simulator;
+  final AircraftCatalogService? _catalog;
   final AircraftWorkflowParser _parser;
   final _changes = StreamController<void>.broadcast();
   Map<String, _Stored>? _entries;
@@ -45,21 +50,54 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
   }
 
   @override
-  Future<Result<LibraryEntry>> install(LibraryEntry entry) async {
+  Future<Result<LibraryEntry>> install(LibraryEntry entry) =>
+      _store(entry, () async {
+        final raw = await _simulator.load();
+        return switch (raw) {
+          Error(:final error) => Error(error),
+          Ok(:final value) => Ok(value.text),
+        };
+      });
+
+  @override
+  Future<Result<List<AircraftIdentity>>> simulatorAircraft() async {
+    final catalog = _catalog;
+    if (catalog == null) return Error(PluginNotDetected());
     try {
-      final raw = await _simulator.load();
-      switch (raw) {
+      final listed = await catalog.aircraft();
+      return switch (listed) {
+        Error(:final error) => Error(error),
+        Ok(:final value) => Ok([for (final a in value) aircraftIdentity(a)]),
+      };
+    } on Object catch (e) {
+      return Error(SourceReadFailure('Could not list the aircraft: $e'));
+    }
+  }
+
+  @override
+  Future<Result<LibraryEntry>> installListed(LibraryEntry entry) async {
+    final catalog = _catalog;
+    if (catalog == null) return Error(PluginNotDetected());
+    return _store(entry, () => catalog.checklist(entry.aircraftPath));
+  }
+
+  Future<Result<LibraryEntry>> _store(
+    LibraryEntry entry,
+    Future<Result<String>> Function() fetch,
+  ) async {
+    try {
+      switch (await fetch()) {
         case Error(:final error):
           return Error(error);
         case Ok(:final value):
-          if (_parser.parse(value.text).checklists.isEmpty) {
+          if (_parser.parse(value).checklists.isEmpty) {
             return Error(ParseFailure('No checklists found in the file'));
           }
           final stored = await _load();
           final kept = entry.withFavorite(
             stored[entry.id]?.entry.favorite ?? entry.favorite,
           );
-          stored[entry.id] = (entry: kept, text: value.text);
+          stored[entry.id] = (entry: kept, text: value);
           await _save();
           _changes.add(null);
           return Ok(kept);

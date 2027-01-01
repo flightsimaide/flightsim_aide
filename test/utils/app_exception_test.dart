@@ -55,6 +55,7 @@ void main() {
       SpeechUnavailable() => 'speech',
       SimWriteRefused() => 'write',
       PairingRequired() => 'pairingRequired',
+      PluginTooOld() => 'tooOld',
     };
     expect(name(PluginUnreachable()), 'unreachable');
   });

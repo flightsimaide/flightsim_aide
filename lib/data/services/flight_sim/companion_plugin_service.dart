@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -57,6 +58,19 @@ abstract class CompanionPluginService {
     String? ifNoneMatch,
   });
 
+  /// `GET /v1/installed` (`PROTOCOL.md` section 15): every aircraft that has a
+  /// checklist. A plugin without it is [PluginTooOld].
+  Future<Result<List<RawAircraftInfo>>> getInstalledAircraft(
+    PluginEndpoint endpoint,
+  );
+
+  /// `POST /v1/installed-checklist`: the file of the listed aircraft at
+  /// [aircraftPath], byte for byte.
+  Future<Result<Uint8List>> getInstalledChecklist(
+    PluginEndpoint endpoint,
+    String aircraftPath,
+  );
+
   /// `GET /v1/checklists` (Microsoft Flight Simulator only; another simulator
   /// answers 404, which is a [ProtocolError]).
   Future<Result<RawChecklistChoices>> getChecklists(PluginEndpoint endpoint);
@@ -78,6 +92,7 @@ class HttpCompanionPluginService implements CompanionPluginService {
   HttpCompanionPluginService({
     required this.client,
     this.timeout = const Duration(seconds: 3),
+    this.catalogTimeout = const Duration(seconds: 30),
   });
 
   /// The HTTP client; injected so tests can stub it.
@@ -85,6 +100,10 @@ class HttpCompanionPluginService implements CompanionPluginService {
 
   /// How long one request may take before it counts as unreachable.
   final Duration timeout;
+
+  /// The same for the installed aircraft: the plugin reads every `.acf` it
+  /// lists, and they can be large.
+  final Duration catalogTimeout;
 
   /// Closes the HTTP client.
   void dispose() => client.close();
@@ -204,6 +223,82 @@ class HttpCompanionPluginService implements CompanionPluginService {
   }
 
   @override
+  Future<Result<List<RawAircraftInfo>>> getInstalledAircraft(
+    PluginEndpoint endpoint,
+  ) async {
+    final response = await _get(
+      endpoint.baseUri.replace(path: '/v1/installed'),
+      headers: endpoint.authHeaders,
+      within: catalogTimeout,
+    );
+    return switch (response) {
+      Error(:final error) => Error(error),
+      Ok(:final value) =>
+        value.statusCode == 404
+            ? Error(PluginTooOld())
+            : _parse(value, _installed),
+    };
+  }
+
+  @override
+  Future<Result<Uint8List>> getInstalledChecklist(
+    PluginEndpoint endpoint,
+    String aircraftPath,
+  ) async {
+    try {
+      final response = await client
+          .post(
+            endpoint.baseUri.replace(path: '/v1/installed-checklist'),
+            headers: {
+              'Content-Type': 'application/json',
+              ...endpoint.authHeaders,
+            },
+            body: jsonEncode({'aircraftPath': aircraftPath}),
+          )
+          .timeout(catalogTimeout);
+      if (response.statusCode == 200) return Ok(response.bodyBytes);
+      if (response.statusCode == 401) return Error(PairingRequired());
+      return Error(ProtocolError(_refusal(response)));
+    } on TimeoutException {
+      return Error(PluginUnreachable());
+    } on SocketException catch (e) {
+      return Error(PluginUnreachable(noRouteToHost: _isNoRoute(e)));
+    } on http.ClientException catch (e) {
+      return Error(PluginUnreachable(noRouteToHost: _isNoRoute(e)));
+    } on HttpException {
+      return Error(PluginUnreachable());
+    }
+  }
+
+  List<RawAircraftInfo> _installed(Map<String, Object?> json) {
+    final list = json['aircraft'];
+    if (list is! List || list.any((a) => a is! Map<String, Object?>)) {
+      throw ProtocolError('"aircraft" is missing or not a list of objects');
+    }
+    return [
+      for (final a in list.cast<Map<String, Object?>>())
+        RawAircraftInfo(
+          protocolVersion: requiredProtocolVersion,
+          generation: 0,
+          icao: _optString(a['icao']) ?? '',
+          description: _optString(a['description']) ?? '',
+          aircraftPath: _string(a, 'aircraftPath'),
+          checklistModified: _int(a, 'checklistModified'),
+          checklistSize: _int(a, 'checklistSize'),
+          name: _optString(a['name']) ?? '',
+          manufacturer: _optString(a['manufacturer']) ?? '',
+          developer: _optString(a['developer']) ?? '',
+          categories: _words(a['categories']),
+        ),
+    ];
+  }
+
+  static List<String> _words(Object? value) => switch (value) {
+    final List<Object?> list => list.whereType<String>().toList(),
+    _ => const [],
+  };
+
+  @override
   Future<Result<RawChecklistChoices>> getChecklists(
     PluginEndpoint endpoint,
   ) async {
@@ -267,9 +362,12 @@ class HttpCompanionPluginService implements CompanionPluginService {
   Future<Result<http.Response>> _get(
     Uri uri, {
     Map<String, String> headers = const {},
+    Duration? within,
   }) async {
     try {
-      final response = await client.get(uri, headers: headers).timeout(timeout);
+      final response = await client
+          .get(uri, headers: headers)
+          .timeout(within ?? timeout);
       return Ok(response);
     } on TimeoutException {
       return Error(PluginUnreachable());
@@ -390,10 +488,7 @@ class HttpCompanionPluginService implements CompanionPluginService {
       name: _optString(json['name']) ?? '',
       manufacturer: _optString(json['manufacturer']) ?? '',
       developer: _optString(json['developer']) ?? '',
-      categories: switch (json['categories']) {
-        final List<Object?> list => list.whereType<String>().toList(),
-        _ => const [],
-      },
+      categories: _words(json['categories']),
     );
   }
 

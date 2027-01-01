@@ -33,6 +33,10 @@ AcfMetadata readAcfMetadata(std::istream& in) {
       found.manufacturer = value;
     } else if (key == "studio" && value.size() <= kMaxValue) {
       found.developer = value;
+    } else if (key == "ICAO" && value.size() <= kMaxValue) {
+      found.icao = value;
+    } else if (key == "descrip" && value.size() <= kMaxValue) {
+      found.description = value;
     } else if (key == "author" && value.size() <= kMaxValue) {
       author = value;
     } else if (key.compare(0, 3, "is_") == 0 && value == "1") {

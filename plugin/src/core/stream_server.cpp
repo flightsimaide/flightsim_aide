@@ -87,7 +87,8 @@ struct Server::Impl {
     const std::string bodyPath = request.path.substr(0, request.path.find('?'));
     const bool choiceBody = bodyPath == "/v1/checklist-choice" && self->owner->config_.choice != nullptr;
     const bool pairBody = bodyPath == "/v1/pair" && self->owner->config_.pairing != nullptr;
-    if (request.method == "POST" && (choiceBody || pairBody)) {
+    const bool installedBody = bodyPath == "/v1/installed-checklist" && self->owner->config_.catalog != nullptr;
+    if (request.method == "POST" && (choiceBody || pairBody || installedBody)) {
       // The one request with a body: read it, but never more than the limit.
       if (info->content_length > static_cast<long long>(kMaxRequestBody)) {
         Response r;
@@ -143,7 +144,8 @@ struct Server::Impl {
     // re-check the file now instead of waiting for its next scheduled look.
     if (request.path == "/v1/aircraft") self->owner->cache_.requestRefresh(kRefreshWait);
 
-    const Response response = route(request, self->owner->cache_.snapshot(), serverInfo, self->owner->config_.choice);
+    const Response response = route(request, self->owner->cache_.snapshot(), serverInfo, self->owner->config_.choice,
+                                    self->owner->config_.catalog);
     self->send(conn, response);
     if (diag != nullptr) diag->onRequest(peer, request.method, request.path, response.status);
     return response.status;

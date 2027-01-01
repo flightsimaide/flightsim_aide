@@ -1,3 +1,4 @@
+import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/library/library_entry.dart';
 import '../../../utils/result.dart';
 
@@ -14,6 +15,13 @@ abstract class ChecklistLibraryRepository {
   /// file with no checklist in it is refused. A replaced entry stays the
   /// favorite it was.
   Future<Result<LibraryEntry>> install(LibraryEntry entry);
+
+  /// The aircraft in the simulator that have a checklist, loaded or not.
+  Future<Result<List<AircraftIdentity>>> simulatorAircraft();
+
+  /// As [install], taking the text of the aircraft at the entry's path, which
+  /// need not be loaded. It is one [simulatorAircraft] returned.
+  Future<Result<LibraryEntry>> installListed(LibraryEntry entry);
 
   /// Marks the entry called [id] as a favorite or not.
   Future<Result<void>> setFavorite(String id, bool favorite);

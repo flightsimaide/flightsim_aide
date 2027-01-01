@@ -512,7 +512,7 @@ Future<void> showAddSheet(BuildContext context) async {
   if (!context.mounted) return;
   switch (choice) {
     case 'sim':
-      install?.start();
+      await install?.chooseFromSimulator();
     case 'web':
       _notBuilt(context, 'Get checklists');
     case 'file':

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aircraft_catalog.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -66,5 +67,8 @@ std::string checklistsJson(const std::vector<std::string>& checklists, const std
 
 /// `{"error":"<code>","message":"<text>"}`.
 std::string errorJson(const std::string& code, const std::string& message);
+
+/// The body of `GET /v1/installed`.
+std::string installedJson(const std::vector<CatalogAircraft>& aircraft);
 
 }  // namespace flightsim_aide

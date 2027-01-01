@@ -48,6 +48,7 @@ List<RepositoryProvider<dynamic>> productionProviders({
       create: (_) => ChecklistLibraryRepositoryImpl(
         storage: FileLibraryStorageService.inApplicationSupport(),
         simulator: link.source,
+        catalog: link.catalog,
       ),
     ),
     RepositoryProvider<VoiceRepository>(

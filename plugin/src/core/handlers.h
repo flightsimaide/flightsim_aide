@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aircraft_catalog.h"
 #include "cache.h"
 #include "checklist_choice.h"
 #include "http_types.h"
@@ -33,6 +34,14 @@ Response handleChecklists(const Request& request, ChecklistChoice& choice);
 /// `{"checklist":null}` to take an earlier pick back. Never selects a path:
 /// the name must be one [ChecklistChoice::list] returned.
 Response handleChecklistChoice(const Request& request, ChecklistChoice& choice);
+
+/// `GET /v1/installed` and `HEAD` (section 15).
+Response handleInstalled(const Request& request, AircraftCatalog& catalog);
+
+/// `POST /v1/installed-checklist` with `{"aircraftPath":"..."}`: 200 with the
+/// file's bytes, 400, 404 (`unknown_aircraft`) or 413. Never opens the path it is
+/// given: it must be one the catalog lists.
+Response handleInstalledChecklist(const Request& request, AircraftCatalog& catalog);
 
 /// Files larger than this are refused with 413 (2 MB).
 constexpr int64_t kMaxChecklistBytes = 2097152;

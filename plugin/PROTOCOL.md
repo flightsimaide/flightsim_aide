@@ -41,7 +41,7 @@ The app learns the sim's IP from X-Plane's multicast beacon (or a manual entry),
 
 ## 3. HTTP rules (all endpoints)
 
-- Served paths: `/v1/hello`, `/v1/aircraft`, `/v1/checklist` and the WebSocket `/v1/stream`; the Microsoft Flight Simulator companion also serves `/v1/checklists` and `/v1/checklist-choice` (section 11). Query strings are ignored. No request value is a path or selects an arbitrary file; the only file the plugin opens for a client is the current aircraft's checklist, chosen by the plugin. The one request that names a checklist (section 11) must name one the plugin listed.
+- Served paths: `/v1/hello`, `/v1/aircraft`, `/v1/checklist` and the WebSocket `/v1/stream`; the Microsoft Flight Simulator companion also serves `/v1/checklists` and `/v1/checklist-choice` (section 11), and the X-Plane plugin `/v1/installed` and `/v1/installed-checklist` (section 15). Query strings are ignored. No request value is a path or selects an arbitrary file; the only files the plugin opens for a client are checklists it chose itself: the current aircraft's, and those of the aircraft it listed (section 15). The one request that names a checklist (section 11) must name one the plugin listed.
 - A served path accepts `GET` and `HEAD`; any other method on it gives `405` with `Allow: GET, HEAD` (`/v1/checklist-choice` accepts `POST` only and gives `405` with `Allow: POST`). Any other path gives `404`, whatever the method (this includes `//v1/aircraft`, `/v1/checklist/..%2f..` and `/`).
 - `HEAD` returns the headers of the matching `GET` (including `Content-Length`) and no body.
 - Errors are small JSON bodies `{"error":"<code>","message":"<text>"}` with the right status. Codes used: `not_found` (404), `method_not_allowed` (405), `upgrade_required` (400, plain `GET` on the stream path), `no_checklist` (404 on `/v1/checklist`), `too_large` (413), `limit` (503, see section 7).
@@ -388,3 +388,17 @@ The plugin answers only devices the user has approved in X-Plane, and each has a
 **The user's side.** The window shows each request with **Read only**, **Read and modify** and **Deny**. **Plugins > FlightSim Aide > Devices...** shows the same window with every approved device, its address and access, and lets the user change a device between the two or forget it. Access applies at once, also to a stream already open. Forgetting a device (or dropping the oldest of a full list) also closes its open streams (plugin 0.22.0): nothing more is sent on them. The list (at most 16 devices; the oldest goes when another is approved) is kept in `flightsim_aide_pairs.txt` next to X-Plane's preferences.
 
 **Safety.** The LAN-only rule of section 3 still applies, and the token travels as plain text on the LAN (no TLS), so someone who can watch the traffic could copy it. Approval keeps other devices and other software on the network out; it does not hide the traffic.
+
+## 15. Installed aircraft: `GET /v1/installed` and `POST /v1/installed-checklist` (X-Plane, plugin 0.25.0)
+
+So that the app can install the checklist of an aircraft that is not loaded. A plugin without them answers 404. Both need a token like every other request (section 14).
+
+**`GET /v1/installed`** (and `HEAD`): `200`, `application/json; charset=utf-8`, `Cache-Control: no-store`. Every `.acf` under `<X-Plane>/Aircraft` (at most 5 folders down) that has a checklist file, sorted by path:
+
+```json
+{"aircraft":[{"aircraftPath":"<X-Plane>/Aircraft/Maker/Jet/Jet.acf","checklistModified":1761206400123,"checklistSize":267,"icao":"JET1","description":"A jet","name":"Jet","manufacturer":"Maker","developer":"Studio","categories":["airliner"]}]}
+```
+
+`aircraftPath`, `checklistModified` and `checklistSize` are always there; the other fields are as in section 4 and left out when empty. `aircraftPath` is spelled exactly as section 4 spells it for that aircraft once loaded. The checklist is the one the aircraft would get when loaded (the picked file of section 11, else the default order).
+
+**`POST /v1/installed-checklist`** with `{"aircraftPath":"..."}` (at most 1 KB): `200` with the raw bytes of that aircraft's checklist, `Content-Type: text/plain`, `ETag: "<mtime>-<size>"`. `400 bad_request`, `404 unknown_aircraft` (the text is not a path the list names: it is compared, never opened), `413 too_large`, `500 unreadable`; any other method is `405` with `Allow: POST`. Nothing is written and the loaded aircraft is not touched.
