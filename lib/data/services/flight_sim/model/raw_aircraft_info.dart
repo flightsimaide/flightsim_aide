@@ -13,6 +13,10 @@ class RawAircraftInfo extends Equatable {
     this.checklistModified,
     this.checklistSize,
     this.choiceNeeded = false,
+    this.name = '',
+    this.manufacturer = '',
+    this.developer = '',
+    this.categories = const [],
   });
 
   /// The protocol version the plugin speaks.
@@ -43,6 +47,18 @@ class RawAircraftInfo extends Equatable {
   /// and the person can pick one (`choiceNeeded` in section 11 of the protocol).
   final bool choiceNeeded;
 
+  /// The name in the aircraft's file (X-Plane); may be empty.
+  final String name;
+
+  /// Who makes it, from the same file; may be empty.
+  final String manufacturer;
+
+  /// Who made this model of it (X-Plane); may be empty.
+  final String developer;
+
+  /// The category words of section 4; unknown ones are kept as sent.
+  final List<String> categories;
+
   @override
   List<Object?> get props => [
     protocolVersion,
@@ -54,5 +70,9 @@ class RawAircraftInfo extends Equatable {
     checklistModified,
     checklistSize,
     choiceNeeded,
+    name,
+    manufacturer,
+    developer,
+    categories,
   ];
 }

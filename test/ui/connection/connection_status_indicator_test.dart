@@ -3,6 +3,7 @@ import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/discovered_sim.dart';
 import 'package:flightsim_aide/ui/connection/cubit/connection_cubit.dart';
+import 'package:flightsim_aide/ui/connection/cubit/connection_notice_cubit.dart';
 import 'package:flightsim_aide/ui/connection/cubit/connection_state.dart';
 import 'package:flightsim_aide/ui/connection/widgets/connection_status_indicator.dart';
 import 'package:flightsim_aide/ui/core/themes/app_theme.dart';
@@ -149,11 +150,53 @@ void main() {
       expect(find.text('WIN · X-Plane'), findsOneWidget);
     });
 
-    testWidgets('tapping it does nothing', (tester) async {
+    testWidgets('tapping it without a router is harmless', (tester) async {
       await pump(tester);
       await tester.tap(find.byKey(const Key('connection-indicator')));
       await tester.pump();
       expect(find.text('Page'), findsOneWidget);
+    });
+
+    testWidgets('the icon flashes only while an established link is lost', (
+      tester,
+    ) async {
+      final notices = ConnectionNoticeCubit(connection: cubit);
+      addTearDown(notices.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: MultiBlocProvider(
+            providers: [
+              BlocProvider<ConnectionCubit>.value(value: cubit),
+              BlocProvider<ConnectionNoticeCubit>.value(value: notices),
+            ],
+            child: const Scaffold(body: ConnectionStatusIndicator()),
+          ),
+        ),
+      );
+      double opacity() => tester
+          .widget<Opacity>(find.byKey(const Key('connection-indicator-flash')))
+          .opacity;
+      sim.setAircraft(
+        const AircraftIdentity(
+          icao: 'C172',
+          description: 'Cessna 172',
+          aircraftPath: 'a.acf',
+          generation: 1,
+        ),
+      );
+      sim.setStatus(const ConnectionConnected());
+      await settle(tester);
+      await tester.pump(flashHalfPeriod);
+      expect(opacity(), 1);
+      sim.setStatus(const ConnectionSimUnreachable());
+      await settle(tester);
+      await tester.pump(flashHalfPeriod);
+      expect(opacity(), lessThan(1));
+      sim.setStatus(const ConnectionConnected());
+      await settle(tester);
+      expect(opacity(), 1);
+      await tester.pumpWidget(const SizedBox());
     });
   });
 }

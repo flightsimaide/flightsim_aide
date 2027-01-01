@@ -161,6 +161,17 @@ void main() {
       );
     });
 
+    test('SEEN wraps a condition, alone or as a step (O13)', () {
+      final one = _ok('SEEN(a:1&&b:1)');
+      expect(one, isA<SeenCondition>());
+      final seq = _ok('SEEN(a:1)&&SEEN(b:1)->a:0&&b:0');
+      expect(seq, isA<SequenceCondition>());
+      expect(
+        const ConditionExpressionParser().parse('SEEN(a:1').failed,
+        isTrue,
+      );
+    });
+
     test('subtraction still reads as before', () {
       expect(
         _ok('x:10-2'),
@@ -337,6 +348,31 @@ void main() {
         AndCondition([
           CompareCondition(_d('a'), CompareOp.less, _d('b')),
           CompareCondition(_d('a'), CompareOp.greater, _n(1)),
+        ]),
+      );
+    });
+  });
+
+  group('a bit of a byte name[n].b (D-114)', () {
+    test('is a plain atom on that bit', () {
+      expect(
+        _ok('abus/x/MSGSET2[3].1:1'),
+        CompareCondition(
+          const DatarefExpr(Dataref('abus/x/MSGSET2', 3, 1)),
+          CompareOp.equal,
+          _n(1),
+        ),
+      );
+    });
+
+    test('reads in && and in a sequence', () {
+      const a = DatarefExpr(Dataref('m', 0, 1));
+      const b = DatarefExpr(Dataref('m', 1, 2));
+      expect(
+        _ok('m[0].1:1&&m[1].2:1'),
+        AndCondition([
+          CompareCondition(a, CompareOp.equal, _n(1)),
+          CompareCondition(b, CompareOp.equal, _n(1)),
         ]),
       );
     });

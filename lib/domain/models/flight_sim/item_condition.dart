@@ -200,6 +200,7 @@ sealed class ItemCondition extends Equatable {
     CrossingCondition() ||
     ChangeCondition() ||
     DelayCondition() ||
+    SeenCondition() ||
     SequenceCondition() => true,
     AndCondition(:final parts) ||
     OrCondition(:final parts) => parts.any((p) => p.needsMemory),
@@ -210,6 +211,7 @@ sealed class ItemCondition extends Equatable {
   /// has to be evaluated again after a while even if no value changed.
   bool get usesTime => switch (this) {
     DelayCondition() => true,
+    SeenCondition(:final inner) => inner.usesTime,
     SequenceCondition(:final steps) => steps.any(
       (s) => s is ConditionStep && s.condition.usesTime,
     ),
@@ -407,6 +409,24 @@ final class DelayCondition extends ItemCondition {
 
   @override
   List<Object?> get props => [seconds];
+}
+
+/// `SEEN(condition)`: met from the first moment [inner] holds, and stays met
+/// until the step it stands in ends (`GRAMMAR.md` O13). It remembers that
+/// something happened, so `SEEN(a)&&SEEN(b)` is met once both have held, in
+/// any order and even if neither holds any more. Needs memory.
+final class SeenCondition extends ItemCondition {
+  /// Creates the node.
+  const SeenCondition(this.inner);
+
+  /// The condition watched for.
+  final ItemCondition inner;
+
+  @override
+  Iterable<Dataref> get allSignals => inner.allSignals;
+
+  @override
+  List<Object?> get props => [inner];
 }
 
 /// One step of a [SequenceCondition].

@@ -191,7 +191,7 @@ void main() {
       await pumpHome(tester, const AttachClean());
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.byType(ChecklistListScreen), findsNothing);
-      await tapChecklistsCard(tester);
+      await tapChecklistsTab(tester);
       expect(find.byType(ChecklistDetailScreen), findsNothing);
       expect(find.byType(ChecklistListScreen), findsOneWidget);
       await finish(tester);

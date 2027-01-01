@@ -39,6 +39,7 @@ class FakeCompanionPluginServer {
     int port = 0,
     Now? now,
     Duration tickInterval = const Duration(milliseconds: 10),
+    int maxSubscriptions = FakePluginStreamEngine.defaultMaxSubscriptions,
   }) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
     final values = jsonDecode(
@@ -51,10 +52,15 @@ class FakeCompanionPluginServer {
         for (final e
             in (values['arrays'] as Map<String, Object?>? ?? {}).entries)
           e.key: (e.value! as List<Object?>).cast<num>(),
+        for (final e
+            in (values['bytes'] as Map<String, Object?>? ?? {}).entries)
+          e.key: (e.value! as List<Object?>).cast<num>(),
       },
+      byteArrays: (values['bytes'] as Map<String, Object?>? ?? {}).keys.toSet(),
       unsupported: (values['unsupported']! as List<Object?>)
           .cast<String>()
           .toSet(),
+      maxSubscriptions: maxSubscriptions,
     );
     return FakeCompanionPluginServer._(server, engine, tickInterval);
   }
@@ -90,9 +96,75 @@ class FakeCompanionPluginServer {
   String? os = 'windows';
   String pluginVersion = '0.1.0';
 
+  /// The `product` the hello reports; null leaves the field out, as a plugin
+  /// older than 0.21.0 or another plugin on the same ports does.
+  String? product = 'flightsim_aide';
+
+  /// Holds back the hello's answer, so that another server can answer first.
+  Duration helloDelay = Duration.zero;
+
   /// The `runId` the hello reports; null leaves the field out. Tests change it
   /// to act out an X-Plane restart.
   String? runId = 'a1b2c3d4e5f60718';
+
+  /// Whether this plugin asks the user to approve devices (`PROTOCOL.md`
+  /// section 14, plugin 0.20.0): the hello then carries `installId` and
+  /// `pairing`, and every request but the hello and `/v1/pair` needs a token.
+  bool pairingSupported = false;
+
+  /// The `installId` the hello reports.
+  String installId = '0123456789abcdef';
+
+  /// The tokens the user approved, each with whether it may write.
+  final Map<String, bool> pairedTokens = {};
+
+  /// Devices waiting for the user's answer, by request id.
+  final Map<String, FakePairRequest> pendingRequests = {};
+
+  /// Devices the user denied, by name and address.
+  final Set<String> deniedDevices = {};
+
+  /// The tokens of approved requests the device has not collected yet.
+  final Map<String, ({String token, bool canWrite, String name})> _approved =
+      {};
+
+  final Set<String> _deniedIds = {};
+
+  int _tokenCounter = 0;
+  int _requestCounter = 0;
+
+  /// The user approves the waiting request [requestId] (X-Plane's window).
+  void approve(String requestId, {bool canWrite = false}) {
+    final request = pendingRequests.remove(requestId)!;
+    final token = (++_tokenCounter).toRadixString(16).padLeft(32, '0');
+    pairedTokens[token] = canWrite;
+    _approved[requestId] = (
+      token: token,
+      canWrite: canWrite,
+      name: request.name,
+    );
+  }
+
+  /// The user denies the waiting request [requestId].
+  void deny(String requestId) {
+    final request = pendingRequests.remove(requestId)!;
+    _deniedIds.add(requestId);
+    deniedDevices.add('${request.name}|${request.address}');
+  }
+
+  /// The request lapses without an answer.
+  void expire(String requestId) => pendingRequests.remove(requestId);
+
+  /// The user changes an approved device (the Devices window).
+  void setCanWrite(String token, bool canWrite) =>
+      pairedTokens[token] = canWrite;
+
+  /// Forgets every approved device.
+  void forgetPaired() => pairedTokens.clear();
+
+  /// Whether the hello carries `maxSubscriptions`; false imitates a plugin
+  /// older than 0.12.0.
+  bool advertiseMaxSubscriptions = true;
   late int _generation;
 
   /// The Microsoft Flight Simulator companion's checklist list and pick
@@ -273,6 +345,7 @@ class FakeCompanionPluginServer {
     final head = request.method == 'HEAD';
     final served = {
       '/v1/hello',
+      if (pairingSupported) '/v1/pair',
       '/v1/aircraft',
       '/v1/checklist',
       '/v1/stream',
@@ -280,6 +353,34 @@ class FakeCompanionPluginServer {
     };
     if (path == null || !served.contains(path)) {
       await _error(res, 404, 'not_found', 'No such path.', head: head);
+      return;
+    }
+    if (pairingSupported &&
+        path != '/v1/hello' &&
+        path != '/v1/pair' &&
+        !_paired(request)) {
+      await _error(
+        res,
+        401,
+        'unauthorized',
+        'This device is not paired with the plugin.',
+        head: head,
+      );
+      return;
+    }
+    if (path == '/v1/pair') {
+      if (request.method != 'POST') {
+        res.headers.set('allow', 'POST');
+        await _error(
+          res,
+          405,
+          'method_not_allowed',
+          'Only POST is allowed.',
+          head: false,
+        );
+        return;
+      }
+      await _pair(request);
       return;
     }
     if (path == '/v1/checklist-choice') {
@@ -326,6 +427,94 @@ class FakeCompanionPluginServer {
       default:
         await _streamRequest(request, head);
     }
+  }
+
+  String _tokenOf(HttpRequest request) {
+    final header = request.headers.value('authorization') ?? '';
+    return header.toLowerCase().startsWith('bearer ')
+        ? header.substring(7).trim()
+        : '';
+  }
+
+  bool _paired(HttpRequest request) =>
+      pairedTokens.containsKey(_tokenOf(request));
+
+  /// `POST /v1/pair`.
+  Future<void> _pair(HttpRequest request) async {
+    final res = request.response;
+    final raw = await request.fold<List<int>>([], (a, b) => a..addAll(b));
+    Object? json;
+    try {
+      json = jsonDecode(utf8.decode(raw));
+    } on FormatException {
+      json = null;
+    }
+    if (json is! Map<String, Object?> ||
+        (json['name'] != null && json['name'] is! String) ||
+        (json['requestId'] != null && json['requestId'] is! String)) {
+      await _error(res, 400, 'bad_request', 'Not understood.', head: false);
+      return;
+    }
+    final requestId = json['requestId'] as String?;
+    if (requestId != null) {
+      final done = _approved.remove(requestId);
+      if (done != null) {
+        await _json(res, 200, {
+          'status': 'approved',
+          'token': done.token,
+          'id': done.token.substring(26),
+          'name': done.name,
+          'access': done.canWrite ? 'write' : 'read',
+        }, head: false);
+      } else if (pendingRequests.containsKey(requestId)) {
+        await _json(res, 202, {
+          'status': 'pending',
+          'requestId': requestId,
+        }, head: false);
+      } else if (_deniedIds.contains(requestId)) {
+        await _error(res, 403, 'denied', 'No.', head: false);
+      } else {
+        await _error(res, 410, 'expired', 'Ask again.', head: false);
+      }
+      return;
+    }
+    final name = (json['name'] as String?) ?? 'device';
+    final address = request.connectionInfo?.remoteAddress.address ?? '';
+    if (deniedDevices.contains('$name|$address')) {
+      await _error(res, 403, 'denied', 'No.', head: false);
+      return;
+    }
+    // An approved device that asks again collects its approval.
+    for (final entry in _approved.entries) {
+      if (entry.value.name == name) {
+        final done = _approved.remove(entry.key)!;
+        await _json(res, 200, {
+          'status': 'approved',
+          'token': done.token,
+          'id': done.token.substring(26),
+          'name': done.name,
+          'access': done.canWrite ? 'write' : 'read',
+        }, head: false);
+        return;
+      }
+    }
+    for (final existing in pendingRequests.values) {
+      if (existing.name == name && existing.address == address) {
+        await _json(res, 202, {
+          'status': 'pending',
+          'requestId': existing.id,
+        }, head: false);
+        return;
+      }
+    }
+    final id = (++_requestCounter).toRadixString(16).padLeft(16, '0');
+    pendingRequests[id] = FakePairRequest(
+      id: id,
+      name: name,
+      details: (json['details'] as String?) ?? '',
+      address: address,
+    );
+    await _json(res, 202, {'status': 'pending', 'requestId': id}, head: false);
   }
 
   /// `POST /v1/checklist-choice`.
@@ -426,14 +615,31 @@ class FakeCompanionPluginServer {
   }) => _json(res, status, {'error': code, 'message': message}, head: head);
 
   Future<void> _hello(HttpRequest request, bool head) async {
+    if (helloDelay > Duration.zero) await Future<void>.delayed(helloDelay);
     await _json(request.response, 200, {
       'protocolVersion': protocolVersion,
+      'product': ?product,
       'sim': {'kind': simKind, 'version': simVersion},
       'os': ?os,
       'pluginVersion': pluginVersion,
       'runId': ?runId,
       'port': port,
       'streamPath': '/v1/stream',
+      if (stream.writes != null)
+        'writes': pairingSupported
+            ? (pairedTokens[_tokenOf(request)] ?? false)
+            : stream.writes,
+      if (pairingSupported) ...{
+        'installId': installId,
+        'pairing': {
+          'paired': _paired(request),
+          if (_paired(request))
+            'access': pairedTokens[_tokenOf(request)]! ? 'write' : 'read',
+        },
+      },
+      'maxSubscriptions': ?(advertiseMaxSubscriptions
+          ? stream.maxSubscriptions
+          : null),
     }, head: head);
   }
 
@@ -553,4 +759,27 @@ class FakeCompanionPluginServer {
     }
     return false;
   }
+}
+
+/// A device waiting in the fake plugin for the user's answer.
+class FakePairRequest {
+  /// Creates the request.
+  const FakePairRequest({
+    required this.id,
+    required this.name,
+    required this.details,
+    required this.address,
+  });
+
+  /// What the device polls with.
+  final String id;
+
+  /// The model the device gave.
+  final String name;
+
+  /// The system the device gave.
+  final String details;
+
+  /// The address it asked from.
+  final String address;
 }

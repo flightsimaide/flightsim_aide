@@ -37,6 +37,10 @@ Future<void> _pump(
   bool skipped = false,
   bool disagreed = false,
   bool autoOn = false,
+  bool hasDetails = false,
+  ExpandedMark mark = ExpandedMark.full,
+  bool detailsOpen = false,
+  VoidCallback? onDetails,
 }) {
   if (size != null) {
     tester.view.physicalSize = size;
@@ -61,6 +65,10 @@ Future<void> _pump(
             skipped: skipped,
             disagreed: disagreed,
             autoOn: autoOn,
+            hasDetails: hasDetails,
+            mark: mark,
+            detailsOpen: detailsOpen,
+            onDetails: onDetails,
           ),
         ),
       ),
@@ -296,18 +304,90 @@ void main() {
       );
     });
 
-    testWidgets('tapping the label toggles', (tester) async {
+    testWidgets('only the circle ticks: the label and the result do not', (
+      tester,
+    ) async {
       var taps = 0;
       await _pump(tester, _check, onTap: () => taps++);
       await tester.tap(find.text('Parking brake'));
+      await tester.tap(find.text('SET'));
+      expect(taps, 0);
+      await tester.tap(find.byKey(tickAreaKey));
       expect(taps, 1);
     });
 
-    testWidgets('tapping the result text toggles', (tester) async {
+    testWidgets('the tick area is big enough for a finger', (tester) async {
+      await _pump(tester, _check);
+      final area = tester.getSize(find.byKey(tickAreaKey));
+      expect(area.width, greaterThanOrEqualTo(48));
+      expect(area.height, greaterThanOrEqualTo(48));
+    });
+
+    testWidgets('the middle shows or hides the training text, if there is '
+        'any', (tester) async {
       var taps = 0;
-      await _pump(tester, _check, onTap: () => taps++);
+      var flips = 0;
+      await _pump(
+        tester,
+        _check,
+        onTap: () => taps++,
+        hasDetails: true,
+        onDetails: () => flips++,
+      );
+      await tester.tap(find.text('Parking brake'));
+      await tester.tap(find.byKey(detailsAreaKey));
+      expect([taps, flips], [0, 2]);
       await tester.tap(find.text('SET'));
-      expect(taps, 1);
+      expect([taps, flips], [0, 2]);
+    });
+
+    testWidgets('without training text the middle does nothing and there is '
+        'no mark', (tester) async {
+      var flips = 0;
+      await _pump(tester, _check, onDetails: () => flips++);
+      await tester.tap(find.byKey(detailsAreaKey));
+      expect(flips, 0);
+      expect(find.byKey(expandedDetailsKey), findsNothing);
+    });
+
+    testWidgets('a row with training text shows "Expanded details"', (
+      tester,
+    ) async {
+      await _pump(tester, _check, hasDetails: true);
+      expect(find.text('Expanded details'), findsOneWidget);
+      expect(find.byIcon(Icons.expand_more), findsOneWidget);
+      await _pump(tester, _check, hasDetails: true, detailsOpen: true);
+      expect(find.byIcon(Icons.expand_less), findsOneWidget);
+    });
+
+    testWidgets('the mark can be only the arrow, or left off', (tester) async {
+      await _pump(tester, _check, hasDetails: true, mark: ExpandedMark.caret);
+      expect(find.text('Expanded details'), findsNothing);
+      expect(find.byIcon(Icons.expand_more), findsOneWidget);
+      var flips = 0;
+      await _pump(
+        tester,
+        _check,
+        hasDetails: true,
+        mark: ExpandedMark.none,
+        onDetails: () => flips++,
+      );
+      expect(find.byKey(expandedDetailsKey), findsNothing);
+      await tester.tap(find.byKey(detailsAreaKey));
+      expect(flips, 1);
+    });
+
+    testWidgets('a tap anywhere on a details line calls onDetails', (
+      tester,
+    ) async {
+      var flips = 0;
+      await _pump(
+        tester,
+        const ChecklistItem(ChecklistItemType.details, 'Some training text'),
+        onDetails: () => flips++,
+      );
+      await tester.tap(find.text('Some training text'));
+      expect(flips, 1);
     });
 
     testWidgets('tapping the marker toggles once (not twice)', (tester) async {
@@ -485,38 +565,46 @@ void main() {
       tester,
     ) async {
       await _pump(tester, _manual, autoOn: true);
-      expect(find.text('manual item'), findsOneWidget);
+      expect(find.text('Manual item'), findsOneWidget);
     });
 
     testWidgets('with auto off nothing is flagged', (tester) async {
       await _pump(tester, _manual);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
     });
 
     testWidgets('item with a condition has no label', (tester) async {
       await _pump(tester, withCondition, autoOn: true);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
     });
 
-    testWidgets('a flagged row keeps the normal tint (it joins its details)', (
+    testWidgets('a manual row is vivid cyan, not the plain row colour', (
       tester,
     ) async {
       await _pump(tester, withCondition, autoOn: true);
       final plain = _rowColour(tester);
       await _pump(tester, _manual, autoOn: true);
-      expect(_rowColour(tester), plain);
+      expect(_rowColour(tester), isNot(plain));
+      expect(_rowColour(tester), StatusColors.light.manualItem);
+    });
+
+    testWidgets('a manual row is not the ticked-row colour', (tester) async {
+      await _pump(tester, _manual, checked: true, autoOn: true);
+      final ticked = _rowColour(tester);
+      await _pump(tester, _manual, autoOn: true);
+      expect(_rowColour(tester), isNot(ticked));
     });
 
     testWidgets('checked and skipped rows do not show it', (tester) async {
       await _pump(tester, _manual, checked: true, autoOn: true);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
       await _pump(tester, _manual, skipped: true, autoOn: true);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
     });
 
     testWidgets('notes do not show it', (tester) async {
       await _pump(tester, _note, autoOn: true);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
     });
 
     for (final theme in [AppTheme.light, AppTheme.dark]) {
@@ -536,20 +624,8 @@ void main() {
             ),
           ),
         );
-        final label = tester.widget<Text>(find.text('manual item'));
-        final fill =
-            (tester
-                        .widget<DecoratedBox>(
-                          find
-                              .ancestor(
-                                of: find.text('manual item'),
-                                matching: find.byType(DecoratedBox),
-                              )
-                              .first,
-                        )
-                        .decoration
-                    as BoxDecoration)
-                .color!;
+        final label = tester.widget<Text>(find.text('Manual item'));
+        final fill = _rowColour(tester)!;
         expect(
           contrastRatio(label.style!.color!, fill),
           greaterThanOrEqualTo(4.5),

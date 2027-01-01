@@ -4,6 +4,7 @@ import '../data/repositories/checklist/checklist_choice_repository.dart';
 import '../data/repositories/flight_sim/flight_sim_repository_remote.dart';
 import '../data/repositories/settings/settings_repository.dart';
 import '../data/repositories/settings/settings_repository_impl.dart';
+import '../data/services/checklist/aircraft_catalog_service.dart';
 import '../data/services/checklist/network_checklist_source_service.dart';
 import '../data/services/flight_sim/companion_beacon_discovery.dart';
 import '../data/services/flight_sim/companion_plugin_service.dart';
@@ -14,6 +15,8 @@ import '../data/services/flight_sim/network_status_service.dart';
 import '../data/services/flight_sim/plugin_session_service.dart';
 import '../data/services/flight_sim/xplane_beacon_discovery.dart';
 import '../data/services/local/checklist_cache_service.dart';
+import '../data/services/local/device_identity_service.dart';
+import '../data/services/local/pairing_token_service.dart';
 import '../data/services/local/preferences_service.dart';
 import '../domain/models/settings/user_options.dart';
 
@@ -34,10 +37,15 @@ class NetworkLink {
   }) {
     _client = http.Client();
     _http = HttpCompanionPluginService(client: _client);
-    flightSim = FlightSimConnectionService(companion: _http);
+    final preferences = SharedPreferencesService();
+    flightSim = FlightSimConnectionService(
+      companion: _http,
+      tokens: PreferencesPairingTokenService(preferences),
+      identity: PlatformDeviceIdentityService(),
+    );
     sessions = PluginSessionService(flightSim: flightSim, companion: _http);
     network = PollingNetworkStatusService();
-    settings = SettingsRepositoryImpl(preferences: SharedPreferencesService());
+    settings = SettingsRepositoryImpl(preferences: preferences);
     flightSimRepository = FlightSimRepositoryRemote(
       flightSim: flightSim,
       sessions: sessions,
@@ -62,6 +70,10 @@ class NetworkLink {
       sessions: sessions,
       companion: _http,
       cache: FileChecklistCacheService.inApplicationSupport(),
+    );
+    catalog = NetworkAircraftCatalogService(
+      sessions: sessions,
+      companion: _http,
     );
   }
 
@@ -99,6 +111,9 @@ class NetworkLink {
 
   /// The checklist source the repository reads from.
   late final NetworkChecklistSourceService source;
+
+  /// The aircraft that can be installed without being loaded.
+  late final NetworkAircraftCatalogService catalog;
 
   /// Starts listening and connects to the sim (does not wait for the plugin).
   void start() {

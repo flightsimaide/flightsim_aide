@@ -77,13 +77,27 @@ void main() {
     await sim.dispose();
   }
 
+  // The states in the order a device sends them.
+  void send(WidgetTester tester, List<AppLifecycleState> states) =>
+      states.forEach(tester.binding.handleAppLifecycleStateChanged);
+  void background(WidgetTester tester) => send(tester, const [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+  ]);
+  void foreground(WidgetTester tester) => send(tester, const [
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]);
+
   testWidgets('backgrounding pauses the link and notes the time; coming back '
       'resumes', (tester) async {
     await pumpApp(tester);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    background(tester);
     await tester.pump();
     expect(sim.pauses, 1);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    foreground(tester);
     await tester.pump();
     expect(sim.resumes, 1);
     await finish(tester);
@@ -93,8 +107,8 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester, withSim: false);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    background(tester);
+    foreground(tester);
     await tester.pump();
     expect(tester.takeException(), isNull);
     await finish(tester);
@@ -111,7 +125,8 @@ void main() {
     storage.failWrites = true;
     progress.toggle('Taxi', 0);
     await tester.runAsync(pumpEventQueue);
-    await tester.pump();
+    // Past the "Connected" snackbar that the warning replaces.
+    await tester.pumpAndSettle();
     expect(
       find.text('Could not save your progress on this device.'),
       findsOneWidget,

@@ -1,6 +1,7 @@
 import '../../models/checklist/checklist.dart';
 import '../../models/checklist/checklist_item.dart';
 import '../../models/checklist/checklist_progress.dart';
+import '../../models/checklist/flight_mark.dart';
 import '../../models/voice/voice_prompt.dart';
 import '../../models/voice/voice_settings.dart';
 
@@ -183,7 +184,7 @@ class BuildVoicePromptUseCase {
   /// Text for speech: an all-capital word of four or more letters is lower
   /// case, so the voice reads it as a word and does not spell it. Shorter
   /// ones (`ENG`, `OAT`) stay as they are.
-  static String _say(String text) => text.replaceAllMapped(
+  static String _say(String text) => FlightMark.strip(text).replaceAllMapped(
     RegExp(r'\b[A-Z]{4,}\b'),
     (m) => m.group(0)!.toLowerCase(),
   );

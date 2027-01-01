@@ -401,6 +401,53 @@ void main() {
     });
   });
 
+  group('SEEN (O13)', () {
+    Tri step(ConditionState s, ItemCondition c, Map<String, double?> v) =>
+        _eval.evaluate(c, MapValues(v), s, variables: {});
+    final both = AndCondition([
+      SeenCondition(CompareCondition(_d('a'), CompareOp.equal, _n(1))),
+      SeenCondition(CompareCondition(_d('b'), CompareOp.equal, _n(1))),
+    ]);
+
+    test('holds after the value has gone, whichever came first', () {
+      for (final order in [
+        ['a', 'b'],
+        ['b', 'a'],
+      ]) {
+        final s = ConditionState();
+        expect(step(s, both, {'a': 0, 'b': 0}), Tri.notMet);
+        expect(step(s, both, {order[0]: 1, order[1]: 0}), Tri.notMet);
+        expect(step(s, both, {'a': 0, 'b': 0}), Tri.notMet);
+        expect(step(s, both, {order[1]: 1, order[0]: 0}), Tri.met);
+        expect(step(s, both, {'a': 0, 'b': 0}), Tri.met);
+      }
+    });
+
+    test('both at once, and a missing value is unknown until seen', () {
+      final s = ConditionState();
+      expect(step(s, both, {'a': null, 'b': 0}), Tri.unknown);
+      expect(step(s, both, {'a': 1, 'b': 1}), Tri.met);
+      expect(step(s, both, {'a': null, 'b': null}), Tri.met);
+    });
+
+    test('is forgotten when the next step starts', () {
+      final seq = SequenceCondition([
+        ConditionStep(both),
+        ConditionStep(
+          AndCondition([
+            CompareCondition(_d('a'), CompareOp.equal, _n(0)),
+            CompareCondition(_d('b'), CompareOp.equal, _n(0)),
+          ]),
+        ),
+      ]);
+      final s = ConditionState();
+      expect(step(s, seq, {'a': 1, 'b': 0}), Tri.notMet);
+      expect(step(s, seq, {'a': 0, 'b': 1}), Tri.notMet);
+      expect(step(s, seq, {'a': 1, 'b': 0}), Tri.notMet);
+      expect(step(s, seq, {'a': 0, 'b': 0}), Tri.met);
+    });
+  });
+
   group('chain a->b->c->d (O11)', () {
     CrossingCondition chain(List<double> p) => CrossingCondition(
       _d('x'),

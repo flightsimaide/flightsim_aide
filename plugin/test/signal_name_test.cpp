@@ -45,3 +45,24 @@ TEST_CASE("a malformed or oversize range is refused") {
     CHECK_FALSE(parseSignalName(bad).has_value());
   }
 }
+
+TEST_CASE("base[n].b is a bit of a byte") {
+  const auto n = parseSignalName("abus/x/words/EICAS/1/MSGSET2[3].1");
+  REQUIRE(n.has_value());
+  CHECK(n->base == "abus/x/words/EICAS/1/MSGSET2");
+  CHECK(n->index == 3);
+  CHECK(n->last == -1);
+  CHECK(n->bit == 1);
+  CHECK(n->isBit());
+  CHECK(parseSignalName("a[0].0")->bit == 0);
+  CHECK(parseSignalName("a[0].7")->bit == 7);
+  CHECK_FALSE(parseSignalName("a[0]")->isBit());
+  CHECK_FALSE(parseSignalName("a")->isBit());
+}
+
+TEST_CASE("a malformed or misplaced bit is refused") {
+  for (const char* bad : {"a[0].8", "a[0].9", "a[0].", "a[0].10", "a[0].-1", "a[0].a", "a[0]. 1", "a[0].1x",
+                          "a[0..1].1", "a[0],1", "a[0]..1"}) {
+    CHECK_FALSE(parseSignalName(bad).has_value());
+  }
+}

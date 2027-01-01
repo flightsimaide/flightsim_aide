@@ -22,6 +22,7 @@ import '../../../testing/fakes/repositories/fake_checklist_repository.dart';
 import '../../../testing/fakes/repositories/fake_flight_sim_repository.dart';
 import '../../../testing/fakes/repositories/fake_settings_repository.dart';
 import '../../../testing/fakes/services/manual_clock.dart';
+import '../../../testing/tick_area.dart';
 
 const _count = 40;
 
@@ -102,7 +103,7 @@ void main() {
 
   Future<void> tick(WidgetTester tester, int from, int to) async {
     for (var i = from; i <= to; i++) {
-      await tester.tap(find.text('Item $i'));
+      await tester.tap(tickAreaOf('Item $i'));
       // The scroll starts on the frame after the tap, then runs 250 ms.
       for (var f = 0; f < 6; f++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -178,6 +179,23 @@ void main() {
     expect(last.bottom, lessThanOrEqualTo(viewport.bottom));
   });
 
+  testWidgets('a next item far below, not built yet, is still reached', (
+    tester,
+  ) async {
+    await pump(tester);
+    // Check 30 items without waiting for the list to follow, as auto does:
+    // item 31 is then far from what the list has built.
+    for (var i = 1; i <= 30; i++) {
+      await tester.tap(find.byKey(checkKey));
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    await settle(tester);
+    final viewport = tester.getRect(find.byType(ListView));
+    final next = tester.getRect(find.text('Item 31'));
+    expect(next.top, greaterThanOrEqualTo(viewport.top));
+    expect(next.bottom, lessThanOrEqualTo(viewport.bottom));
+  });
+
   testWidgets('items left open above a tick in the middle: still scrolls to '
       'the end when the rest is checked', (tester) async {
     await pump(tester);
@@ -189,7 +207,7 @@ void main() {
     // Rows with no condition are taller now; bring the whole row into view.
     await tester.ensureVisible(find.text('Item 20'));
     await tester.pump();
-    await tester.tap(find.text('Item 20'));
+    await tester.tap(tickAreaOf('Item 20'));
     await settle(tester);
     for (var i = 21; i <= _count; i++) {
       await tester.tap(find.byKey(checkKey));
@@ -216,7 +234,7 @@ void main() {
     expect(find.text('Auto'), findsOneWidget);
   });
 
-  testWidgets('Reset clears the ticks, goes to Manual and scrolls to the top', (
+  testWidgets('Reset clears the ticks, keeps Auto and scrolls to the top', (
     tester,
   ) async {
     await pump(tester);
@@ -234,7 +252,7 @@ void main() {
     for (var f = 0; f < 6; f++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Manual'), findsOneWidget);
+    expect(find.text('Auto'), findsOneWidget);
     expect(find.text('0/$_count'), findsOneWidget);
     expect(list.position.pixels, 0);
   });

@@ -1,4 +1,5 @@
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
+import 'package:flightsim_aide/domain/models/flight_sim/connection_event.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/discovered_sim.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/simulator.dart';
 import 'package:flightsim_aide/ui/connection/cubit/connection_state.dart';
@@ -181,11 +182,48 @@ void main() {
     expect(m.offersManualIp, isFalse);
   });
 
-  test('X-Plane is not responding offers Retry and Enter IP, no Details', () {
+  test('X-Plane is not responding shows the waiting hourglass', () {
+    expect(messageFor(const LinkSimUnreachable()).spinning, isTrue);
+    expect(
+      messageFor(const LinkSimUnreachable(manualAddress: '10.0.0.7')).spinning,
+      isTrue,
+    );
+  });
+
+  test('X-Plane is not responding offers Retry, Enter IP and Details', () {
     final m = messageFor(const LinkSimUnreachable());
     expect(m.offersRetry, isTrue);
     expect(m.offersManualIp, isTrue);
-    expect(m.offersDetails, isFalse);
+    expect(m.offersDetails, isTrue);
+  });
+
+  group('the connection log text', () {
+    test('says so when nothing was recorded', () {
+      expect(
+        connectionLogText(const []),
+        contains('Nothing has been recorded'),
+      );
+    });
+
+    test('has one entry per event with the time, the kind and the facts', () {
+      final text = connectionLogText([
+        ConnectionEvent(
+          at: DateTime(2026, 12, 30, 7, 5, 9),
+          kind: ConnectionEventKind.streamStale,
+          detail:
+              'no frame for 3.1 s; open 72.0 s, 410 frames, longest gap 1.0 s.',
+        ),
+        ConnectionEvent(
+          at: DateTime(2026, 12, 30, 7, 6, 1),
+          kind: ConnectionEventKind.probeFailed,
+          detail: 'no plugin answered /v1/hello within 1.0 s',
+          repeats: 3,
+        ),
+      ]);
+      expect(text, contains('07:05:09  Stream silent'));
+      expect(text, contains('no frame for 3.1 s'));
+      expect(text, contains('07:06:01  Plugin did not answer x3'));
+    });
   });
 
   test('connecting offers only Cancel', () {

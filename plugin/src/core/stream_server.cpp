@@ -8,6 +8,7 @@
 #include "address_filter.h"
 #include "civetweb.h"
 #include "json_writer.h"
+#include "pairing.h"
 #include "router.h"
 
 namespace flightsim_aide {
@@ -30,12 +31,17 @@ int64_t epochMillisNow() {
 const char* statusText(int status) {
   switch (status) {
     case 200: return "OK";
+    case 202: return "Accepted";
     case 304: return "Not Modified";
     case 400: return "Bad Request";
+    case 401: return "Unauthorized";
+    case 403: return "Forbidden";
     case 404: return "Not Found";
     case 405: return "Method Not Allowed";
     case 409: return "Conflict";
+    case 410: return "Gone";
     case 413: return "Payload Too Large";
+    case 429: return "Too Many Requests";
     case 503: return "Service Unavailable";
     default: return "Error";
   }
@@ -66,8 +72,12 @@ struct Server::Impl {
     Impl* self = static_cast<Impl*>(userData);
     const mg_request_info* info = mg_get_request_info(conn);
 
+    Diagnostics* diag = self->owner->config_.diagnostics;
+    const std::string peer = info->remote_addr;
+
     Request request;
     request.method = info->request_method ? info->request_method : "";
+    request.peer = peer;
     // The raw request target: never decoded, never normalised.
     request.path = info->request_uri ? info->request_uri : "";
     for (int i = 0; i < info->num_headers; ++i) {
@@ -75,7 +85,10 @@ struct Server::Impl {
     }
 
     const std::string bodyPath = request.path.substr(0, request.path.find('?'));
-    if (request.method == "POST" && bodyPath == "/v1/checklist-choice" && self->owner->config_.choice != nullptr) {
+    const bool choiceBody = bodyPath == "/v1/checklist-choice" && self->owner->config_.choice != nullptr;
+    const bool pairBody = bodyPath == "/v1/pair" && self->owner->config_.pairing != nullptr;
+    const bool installedBody = bodyPath == "/v1/installed-checklist" && self->owner->config_.catalog != nullptr;
+    if (request.method == "POST" && (choiceBody || pairBody || installedBody)) {
       // The one request with a body: read it, but never more than the limit.
       if (info->content_length > static_cast<long long>(kMaxRequestBody)) {
         Response r;
@@ -86,6 +99,7 @@ struct Server::Impl {
                      {"Content-Length", std::to_string(body.size())}};
         r.body = body;
         self->send(conn, r);
+        if (diag != nullptr) diag->onRequest(peer, request.method, request.path, r.status);
         return r.status;
       }
       // A body of known length, or a chunked one (content_length is -1): read until
@@ -108,6 +122,7 @@ struct Server::Impl {
                        {"Content-Length", std::to_string(body.size())}};
           r.body = body;
           self->send(conn, r);
+          if (diag != nullptr) diag->onRequest(peer, request.method, request.path, r.status);
           return r.status;
         }
         request.body.assign(buf, got);
@@ -121,14 +136,34 @@ struct Server::Impl {
     serverInfo.os = self->owner->config_.os;
     serverInfo.pluginVersion = self->owner->config_.pluginVersion;
     serverInfo.runId = self->owner->config_.runId;
+    serverInfo.writes = self->owner->config_.writesAllowed;
+    serverInfo.diagnostics = diag;
+    serverInfo.pairing = self->owner->config_.pairing;
 
     // The checklist file's size and time must be current: ask the sim thread to
     // re-check the file now instead of waiting for its next scheduled look.
     if (request.path == "/v1/aircraft") self->owner->cache_.requestRefresh(kRefreshWait);
 
-    const Response response = route(request, self->owner->cache_.snapshot(), serverInfo, self->owner->config_.choice);
+    const Response response = route(request, self->owner->cache_.snapshot(), serverInfo, self->owner->config_.choice,
+                                    self->owner->config_.catalog);
     self->send(conn, response);
+    if (diag != nullptr) diag->onRequest(peer, request.method, request.path, response.status);
     return response.status;
+  }
+
+  // CivetWeb's own messages: a refused address, a socket error. Called with a context-only
+  // connection, so nothing but the user data is read from it.
+  static int logMessage(const mg_connection* conn, const char* message) {
+    mg_context* ctx = conn != nullptr ? mg_get_context(conn) : nullptr;
+    Impl* self = ctx != nullptr ? static_cast<Impl*>(mg_get_user_data(ctx)) : nullptr;
+    if (self == nullptr || self->owner == nullptr || self->owner->config_.diagnostics == nullptr) return 0;
+    const std::string text = message != nullptr ? message : "";
+    if (text.find("is not allowed to connect") != std::string::npos) {
+      self->owner->config_.diagnostics->onRefused(text);
+    } else {
+      self->owner->config_.diagnostics->onServerMessage(text);
+    }
+    return 1;  // handled: nothing more is printed
   }
 
   static void send(mg_connection* conn, const Response& r) {
@@ -148,8 +183,30 @@ struct Server::Impl {
   static int wsConnect(const mg_connection* connConst, void* userData) {
     Impl* self = static_cast<Impl*>(userData);
     mg_connection* conn = const_cast<mg_connection*>(connConst);
-    const std::optional<StreamHub::ClientId> id = self->owner->hub_.connect(monotonicNow());
+    const std::string peer = mg_get_request_info(conn)->remote_addr;
+    std::string token;
+    if (Pairing* pairing = self->owner->config_.pairing; pairing != nullptr) {
+      const mg_request_info* request = mg_get_request_info(conn);
+      std::string authorization;
+      for (int i = 0; i < request->num_headers; ++i) {
+        if (Request::iequals(request->http_headers[i].name, "Authorization")) authorization = request->http_headers[i].value;
+      }
+      token = bearerToken(authorization);
+      if (!pairing->valid(token)) {
+        const std::string body = errorJson("unauthorized", "This device is not paired with the plugin.");
+        mg_printf(conn,
+                  "HTTP/1.1 401 Unauthorized\r\n"
+                  "Content-Type: application/json; charset=utf-8\r\n"
+                  "Cache-Control: no-store\r\n"
+                  "Content-Length: %d\r\n"
+                  "Connection: close\r\n\r\n%s",
+                  static_cast<int>(body.size()), body.c_str());
+        return 1;  // no handshake
+      }
+    }
+    const std::optional<StreamHub::ClientId> id = self->owner->hub_.connect(monotonicNow(), token);
     if (!id) {
+      if (self->owner->config_.diagnostics != nullptr) self->owner->config_.diagnostics->onStreamRefused(peer);
       const std::string body = errorJson("limit", "At most 4 stream clients at once.");
       mg_printf(conn,
                 "HTTP/1.1 503 Service Unavailable\r\n"
@@ -169,6 +226,7 @@ struct Server::Impl {
       self->clients[*id] = std::move(client);
     }
     mg_set_user_connection_data(conn, raw);
+    if (self->owner->config_.diagnostics != nullptr) self->owner->config_.diagnostics->onStreamOpen(*id, peer);
     return 0;
   }
 
@@ -218,6 +276,7 @@ struct Server::Impl {
     // must be gone first.
     if (client->writer.joinable()) client->writer.join();
     self->owner->hub_.disconnect(client->id);
+    if (self->owner->config_.diagnostics != nullptr) self->owner->config_.diagnostics->onStreamClose(client->id);
     mg_set_user_connection_data(conn, nullptr);
     std::lock_guard<std::mutex> lock(self->clientsMutex);
     self->clients.erase(client->id);  // destroys *client
@@ -254,6 +313,12 @@ struct Server::Impl {
 Server::Server(const ServerConfig& config, Cache& cache)
     : impl_(new Impl), config_(config), cache_(cache) {
   impl_->owner = this;
+  hub_.setWritesGate(config.writesAllowed);
+  if (config.pairing != nullptr) {
+    Pairing* pairing = config.pairing;
+    hub_.setWriteCheck([pairing](const std::string& token) { return pairing->mayWrite(token); });
+    hub_.setAccessCheck([pairing](const std::string& token) { return pairing->valid(token); });
+  }
 }
 
 std::unique_ptr<Server> Server::start(const ServerConfig& config, Cache& cache, std::string* error) {
@@ -284,6 +349,7 @@ std::unique_ptr<Server> Server::start(const ServerConfig& config, Cache& cache, 
 
   mg_callbacks callbacks;
   std::memset(&callbacks, 0, sizeof callbacks);
+  callbacks.log_message = &Impl::logMessage;
   impl->ctx = mg_start(&callbacks, impl, options.data());
   if (impl->ctx == nullptr) {
     if (error != nullptr) *error = "Could not listen on " + listen + ".";

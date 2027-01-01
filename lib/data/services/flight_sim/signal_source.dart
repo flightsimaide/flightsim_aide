@@ -18,7 +18,7 @@ abstract interface class SignalSource {
   bool get isStreamConnected;
 
   /// How many names [watchSignals] can have at once: the plugin's limit
-  /// (128 per connection) less the fixed signals.
+  /// (its hello advertises it, 128 when it does not) less the fixed signals.
   int get maxWatched;
 
   /// The longest leading part of [names] that fits within the plugin's

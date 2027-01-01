@@ -28,10 +28,8 @@ IconData connectionIcon(ConnectionViewState state) => switch (state) {
   LinkLocalNetworkDenied() => Icons.lan,
   LinkSimUnreachable() => Icons.cloud_off,
   LinkVersionMismatch() => Icons.system_update,
+  LinkPairingNeeded() => Icons.phonelink_lock,
 };
-
-/// The label of the switch that turns the lost-connection dialog back on.
-const notifyOutageLabel = 'Enable notification of network outage';
 
 bool _isConnected(ConnectionViewState state) =>
     state is LinkConnected ||
@@ -39,36 +37,10 @@ bool _isConnected(ConnectionViewState state) =>
     state is LinkAircraftChanged;
 
 /// Shows where the connection stands, with the actions that fit the state,
-/// as a box like a dialog. Needs a [ConnectionCubit] above it.
+/// as a card. Needs a [ConnectionCubit] above it.
 class ConnectionPanel extends StatefulWidget {
-  /// Creates the panel. With [onContinue] it offers Continue in manual mode;
-  /// with [inDialog] it is the content of a dialog instead of a card.
-  const ConnectionPanel({
-    this.onContinue,
-    this.inDialog = false,
-    this.connectedOnly = false,
-    this.notifyOn,
-    this.onNotifyChanged,
-    super.key,
-  });
-
-  /// Where the dialog is disarmed (the home page): the position of the
-  /// "Enable notification of network outage" switch, shown instead of
-  /// Continue in manual mode while the connection is down.
-  final bool? notifyOn;
-
-  /// Called when the notification switch is turned.
-  final ValueChanged<bool>? onNotifyChanged;
-
-  /// Draws nothing unless connected: the connection dialog covers the other
-  /// states (task 0.14).
-  final bool connectedOnly;
-
-  /// Called by Continue in manual mode; null hides the button.
-  final VoidCallback? onContinue;
-
-  /// Whether the panel is laid out as a dialog.
-  final bool inDialog;
+  /// Creates the panel.
+  const ConnectionPanel({super.key});
 
   @override
   State<ConnectionPanel> createState() => _ConnectionPanelState();
@@ -106,11 +78,42 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
     if (count != _checklistCount) setState(() => _checklistCount = count);
   }
 
+  /// Whether a Reload is under way: the button shows it, so a slow answer
+  /// does not look like a frozen app.
+  bool _reloading = false;
+
+  /// Whether a pairing request is under way.
+  bool _pairing = false;
+
+  /// Why the last Pair did not work, or null.
+  String? _pairError;
+
+  Future<void> _pair(ConnectionCubit cubit) async {
+    if (_pairing) return;
+    setState(() {
+      _pairing = true;
+      _pairError = null;
+    });
+    final result = await cubit.pair();
+    if (!mounted) return;
+    setState(() {
+      _pairing = false;
+      if (result case Error(:final error)) _pairError = error.message;
+    });
+  }
+
   /// Reloads, then tells the user for a few seconds that it is done.
   Future<void> _reload(ConnectionCubit cubit) async {
+    if (_reloading) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     unawaited(_countChecklists());
-    final worked = await cubit.reload();
+    setState(() => _reloading = true);
+    final bool worked;
+    try {
+      worked = await cubit.reload();
+    } finally {
+      if (mounted) setState(() => _reloading = false);
+    }
     if (!worked || messenger == null) return;
     messenger
       ..hideCurrentSnackBar()
@@ -147,11 +150,6 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
           !_isConnected(before) && _isConnected(after),
       listener: (context, state) => unawaited(_countChecklists()),
       builder: (context, state) {
-        if (widget.connectedOnly &&
-            state is! LinkConnected &&
-            state is! LinkNoChecklist) {
-          return const SizedBox.shrink();
-        }
         final message = messageFor(state);
         final cubit = context.read<ConnectionCubit>();
         final theme = Theme.of(context);
@@ -259,6 +257,17 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                     textAlign: TextAlign.center,
                   ),
                 ],
+                if (_pairError != null && state is LinkPairingNeeded) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _pairError!,
+                    key: const Key('pair-error'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
                 if (state.inputError != null) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -274,7 +283,6 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                   SimChooser(sims: List.of(sims)),
                 ],
                 if ((_isConnected(state) || state is LinkSimUnreachable) &&
-                    !widget.inDialog &&
                     state.others.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   SimChooser(
@@ -300,8 +308,33 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                     if (_isConnected(state)) _selectButton(context, state),
                     if (message.offersReload)
                       OutlinedButton(
-                        onPressed: () => unawaited(_reload(cubit)),
-                        child: const Text('Reload'),
+                        onPressed: _reloading
+                            ? null
+                            : () => unawaited(_reload(cubit)),
+                        child: _reloading
+                            ? const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox.square(
+                                    dimension: 16,
+                                    child: CircularProgressIndicator(
+                                      key: Key('reload-progress'),
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text('Reloading'),
+                                ],
+                              )
+                            : const Text('Reload'),
+                      ),
+                    if (message.offersPair)
+                      FilledButton(
+                        key: const Key('pair-button'),
+                        onPressed: _pairing
+                            ? null
+                            : () => unawaited(_pair(cubit)),
+                        child: const Text('Ask again'),
                       ),
                     if (message.offersRetry)
                       FilledButton(
@@ -318,41 +351,23 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                         onPressed: () => setState(() => _details = !_details),
                         child: const Text('Details'),
                       ),
-                    if (widget.onContinue != null)
-                      OutlinedButton(
-                        onPressed: widget.onContinue,
-                        child: const Text('Continue in manual mode'),
-                      ),
                   ],
                 ),
-                if (widget.onNotifyChanged != null &&
-                    widget.notifyOn != null &&
-                    !_isConnected(state)) ...[
-                  const SizedBox(height: 16),
-                  SwitchListTile(
-                    key: const Key('notify-switch'),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(notifyOutageLabel),
-                    value: widget.notifyOn!,
-                    onChanged: widget.onNotifyChanged,
-                  ),
-                ],
                 if (_details && message.offersDetails) ...[
                   const SizedBox(height: 24),
-                  _DetailsBox(color: theme.colorScheme.primary),
+                  _DetailsBox(
+                    color: theme.colorScheme.primary,
+                    text: state is LinkSimUnreachable
+                        ? connectionLogText(
+                            context.read<ConnectionCubit>().connectionEvents,
+                          )
+                        : noActivityDetails,
+                  ),
                 ],
               ],
             ),
           ),
         );
-        if (widget.inDialog) {
-          return Dialog(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(child: content),
-            ),
-          );
-        }
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
@@ -366,9 +381,12 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
 
 /// The hidden Details section: a box whose outline breaks for its title.
 class _DetailsBox extends StatelessWidget {
-  const _DetailsBox({required this.color});
+  const _DetailsBox({required this.color, required this.text});
 
   final Color color;
+
+  /// What the box says.
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -387,7 +405,7 @@ class _DetailsBox extends StatelessWidget {
         contentPadding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
       ),
       child: Text(
-        noActivityDetails,
+        text,
         key: const Key('connection-details'),
         style: Theme.of(context).textTheme.bodyMedium,
       ),

@@ -46,6 +46,7 @@ class ScriptedSource : public ValueSource {
   std::map<std::string, double> signals;
   std::map<std::string, std::vector<double>> arrays;
   std::set<std::string> unsupported;
+  std::set<std::string> byteData;  // the arrays that are byte datarefs
   bool synthetic = false;
 
   Resolution resolve(const std::string& base, int index) override {
@@ -59,7 +60,16 @@ class ScriptedSource : public ValueSource {
       return r;
     }
     r.status = Resolution::Status::ok;
-    names_.push_back({base, index});
+    names_.push_back({base, index, -1});
+    r.handle = names_.size() - 1;
+    return r;
+  }
+
+  Resolution resolveBit(const std::string& base, int index, int bit) override {
+    Resolution r;
+    if (byteData.count(base) == 0) return r;  // unknown
+    r.status = Resolution::Status::ok;
+    names_.push_back({base, index, bit});
     r.handle = names_.size() - 1;
     return r;
   }
@@ -83,18 +93,19 @@ class ScriptedSource : public ValueSource {
   }
 
   double read(uint64_t handle) override {
-    const auto& n = names_.at(static_cast<size_t>(handle));
-    if (n.second >= 0) {
-      const auto& list = arrays.at(n.first);
-      const size_t i = static_cast<size_t>(n.second);
-      return i < list.size() ? list[i] : std::numeric_limits<double>::quiet_NaN();
+    const auto& [base, index, bit] = names_.at(static_cast<size_t>(handle));
+    if (index >= 0) {
+      const auto& list = arrays.at(base);
+      const size_t i = static_cast<size_t>(index);
+      if (i >= list.size()) return std::numeric_limits<double>::quiet_NaN();
+      return bit < 0 ? list[i] : static_cast<double>((static_cast<int>(list[i]) >> bit) & 1);
     }
-    if (n.first == kSeqSignal) return static_cast<double>(++counter_);
-    return signals.at(n.first);
+    if (base == kSeqSignal) return static_cast<double>(++counter_);
+    return signals.at(base);
   }
 
  private:
-  std::vector<std::pair<std::string, int>> names_;
+  std::vector<std::tuple<std::string, int, int>> names_;  // base, index, bit
   std::vector<std::tuple<std::string, int, int>> ranges_;
   int64_t counter_ = 0;
 };
@@ -161,6 +172,12 @@ int main(int argc, char** argv) {
       for (const auto& e : m.second.members) source.arrays[m.first].push_back(e.second.number);
     }
   }
+  if (const JsonValue* bytes = values.find("bytes")) {
+    for (const auto& m : bytes->members) {
+      source.byteData.insert(m.first);
+      for (const auto& e : m.second.members) source.arrays[m.first].push_back(e.second.number);
+    }
+  }
   if (const JsonValue* unsupported = values.find("unsupported")) {
     for (const auto& m : unsupported->members) source.unsupported.insert(m.second.text);
   }
@@ -198,7 +215,7 @@ int main(int argc, char** argv) {
   config.simVersion = "core_test_server";
   if (scenario == "choice") config.choice = &choice;
   config.os = flightsim_aide::hostOsName();
-  config.pluginVersion = "0.10.0";
+  config.pluginVersion = "0.25.0";
   config.runId = flightsim_aide::makeRunId();
   // Same start path as the plugin shell. An explicit --port is the only port
   // tried; without one the OS picks (tests, device runs).

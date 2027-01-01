@@ -8,7 +8,7 @@ import '../../tools/protocol_contract.dart';
 
 // AC-22: HTTP security cases against the Dart fake
 // AC-29: stream contract cases against the Dart fake
-// AC-42: the stream cases (array elements, the cap of 128) against the Dart fake
+// AC-42: the stream cases (array elements, the cap of 512) against the Dart fake
 
 const _fixtures = 'testing/fixtures/protocol';
 
@@ -280,6 +280,65 @@ void main() {
 
     test('main without a url is a usage error', () async {
       expect(await contractMain([], out: (_) {}), 2);
+    });
+  });
+
+  group('--pair (D-118)', () {
+    test(
+      'asks the plugin, waits for the user, and returns the token',
+      () async {
+        final server = await FakeCompanionPluginServer.start()
+          ..pairingSupported = true;
+        addTearDown(server.close);
+        final lines = <String>[];
+        final answered = Future<void>(() async {
+          while (server.pendingRequests.isEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          expect(
+            server.pendingRequests.values.single.name,
+            'protocol_contract',
+          );
+          server.approve(server.pendingRequests.keys.single, canWrite: true);
+        });
+        final token = await pairForToken(
+          server.baseUri,
+          write: lines.add,
+          every: const Duration(milliseconds: 20),
+        );
+        await answered;
+        expect(token, hasLength(32));
+        expect(server.pairedTokens[token], isTrue);
+        expect(lines.last, 'approved');
+      },
+    );
+
+    test('a denied tool gets null and a reason', () async {
+      final server = await FakeCompanionPluginServer.start()
+        ..pairingSupported = true;
+      addTearDown(server.close);
+      final lines = <String>[];
+      final answered = Future<void>(() async {
+        while (server.pendingRequests.isEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        server.deny(server.pendingRequests.keys.single);
+      });
+      final token = await pairForToken(
+        server.baseUri,
+        write: lines.add,
+        every: const Duration(milliseconds: 20),
+      );
+      await answered;
+      expect(token, isNull);
+      expect(lines.last, contains('said no'));
+    });
+
+    test('a server that asks for no approval needs no token', () async {
+      final server = await FakeCompanionPluginServer.start();
+      addTearDown(server.close);
+      final token = await pairForToken(server.baseUri, write: (_) {});
+      expect(token, '');
     });
   });
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../domain/models/aircraft/aircraft_identity.dart';
+import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/connection_status.dart';
 import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
@@ -43,6 +44,45 @@ class FlightSimRepositoryLocal implements FlightSimRepository {
       settings: s,
       clock: signals.clock,
     )).watch(datarefs);
+  }
+
+  /// Whether [writesAllowed] answers true; a test changes it.
+  bool writes = true;
+
+  /// The refusal code the next writes answer with, or null to accept them.
+  String? refuseWritesWith;
+
+  /// Every write passed to [setDataref], in order.
+  final List<(String, num)> sets = [];
+
+  /// What [connectionEvents] answers; a test fills it.
+  final List<ConnectionEvent> events = [];
+
+  @override
+  List<ConnectionEvent> get connectionEvents => List.unmodifiable(events);
+
+  @override
+  bool get writesAllowed => writes;
+
+  /// How many times [pair] was called.
+  int pairCalls = 0;
+
+  /// What [pair] answers.
+  Result<void> pairResult = const Ok(null);
+
+  @override
+  Future<Result<void>> pair() async {
+    pairCalls++;
+    return pairResult;
+  }
+
+  @override
+  Future<Result<void>> setDataref(String name, num value) async {
+    sets.add((name, value));
+    final refuse = refuseWritesWith;
+    if (refuse != null) return Error(SimWriteRefused(refuse));
+    signals.setValue(name, value.toDouble());
+    return const Ok(null);
   }
 
   final _status = StreamController<ConnectionStatus>.broadcast();
@@ -191,9 +231,13 @@ class FlightSimRepositoryLocal implements FlightSimRepository {
   @override
   Future<void> selectSim(DiscoveredSim sim) async => selectedSim = sim;
 
+  /// When set, [reload] waits for it first; a test holds a reload open.
+  Future<void>? holdReload;
+
   @override
   Future<Result<AircraftIdentity>> reload() async {
     reloads++;
+    await holdReload;
     final aircraft = _currentAircraft;
     return aircraft == null ? Error(PluginNotDetected()) : Ok(aircraft);
   }

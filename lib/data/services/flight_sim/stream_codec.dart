@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'model/raw_frame.dart';
+import 'model/write_result.dart';
 
 const _maxNameLength = 200;
 const _maxHz = 60;
@@ -24,6 +25,36 @@ String encodeSubscribe(int id, String name, int hz) {
   return jsonEncode({'op': 'subscribe', 'id': id, 'name': name, 'hz': hz});
 }
 
+/// The `set` frame: set the dataref [name] to [value].
+String encodeSet(int id, String name, num value) {
+  _checkWrite(id, name);
+  if (!value.isFinite) {
+    throw ArgumentError.value(value, 'value', 'must be a finite number');
+  }
+  return jsonEncode({'op': 'set', 'id': id, 'name': name, 'value': value});
+}
+
+/// The `command` frame: run the command [name] in [phase].
+String encodeCommand(int id, String name, CommandPhase phase) {
+  _checkWrite(id, name);
+  return jsonEncode({
+    'op': 'command',
+    'id': id,
+    'name': name,
+    'phase': phase.name,
+  });
+}
+
+void _checkWrite(int id, String name) {
+  if (id < 0) throw ArgumentError.value(id, 'id', 'must not be negative');
+  if (name.isEmpty || name.length > _maxNameLength) {
+    throw ArgumentError.value(name, 'name', 'must be 1 to 200 characters');
+  }
+  if (name.codeUnits.any((c) => c < 0x20 || c == 0x7f)) {
+    throw ArgumentError.value(name, 'name', 'has a control character');
+  }
+}
+
 /// The `unsubscribe` frame for [id].
 String encodeUnsubscribe(int id) => jsonEncode({'op': 'unsubscribe', 'id': id});
 
@@ -44,6 +75,9 @@ RawFrame? decodeFrame(String text) {
     case 'subscribed':
       final id = json['id'];
       return id is int ? Subscribed(id) : null;
+    case 'done':
+      final id = json['id'];
+      return id is int ? WriteDoneFrame(id) : null;
     case 'error':
       final code = json['code'];
       final id = json['id'];

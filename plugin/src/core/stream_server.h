@@ -9,8 +9,11 @@
 #include <thread>
 
 #include "cache.h"
+#include "aircraft_catalog.h"
 #include "checklist_choice.h"
+#include "diagnostics.h"
 #include "http_types.h"
+#include "pairing.h"
 #include "stream_hub.h"
 
 namespace flightsim_aide {
@@ -42,6 +45,20 @@ struct ServerConfig {
   /// (`/v1/checklists`, `/v1/checklist-choice`). Null when there is nothing to pick from. Not owned;
   /// it must outlive the server.
   ChecklistChoice* choice = nullptr;
+  /// The installed aircraft (`/v1/installed`, `/v1/installed-checklist`). Null
+  /// when this companion cannot list them. Not owned; it must outlive the server.
+  AircraftCatalog* catalog = nullptr;
+  /// The switch that lets clients write (`set`, `command`) and that the hello
+  /// reports as `writes`. Null: this companion cannot write (the MSFS one).
+  /// Not owned; it must outlive the server.
+  const std::atomic<bool>* writesAllowed = nullptr;
+  /// Records what the server sees (requests, refusals, stream clients) and
+  /// answers `GET /v1/diag`. Null: nothing is recorded. Not owned; it must
+  /// outlive the server.
+  Diagnostics* diagnostics = nullptr;
+  /// Which devices may use the server (D-117). Null: every device may. Not
+  /// owned; it must outlive the server.
+  Pairing* pairing = nullptr;
 };
 
 /// The HTTP and WebSocket server (plugin/PROTOCOL.md sections 3 to 7) on top

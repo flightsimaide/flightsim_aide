@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../domain/models/aircraft/aircraft_identity.dart';
+import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/connection_status.dart';
 import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
@@ -15,11 +16,13 @@ import '../../services/flight_sim/model/plugin_session.dart';
 import '../../services/flight_sim/model/raw_signal_message.dart';
 import '../../services/flight_sim/model/signal_spec.dart';
 import '../../services/flight_sim/model/sim_endpoint.dart';
+import '../../services/flight_sim/model/write_result.dart';
 import '../../services/flight_sim/network_status_service.dart';
 import '../../services/flight_sim/plugin_session_source.dart';
 import '../../services/flight_sim/plugin_state.dart';
 import '../../services/flight_sim/sim_discovery_service.dart';
 import '../settings/settings_repository.dart';
+import 'aircraft_identity_mapper.dart';
 import 'dataref_watch.dart';
 import 'dataref_watch_hub.dart';
 import 'flight_sim_repository.dart';
@@ -420,6 +423,25 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
   DatarefWatch watch(Iterable<Dataref> datarefs) => _hub.watch(datarefs);
 
   @override
+  List<ConnectionEvent> get connectionEvents => flightSim.connectionEvents;
+
+  @override
+  bool get writesAllowed =>
+      flightSim.writesAllowed == true && current is ConnectionConnected;
+
+  @override
+  Future<Result<void>> pair() => flightSim.pair();
+
+  @override
+  Future<Result<void>> setDataref(String name, num value) async {
+    final result = await flightSim.setDataref(name, value);
+    return switch (result) {
+      WriteRefused(:final code) => Error(SimWriteRefused(code)),
+      _ => const Ok(null),
+    };
+  }
+
+  @override
   Future<void> pause() async {
     if (_paused) return;
     _paused = true;
@@ -673,19 +695,10 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
 
   // --- derived values -----------------------------------------------------
 
-  AircraftIdentity _identity(PluginSession session) {
-    final a = session.aircraft;
-    return AircraftIdentity(
-      icao: a.icao,
-      description: a.description,
-      aircraftPath: a.aircraftPath,
-      checklistModified: a.checklistModified,
-      checklistSize: a.checklistSize,
-      checklistPath: a.checklistPath,
-      generation: a.generation,
-      choiceNeeded: a.choiceNeeded,
-    );
-  }
+  AircraftIdentity _identity(PluginSession session) => aircraftIdentity(
+    session.aircraft,
+    generation: session.aircraft.generation,
+  );
 
   void _setAircraft(AircraftIdentity? aircraft) {
     if (aircraft == _aircraft) return;
@@ -725,6 +738,9 @@ class FlightSimRepositoryRemote implements FlightSimRepository {
         found: mismatch.found,
         required: mismatch.required,
       );
+    }
+    if (state is PluginStatePairingNeeded) {
+      return ConnectionPairingNeeded(phase: state.phase);
     }
     if (flightSim.isStreamConnected && state is PluginStateReady) {
       return const ConnectionConnected();

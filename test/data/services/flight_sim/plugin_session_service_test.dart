@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flightsim_aide/data/services/flight_sim/companion_plugin_service.dart';
 import 'package:flightsim_aide/data/services/flight_sim/flight_sim_connection_service.dart';
@@ -8,6 +9,7 @@ import 'package:flightsim_aide/data/services/flight_sim/model/raw_aircraft_info.
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_checklist_choices.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_checklist_response.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_hello.dart';
+import 'package:flightsim_aide/data/services/flight_sim/model/raw_pairing.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/sim_endpoint.dart';
 import 'package:flightsim_aide/data/services/flight_sim/plugin_session_service.dart';
 import 'package:flightsim_aide/utils/app_exception.dart';
@@ -37,8 +39,27 @@ class _CountingCompanion implements CompanionPluginService {
   int aircraftCalls = 0;
 
   @override
-  Future<Result<RawHello>> getHello(String host, int port) =>
-      inner.getHello(host, port);
+  Future<Result<RawHello>> getHello(String host, int port, {String? token}) =>
+      inner.getHello(host, port, token: token);
+
+  @override
+  Future<Result<void>> checkAccess(PluginEndpoint endpoint) =>
+      inner.checkAccess(endpoint);
+
+  @override
+  Future<Result<RawPairAnswer>> askToPair(
+    String host,
+    int port, {
+    required String name,
+    required String details,
+  }) => inner.askToPair(host, port, name: name, details: details);
+
+  @override
+  Future<Result<RawPairAnswer>> pollPairing(
+    String host,
+    int port,
+    String requestId,
+  ) => inner.pollPairing(host, port, requestId);
 
   @override
   Future<Result<RawAircraftInfo>> getAircraft(PluginEndpoint endpoint) {
@@ -51,6 +72,17 @@ class _CountingCompanion implements CompanionPluginService {
     PluginEndpoint endpoint, {
     String? ifNoneMatch,
   }) => inner.getChecklist(endpoint, ifNoneMatch: ifNoneMatch);
+
+  @override
+  Future<Result<List<RawAircraftInfo>>> getInstalledAircraft(
+    PluginEndpoint endpoint,
+  ) => inner.getInstalledAircraft(endpoint);
+
+  @override
+  Future<Result<Uint8List>> getInstalledChecklist(
+    PluginEndpoint endpoint,
+    String aircraftPath,
+  ) => inner.getInstalledChecklist(endpoint, aircraftPath);
 
   @override
   Future<Result<RawChecklistChoices>> getChecklists(PluginEndpoint endpoint) =>

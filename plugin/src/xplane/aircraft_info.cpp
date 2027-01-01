@@ -1,5 +1,8 @@
 #include "aircraft_info.h"
 
+#include <filesystem>
+#include <fstream>
+
 #include "XPLMDataAccess.h"
 #include "XPLMPlanes.h"
 #include "aircraft_paths.h"
@@ -30,6 +33,8 @@ AircraftInfo readAircraftInfo() {
   info.acfPath = path;
   info.icao = readByteArray("sim/aircraft/view/acf_ICAO");
   info.description = readByteArray("sim/aircraft/view/acf_descrip");
+  std::ifstream acf(std::filesystem::u8path(info.acfPath), std::ios::binary);
+  if (acf) info.metadata = readAcfMetadata(acf);
   return info;
 }
 

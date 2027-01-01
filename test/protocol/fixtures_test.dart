@@ -74,8 +74,10 @@ void main() {
     test('hello has the required fields', () {
       final h = _map('hello.json');
       expect(h['protocolVersion'], 1);
+      expect(h['product'], 'flightsim_aide');
       expect(h['port'], 18086);
       expect(h['streamPath'], '/v1/stream');
+      expect(h['maxSubscriptions'], 1024);
     });
   });
 
@@ -137,6 +139,8 @@ void main() {
       'unsubscribe',
       'ping',
       'set',
+      'command',
+      'done',
       'subscribed',
       'error',
       'values',
@@ -144,7 +148,13 @@ void main() {
       'pong',
       'frobnicate', // deliberately unknown, for the bad_request case
     };
-    const codes = {'unknown_name', 'unsupported', 'bad_request', 'limit'};
+    const codes = {
+      'unknown_name',
+      'unsupported',
+      'bad_request',
+      'limit',
+      'forbidden',
+    };
     const stepKinds = {
       'send',
       'sendRaw',

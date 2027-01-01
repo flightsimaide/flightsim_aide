@@ -11,13 +11,23 @@ void main() {
     await pumpApp(tester, fixtureSource('minimal'));
     await openChecklist(tester);
     await tester.pumpAndSettle();
-    await tapChecklistsCard(tester);
+    await tapChecklistsTab(tester);
 
     await tester.tap(find.byType(ChecklistListTile).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(ChecklistItemTile).at(1));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ChecklistItemTile).at(1),
+        matching: find.byKey(tickAreaKey),
+      ),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(ChecklistItemTile).at(2));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ChecklistItemTile).at(2),
+        matching: find.byKey(tickAreaKey),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('2/3'), findsOneWidget);
 
@@ -32,7 +42,7 @@ void main() {
     // Load the same file again: progress must not carry over (D-7).
     await openChecklist(tester);
     await tester.pumpAndSettle();
-    await tapChecklistsCard(tester);
+    await tapChecklistsTab(tester);
     final tiles = tester
         .widgetList<ChecklistListTile>(find.byType(ChecklistListTile))
         .toList();

@@ -47,8 +47,41 @@ ClientFrame parseClientFrame(const std::string& text) {
     f.kind = FrameKind::ping;
     return f;
   }
-  if (op->text == "set") {
-    f.kind = FrameKind::set;
+  if (op->text == "set" || op->text == "command") {
+    const bool isSet = op->text == "set";
+    if (!id) return bad(id, isSet ? "set needs an id of 0 or more." : "command needs an id of 0 or more.");
+    const JsonValue* target = root.find("name");
+    if (target == nullptr || target->kind != JsonValue::Kind::string || target->text.empty() ||
+        target->text.size() > kMaxNameBytes) {
+      return bad(id, "The name must be 1 to 200 characters.");
+    }
+    for (const char ch : target->text) {
+      const unsigned char c = static_cast<unsigned char>(ch);
+      if (c < 0x20 || c == 0x7f) return bad(id, "The name has a control character.");
+    }
+    f.name = target->text;
+    if (isSet) {
+      const std::optional<SignalName> parsed = parseSignalName(f.name);
+      if (!parsed || parsed->isRange() || parsed->isBit()) {
+        return bad(id, "set takes one dataref or one array element.");
+      }
+      const JsonValue* value = root.find("value");
+      if (value == nullptr || value->kind != JsonValue::Kind::number || !std::isfinite(value->number)) {
+        return bad(id, "set needs a finite number as value.");
+      }
+      f.kind = FrameKind::set;
+      f.value = value->number;
+      return f;
+    }
+    const JsonValue* phase = root.find("phase");
+    if (phase != nullptr) {
+      if (phase->kind != JsonValue::Kind::string ||
+          (phase->text != "once" && phase->text != "begin" && phase->text != "end")) {
+        return bad(id, "phase must be once, begin or end.");
+      }
+      f.phase = phase->text;
+    }
+    f.kind = FrameKind::command;
     return f;
   }
   if (op->text == "unsubscribe") {
@@ -101,6 +134,8 @@ std::string subscribedFrame(int64_t id) {
   return "{\"op\":\"subscribed\",\"id\":" + std::to_string(id) + "}";
 }
 
+std::string doneFrame(int64_t id) { return "{\"op\":\"done\",\"id\":" + std::to_string(id) + "}"; }
+
 std::string errorFrame(const std::optional<int64_t>& id, const std::string& code,
                        const std::string& message) {
   std::string out = "{\"op\":\"error\"";
@@ -129,6 +164,27 @@ std::string valuesFrame(int64_t epochMs, const std::vector<SignalValue>& values)
     out += ']';
   }
   return out + "}}";
+}
+
+std::vector<std::string> valuesFrames(int64_t epochMs, const std::vector<SignalValue>& values,
+                                      size_t maxBytes) {
+  std::vector<std::string> frames;
+  std::vector<SignalValue> group;
+  size_t size = 0;
+  const size_t overhead = valuesFrame(epochMs, {}).size();
+  for (const SignalValue& v : values) {
+    // The entry as valuesFrame writes it, plus its comma.
+    const size_t entry = valuesFrame(epochMs, {v}).size() - overhead + 1;
+    if (!group.empty() && overhead + size + entry > maxBytes + 1) {
+      frames.push_back(valuesFrame(epochMs, group));
+      group.clear();
+      size = 0;
+    }
+    group.push_back(v);
+    size += entry;
+  }
+  if (!group.empty() || frames.empty()) frames.push_back(valuesFrame(epochMs, group));
+  return frames;
 }
 
 std::string heartbeatFrame() { return "{\"op\":\"hb\"}"; }

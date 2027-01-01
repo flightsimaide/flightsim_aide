@@ -15,8 +15,9 @@ import 'package:flightsim_aide/routing/routes.dart';
 import 'package:flightsim_aide/ui/checklist_detail/widgets/checklist_detail_screen.dart';
 import 'package:flightsim_aide/ui/checklist_list/widgets/checklist_list_screen.dart';
 import 'package:flightsim_aide/ui/connection/cubit/connection_cubit.dart';
-import 'package:flightsim_aide/ui/connection/widgets/connection_dialog_host.dart';
+import 'package:flightsim_aide/ui/connection/widgets/connection_notices.dart';
 import 'package:flightsim_aide/ui/connection/widgets/connection_panel.dart';
+import 'package:flightsim_aide/ui/connection/widgets/connection_screen.dart';
 import 'package:flightsim_aide/ui/home/cubit/home_cubit.dart';
 import 'package:flightsim_aide/ui/home/widgets/home_screen.dart';
 import 'package:flightsim_aide/utils/result.dart';
@@ -28,9 +29,10 @@ import 'package:go_router/go_router.dart';
 import '../../../testing/fakes/repositories/fake_checklist_progress_repository.dart';
 import '../../../testing/fakes/repositories/fake_checklist_repository.dart';
 import '../../../testing/fakes/repositories/fake_settings_repository.dart';
+import '../../../testing/open_checklist.dart';
 
 // AC-11: aircraft change notice names the new aircraft
-// AC-27: network lost and sim silent (now a dialog, task 0.14)
+// AC-27: network lost and sim silent (snackbars and the status icon, D-121)
 
 const _cessna = AircraftIdentity(
   icao: 'C172',
@@ -71,10 +73,15 @@ void main() {
     WidgetTester tester, {
     List<Result<ChecklistDocument>>? results,
   }) async {
-    // Tall enough for the connection card and the cards under it.
+    // Tall enough for the whole home page.
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    // Reduced motion: an hourglass would otherwise turn for ever
+    // and pumpAndSettle would never finish.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     sim = FlightSimRepositoryLocal();
     checklists = FakeChecklistRepository(
       loadResults: results ?? [Ok(_doc('a.txt'))],
@@ -118,10 +125,7 @@ void main() {
   /// Connects, loads, and opens the list with the Checklists card.
   Future<void> connectAndLoad(WidgetTester tester) async {
     await connectAndStay(tester);
-    await tester.ensureVisible(find.byKey(const Key('home-card-checklists')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('home-card-checklists')));
-    await tester.pumpAndSettle();
+    await tapChecklistsTab(tester);
   }
 
   group('shell', () {
@@ -203,17 +207,10 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('home shows the connection panel in a dialog and no banner', (
-      tester,
-    ) async {
+    testWidgets('home shows the status icon and no popup', (tester) async {
       await pumpApp(tester);
-      expect(
-        find.descendant(
-          of: find.byType(ConnectionPanel),
-          matching: find.byType(Dialog),
-        ),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('connection-indicator')), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
       expect(_banner, findsNothing);
       await finish(tester);
     });
@@ -282,17 +279,28 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester);
-      expect(find.text('Waiting for connection'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('connection-indicator')),
+          matching: find.text('Connecting'),
+        ),
+        findsOneWidget,
+      );
       sim.setStatus(const ConnectionConnecting());
       await tester.pump();
       await tester.pump();
-      expect(find.text('Waiting for aircraft to load'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('connection-indicator')),
+          matching: find.text('Connecting'),
+        ),
+        findsOneWidget,
+      );
       await connectAndStay(tester);
       expect(find.byType(ChecklistListScreen), findsNothing);
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(checklists.loadCount, 1);
-      await tester.tap(find.byKey(const Key('home-card-checklists')));
-      await tester.pumpAndSettle();
+      await tapChecklistsTab(tester);
       expect(find.byType(ChecklistListScreen), findsOneWidget);
       await finish(tester);
     });
@@ -303,7 +311,13 @@ void main() {
       await pumpApp(tester);
       sim.setStatus(const ConnectionConnecting());
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Waiting for aircraft to load'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('connection-indicator')),
+          matching: find.text('Connecting'),
+        ),
+        findsOneWidget,
+      );
       expect(_banner, findsNothing);
       expect(checklists.loadCount, 0);
       await connectAndLoad(tester);
@@ -314,169 +328,111 @@ void main() {
     testWidgets('manual IP entry from the panel', (tester) async {
       await pumpApp(tester);
       sim.setStatus(const ConnectionSimUnreachable());
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('connection-indicator')));
+      // The turning hourglass never settles, so pump by hand.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('Enter IP address'));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.enterText(find.byType(TextField), '10.0.0.5');
       await tester.pump();
       await tester.tap(find.text('Try'));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
       expect(sim.manualIp, '10.0.0.5');
       await finish(tester);
     });
   });
 
-  group('connection dialog', () {
-    final dialog = find.byType(Dialog);
+  group('connection notices (D-121)', () {
+    final lost = find.byKey(const Key('lost-notice'));
+    final indicator = find.byKey(const Key('connection-indicator'));
 
-    testWidgets('network lost covers the list with a dialog, no banner', (
+    /// The Connection page has a turning hourglass that never settles.
+    Future<void> openPage(WidgetTester tester, Finder target) async {
+      await tester.tap(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    testWidgets('at start there is no dialog, only a snackbar after a wait', (
       tester,
     ) async {
       await pumpApp(tester);
-      await connectAndLoad(tester);
-      sim.setStatus(const ConnectionNoNetwork());
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: dialog, matching: find.text('Network is off')),
-        findsOneWidget,
-      );
-      expect(_banner, findsNothing);
-      expect(find.byType(ChecklistListScreen), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text(searchingNotice), findsNothing);
+      await tester.pump(searchingNoticeDelay);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text(searchingNotice), findsOneWidget);
+      expect(indicator, findsOneWidget);
       await finish(tester);
     });
 
-    testWidgets('the dialog opens over the detail page too', (tester) async {
+    testWidgets('Details opens the Connection page with the log', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await tester.pump(searchingNoticeDelay);
+      await tester.pump(const Duration(milliseconds: 600));
+      await openPage(tester, find.text('Details').last);
+      expect(find.byType(ConnectionScreen), findsOneWidget);
+      expect(find.byKey(const Key('connection-log')), findsOneWidget);
+      expect(find.text('Enter IP address'), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('the status icon opens the Connection page', (tester) async {
+      await pumpApp(tester);
+      await openPage(tester, indicator);
+      expect(find.byType(ConnectionScreen), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('connecting says so by the icon, with no snackbar', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await connectAndStay(tester);
+      expect(
+        find.descendant(of: indicator, matching: find.text('Connected')),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(ConnectionPanel), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('a lost connection is a snackbar that goes away, over the '
+        'detail page', (tester) async {
       await pumpApp(tester);
       await connectAndLoad(tester);
       unawaited(router.push(Routes.detailPath('x')));
       await tester.pumpAndSettle();
       sim.setStatus(const ConnectionSimUnreachable());
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: dialog,
-          matching: find.text('Waiting for connection'),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: dialog,
-          matching: find.textContaining('not responding'),
-        ),
-        findsOneWidget,
-      );
-      expect(_banner, findsNothing);
-      await finish(tester);
-    });
-
-    testWidgets('with no checklist the dialog has no way out', (tester) async {
-      await pumpApp(tester);
-      expect(
-        find.descendant(
-          of: dialog,
-          matching: find.text('Waiting for connection'),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Continue in manual mode'), findsNothing);
-      await tester.tapAt(const Offset(2, 2));
       await tester.pump();
-      expect(dialog, findsOneWidget);
-      await finish(tester);
-    });
-
-    testWidgets('the dialog closes by itself when connected', (tester) async {
-      await pumpApp(tester);
-      await connectAndLoad(tester);
-      expect(dialog, findsNothing);
-      await finish(tester);
-    });
-
-    testWidgets('with a checklist, Continue in manual mode asks Yes or No', (
-      tester,
-    ) async {
-      await pumpApp(tester);
-      await connectAndLoad(tester);
-      sim.setStatus(const ConnectionNoNetwork());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue in manual mode'));
-      await tester.pumpAndSettle();
-      expect(find.text('Network is off'), findsNothing);
-      expect(find.text(notifyQuestion), findsOneWidget);
-      expect(find.text('Yes'), findsOneWidget);
-      expect(find.text('No'), findsOneWidget);
-      await tester.tap(find.text('Yes'));
-      await tester.pumpAndSettle();
-      expect(dialog, findsNothing);
-      expect(find.byType(AlertDialog), findsNothing);
-      // Still down: the dialog stays away. It comes back after a recovery.
-      sim.setStatus(const ConnectionSimUnreachable());
-      await tester.pumpAndSettle();
-      expect(find.text('Continue in manual mode'), findsNothing);
-      sim.setStatus(const ConnectionConnected());
-      await tester.pumpAndSettle();
-      sim.setStatus(const ConnectionNoNetwork());
-      await tester.pumpAndSettle();
-      expect(find.text('Continue in manual mode'), findsOneWidget);
-      await finish(tester);
-    });
-
-    testWidgets('answering No stops the dialog from opening again', (
-      tester,
-    ) async {
-      await pumpApp(tester);
-      await connectAndLoad(tester);
-      sim.setStatus(const ConnectionNoNetwork());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue in manual mode'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('No'));
-      await tester.pumpAndSettle();
-      sim.setStatus(const ConnectionConnected());
-      await tester.pumpAndSettle();
-      sim.setStatus(const ConnectionNoNetwork());
-      await tester.pumpAndSettle();
-      expect(find.text('Network is off'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(lost, findsOneWidget);
       expect(find.byType(Dialog), findsNothing);
+      expect(find.byType(ChecklistDetailScreen), findsOneWidget);
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pump(const Duration(seconds: 1));
+      expect(lost, findsNothing);
       await finish(tester);
     });
 
-    testWidgets('disarmed, home shows the panel with the notification switch', (
+    testWidgets('recovery removes the warning and does not reload', (
       tester,
     ) async {
       await pumpApp(tester);
       await connectAndLoad(tester);
       sim.setStatus(const ConnectionNoNetwork());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue in manual mode'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('No'));
-      await tester.pumpAndSettle();
-      router.pop();
-      await tester.pumpAndSettle();
-      expect(find.byType(HomeScreen), findsOneWidget);
-      expect(find.text('Network is off'), findsOneWidget);
-      expect(find.text('Continue in manual mode'), findsNothing);
-      final switchFinder = find.byKey(const Key('notify-switch'));
-      expect(find.text(notifyOutageLabel), findsOneWidget);
-      expect(tester.widget<SwitchListTile>(switchFinder).value, isFalse);
-      // Turning it on arms the dialog again, at once.
-      await tester.tap(switchFinder);
-      await tester.pumpAndSettle();
-      expect(find.text('Continue in manual mode'), findsOneWidget);
-      await finish(tester);
-    });
-
-    testWidgets('recovery does not reload the checklist', (tester) async {
-      await pumpApp(tester);
-      await connectAndLoad(tester);
-      sim.setStatus(const ConnectionNoNetwork());
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(lost, findsOneWidget);
       sim.setStatus(const ConnectionConnected());
       await tester.pumpAndSettle();
+      expect(lost, findsNothing);
       expect(checklists.loadCount, 1);
-      expect(dialog, findsNothing);
       await finish(tester);
     });
   });
@@ -518,8 +474,7 @@ void main() {
         expect(checklists.loadCount, 2);
         // The new checklist waits on Home; the Checklists card opens it.
         expect(find.byType(HomeScreen), findsOneWidget);
-        await tester.tap(find.byKey(const Key('home-card-checklists')));
-        await tester.pumpAndSettle();
+        await tapChecklistsTab(tester);
         expect(find.byType(ChecklistListScreen), findsOneWidget);
         expect(router.canPop(), isTrue);
         await finish(tester);
@@ -541,7 +496,10 @@ void main() {
         router.go('/');
         await tester.pumpAndSettle();
         expect(_banner, findsNothing);
-        expect(find.text('None found for this aircraft'), findsOneWidget);
+        expect(
+          find.text("The simulator's aircraft has no checklist"),
+          findsOneWidget,
+        );
         await finish(tester);
       },
     );
@@ -695,8 +653,7 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.byType(ChecklistListScreen), findsNothing);
       expect(_banner, findsNothing);
-      await tester.tap(find.byKey(const Key('home-card-checklists')));
-      await tester.pumpAndSettle();
+      await tapChecklistsTab(tester);
       expect(find.byType(ChecklistListScreen), findsOneWidget);
       expect(find.text('b.txt'), findsOneWidget);
       router.pop();

@@ -30,7 +30,10 @@ class FakeSource : public ValueSource {
     }
     return r;
   }
-  double read(uint64_t) override { return 1; }
+  // A value that changes at every read, so the stream has something to send
+  // (only changed values go out).
+  double read(uint64_t) override { return ++reads; }
+  std::atomic<int> reads{0};
 };
 
 CacheData cessna() {
@@ -50,11 +53,16 @@ CacheData cessna() {
 // callback wait, which makes a reader that has stopped reading.
 class WsClient {
  public:
-  static std::unique_ptr<WsClient> connect(int port) {
+  // [token] is sent as the device token.
+  static std::unique_ptr<WsClient> connect(int port, const std::string& token = "") {
     std::unique_ptr<WsClient> c(new WsClient);
     char err[256] = "";
-    c->conn_ = mg_connect_websocket_client("127.0.0.1", port, 0, err, sizeof err, "/v1/stream", nullptr,
-                                           &WsClient::onData, &WsClient::onClose, c.get());
+    // The client API takes no headers of its own. It writes the origin into an
+    // `Origin:` line as it is, so the token's line can ride along behind it.
+    const std::string origin = "test\r\nAuthorization: Bearer " + token;
+    c->conn_ = mg_connect_websocket_client("127.0.0.1", port, 0, err, sizeof err, "/v1/stream",
+                                           token.empty() ? nullptr : origin.c_str(), &WsClient::onData,
+                                           &WsClient::onClose, c.get());
     if (c->conn_ == nullptr) return nullptr;
     return c;
   }
@@ -252,7 +260,7 @@ TEST_CASE("subscribe over a real socket gets subscribed and values") {
   REQUIRE(c != nullptr);
   c->send(sub(1, kOnGround, 10));
   CHECK(c->waitForText("{\"op\":\"subscribed\",\"id\":1}"));
-  CHECK(c->waitForText("\"v\":{\"1\":1}"));
+  CHECK(c->waitForText("\"v\":{\"1\":"));  // the first value, whatever the fake counts up to
   CHECK(c->waitForText("{\"op\":\"pong\"}", 200ms) == false);
   c->send("{\"op\":\"ping\"}");
   CHECK(c->waitForText("{\"op\":\"pong\"}"));
@@ -335,7 +343,7 @@ TEST_CASE("a stalled reader does not block another client") {
   // The stalled client subscribes to the maximum and then stops reading.
   auto stalled = WsClient::connect(r.port());
   REQUIRE(stalled != nullptr);
-  for (int i = 1; i <= 128; ++i) stalled->send(sub(i, kOnGround, 60));
+  for (int i = 1; i <= 1024; ++i) stalled->send(sub(i, kOnGround, 60));
   REQUIRE(stalled->waitForText("\"v\":{"));
   stalled->setBlocking(true);
 
@@ -490,4 +498,130 @@ TEST_CASE("without a ChecklistChoice the two extra paths are 404 over a real soc
   Rig r;
   CHECK(httpGet(r.port(), "/v1/checklists").status == 404);
   CHECK(httpPost(r.port(), "/v1/checklist-choice", "{\"checklist\":\"a\"}").status == 404);
+}
+
+TEST_CASE("the diagnostics see requests, a stream client and its close") {
+  Cache cache;
+  cache.update(cessna());
+  FakeSource source;
+  Diagnostics diag;
+  ServerConfig config;
+  config.bindAddress = "127.0.0.1";
+  config.diagnostics = &diag;
+  std::string error;
+  auto server = Server::start(config, cache, &error);
+  REQUIRE_MESSAGE(server != nullptr, error);
+  TickThread ticker(*server, source, 10ms);
+
+  CHECK(httpGet(server->port(), "/v1/hello").status == 200);
+  CHECK(httpGet(server->port(), "/v1/nothing").status == 404);
+  const HttpResult d = httpGet(server->port(), "/v1/diag");
+  CHECK(d.status == 200);
+  CHECK(d.body.find("\"requests\":2") != std::string::npos);  // the call itself is recorded after it answers
+  CHECK(d.body.find("\"byStatus\":{\"200\":1,\"404\":1}") != std::string::npos);
+
+  {
+    auto client = WsClient::connect(server->port());
+    REQUIRE(client != nullptr);
+    bool seen = false;
+    for (int i = 0; i < 50 && !seen; ++i) {
+      std::this_thread::sleep_for(50ms);
+      seen = diag.statusText("", "").find("stream clients: 1 open") != std::string::npos;
+    }
+    CHECK(seen);
+    CHECK(diag.statusText("", "").find("from 127.0.0.1") != std::string::npos);
+  }
+  bool closed = false;
+  for (int i = 0; i < 50 && !closed; ++i) {
+    std::this_thread::sleep_for(50ms);
+    closed = diag.statusText("", "").find("stream clients: 0 open, 1 opened, 1 closed") != std::string::npos;
+  }
+  CHECK(closed);
+  ticker.stop();
+  server->stop();
+}
+
+TEST_CASE("a connection the address filter refuses is counted") {
+  Cache cache;
+  Diagnostics diag;
+  ServerConfig config;
+  config.bindAddress = "127.0.0.1";
+  config.diagnostics = &diag;
+  config.accessControlList = "-0.0.0.0/0,+10.0.0.0/8,+192.168.0.0/16";  // loopback left out
+  std::string error;
+  auto server = Server::start(config, cache, &error);
+  REQUIRE_MESSAGE(server != nullptr, error);
+  CHECK(httpGet(server->port(), "/v1/hello").status != 200);
+  bool counted = false;
+  for (int i = 0; i < 50 && !counted; ++i) {
+    std::this_thread::sleep_for(50ms);
+    counted = diag.statusText("", "").find("refused connections: 1") != std::string::npos ||
+              diag.statusText("", "").find("refused connections: 2") != std::string::npos;
+  }
+  CHECK(counted);
+  CHECK(diag.statusText("", "").find("is not allowed to connect") != std::string::npos);
+  server->stop();
+}
+
+TEST_CASE("pairing over a real socket: no token is refused, the stream and http need a paired token") {
+  Cache cache;
+  cache.update(cessna());
+  cache.setGeneration(12);
+  FakeSource source;
+  int64_t now = 1000;
+  Pairing pairing([&now] { return now; });
+  const PairOutcome ask = pairing.request("Tab", "", "127.0.0.1");
+  REQUIRE(pairing.approve(ask.requestId, Access::read));
+  const PairOutcome device = pairing.poll(ask.requestId);
+  REQUIRE(device.state == PairOutcome::State::approved);
+  ServerConfig config;
+  config.bindAddress = "127.0.0.1";
+  config.pairing = &pairing;
+  std::string error;
+  auto server = Server::start(config, cache, &error);
+  REQUIRE_MESSAGE(server != nullptr, error);
+  TickThread ticker(*server, source, 10ms);
+
+  CHECK(httpGet(server->port(), "/v1/hello").status == 200);
+  const HttpResult plain = httpGet(server->port(), "/v1/aircraft");
+  CHECK(plain.status == 401);
+  CHECK(plain.body.find("\"error\":\"unauthorized\"") != std::string::npos);
+  const std::string auth = "Authorization: Bearer " + device.token + "\r\n";
+  CHECK(httpGet(server->port(), "/v1/aircraft", auth).status == 200);
+  CHECK(httpGet(server->port(), "/v1/aircraft", "Authorization: Bearer " + std::string(32, '0') + "\r\n").status == 401);
+
+  const std::string upgrade =
+      "Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+      "Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nConnection: Upgrade\r\n";
+  CHECK(httpGet(server->port(), "/v1/stream", upgrade).status == 401);
+  CHECK(httpGet(server->port(), "/v1/stream", upgrade + auth).status == 101);
+  ticker.stop();
+  server->stop();
+}
+
+TEST_CASE("forgetting a device closes its open stream") {
+  Cache cache;
+  cache.update(cessna());
+  FakeSource source;
+  int64_t now = 1000;
+  Pairing pairing([&now] { return now; });
+  const PairOutcome ask = pairing.request("Tab", "", "127.0.0.1");
+  REQUIRE(pairing.approve(ask.requestId, Access::read));
+  const PairOutcome device = pairing.poll(ask.requestId);
+  ServerConfig config;
+  config.bindAddress = "127.0.0.1";
+  config.pairing = &pairing;
+  std::string error;
+  auto server = Server::start(config, cache, &error);
+  REQUIRE_MESSAGE(server != nullptr, error);
+  TickThread ticker(*server, source, 10ms);
+
+  auto client = WsClient::connect(server->port(), device.token);
+  REQUIRE(client != nullptr);
+  client->send(sub(1, kOnGround, 30));
+  REQUIRE(client->waitForText("\"v\":{"));
+  pairing.forgetAll();
+  CHECK(client->waitClosed(3000ms));
+  ticker.stop();
+  server->stop();
 }

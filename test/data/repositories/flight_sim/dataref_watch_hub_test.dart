@@ -228,6 +228,21 @@ void main() {
       expect(w.unavailable, {_fuel});
     });
 
+    test(
+      'a reconnect fits the names again to the limit now in force',
+      () async {
+        service.maxWatched = 2;
+        final w = hub.watch([_rpm, _oil, _fuel]);
+        expect(w.unavailable, {_fuel});
+        service.setStreamConnected(false);
+        service.maxWatched = 3; // the next plugin advertised more
+        service.setStreamConnected(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(service.watchCalls.last.keys, ['a/rpm', 'a/oil', 'a/fuel[2]']);
+        expect(w.unavailable, isEmpty);
+      },
+    );
+
     test('a reconnect forgets the rejection so it can be reported again', () {
       final w = hub.watch([_oil]);
       service.emitUnavailable('a/oil');

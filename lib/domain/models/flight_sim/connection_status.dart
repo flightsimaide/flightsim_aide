@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import 'pairing_phase.dart';
+
 /// How far the app has got in reaching the simulator and its companion plugin.
 sealed class ConnectionStatus extends Equatable {
   const ConnectionStatus();
@@ -72,4 +74,17 @@ class ConnectionPluginVersionMismatch extends ConnectionStatus {
 
   @override
   List<Object?> get props => [found, required];
+}
+
+/// The plugin only serves devices the user of the sim approved and this one is
+/// not (yet).
+class ConnectionPairingNeeded extends ConnectionStatus {
+  /// Creates the state.
+  const ConnectionPairingNeeded({required this.phase});
+
+  /// How asking the user of the sim is going.
+  final PairingPhase phase;
+
+  @override
+  List<Object?> get props => [phase];
 }

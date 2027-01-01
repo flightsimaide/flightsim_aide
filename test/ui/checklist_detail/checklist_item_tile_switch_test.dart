@@ -5,6 +5,8 @@ import 'package:flightsim_aide/ui/core/themes/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../testing/tick_area.dart';
+
 // Switches (D-82): the switch row.
 
 const _switchRow = ChecklistItem(
@@ -69,7 +71,7 @@ void main() {
         onTap: () => taps++,
         onSwitch: () => flips++,
       );
-      await tester.tap(find.text('Use GPU'));
+      await tester.tap(tickAreaOf('Use GPU'));
       expect([taps, flips], [1, 0]);
       await tester.tap(find.byKey(optionSwitchKey));
       expect([taps, flips], [1, 1]);
@@ -97,9 +99,9 @@ void main() {
 
     testWidgets('is flagged as a manual item while auto is on', (tester) async {
       await _pump(tester, _switchRow, autoOn: true);
-      expect(find.text('manual item'), findsOneWidget);
+      expect(find.text('Manual item'), findsOneWidget);
       await _pump(tester, _switchRow);
-      expect(find.text('manual item'), findsNothing);
+      expect(find.text('Manual item'), findsNothing);
     });
 
     testWidgets('is as tall as a check row and has a line on top', (

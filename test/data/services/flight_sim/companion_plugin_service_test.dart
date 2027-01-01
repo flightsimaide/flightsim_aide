@@ -52,6 +52,7 @@ void main() {
           simVersion: '12.1.4',
           os: 'windows',
           pluginVersion: '0.1.0',
+          maxSubscriptions: 1024,
         ),
       );
     });
@@ -65,6 +66,61 @@ void main() {
       final result = await stub.getHello('h', 18086);
       expect(result.valueOrNull?.os, isNull);
       expect(result.valueOrNull?.protocolVersion, 1);
+    });
+
+    test('maxSubscriptions is read, and missing or bad means 128', () async {
+      Future<int?> limit(String field) async {
+        final stub = stubbed(
+          200,
+          '{"protocolVersion":1,"port":18086,"streamPath":"/v1/stream",'
+          '"runId":"r"$field}',
+        );
+        return (await stub.getHello('h', 18086)).valueOrNull?.maxSubscriptions;
+      }
+
+      expect(await limit(',"maxSubscriptions":512'), 512);
+      expect(await limit(''), 128);
+      expect(await limit(',"maxSubscriptions":0'), 128);
+      expect(await limit(',"maxSubscriptions":-3'), 128);
+      expect(await limit(',"maxSubscriptions":"512"'), 128);
+      expect(await limit(',"maxSubscriptions":1.5'), 128);
+    });
+
+    test('only a FlightSim Aide hello counts as ours', () async {
+      Future<bool?> ours(String fields) async {
+        final stub = stubbed(
+          200,
+          '{"protocolVersion":1,"port":18086,"streamPath":"/v1/stream",'
+          '"runId":"r"$fields}',
+        );
+        return (await stub.getHello('h', 18086)).valueOrNull?.isFlightSimAide;
+      }
+
+      expect(await ours(',"product":"flightsim_aide"'), isTrue);
+      expect(
+        await ours(',"product":"something_else","maxSubscriptions":512'),
+        isFalse,
+      );
+      // Plugins 0.12.0 to 0.20.1 name no product.
+      expect(await ours(',"maxSubscriptions":512'), isTrue);
+      expect(await ours(''), isFalse);
+      expect(await ours(',"maxSubscriptions":0'), isFalse);
+    });
+
+    test('writes is read as true or false, and missing means null', () async {
+      Future<bool?> writes(String field) async {
+        final stub = stubbed(
+          200,
+          '{"protocolVersion":1,"port":18086,"streamPath":"/v1/stream",'
+          '"runId":"r"$field}',
+        );
+        return (await stub.getHello('h', 18086)).valueOrNull?.writes;
+      }
+
+      expect(await writes(',"writes":true'), isTrue);
+      expect(await writes(',"writes":false'), isFalse);
+      expect(await writes(''), isNull);
+      expect(await writes(',"writes":1'), isNull);
     });
 
     test('the hello carries the run id', () async {
@@ -186,6 +242,21 @@ void main() {
       final info = (await stub.getAircraft(endpoint)).valueOrNull!;
       expect(info.generation, 3);
       expect(info.icao, '');
+    });
+
+    test('reads the aircraft file facts (plugin 0.23.0)', () async {
+      final stub = stubbed(
+        200,
+        '{"protocolVersion":1,"generation":3,"aircraftPath":"a.acf",'
+        '"name":"Challenger 650","manufacturer":"Bombardier",'
+        '"developer":"Hot Start",'
+        '"categories":["general_aviation",7]}',
+      );
+      final info = (await stub.getAircraft(endpoint)).valueOrNull!;
+      expect(info.name, 'Challenger 650');
+      expect(info.manufacturer, 'Bombardier');
+      expect(info.developer, 'Hot Start');
+      expect(info.categories, ['general_aviation']);
     });
 
     test('malformed json gives ProtocolError', () async {

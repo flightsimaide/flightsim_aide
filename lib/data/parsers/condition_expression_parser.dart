@@ -106,6 +106,9 @@ final _assignAt = RegExp(r'([A-Za-z][A-Za-z0-9_]*)\s*=(?!=)');
 /// `DELAY_SEC(` at the start of an atom.
 final _delayAt = RegExp(r'DELAY_SEC\s*\(', caseSensitive: false);
 
+/// `SEEN(` at the start of an atom.
+final _seenAt = RegExp(r'SEEN\s*\(', caseSensitive: false);
+
 class _Scan {
   _Scan(this.s);
 
@@ -191,7 +194,8 @@ class _Scan {
     if (j >= s.length) return false;
     if (s[j] == '"' || s[j] == "'") return true;
     return _assignAt.matchAsPrefix(s, j) != null ||
-        _delayAt.matchAsPrefix(s, j) != null;
+        _delayAt.matchAsPrefix(s, j) != null ||
+        _seenAt.matchAsPrefix(s, j) != null;
   }
 
   // ---- logic ----
@@ -245,6 +249,15 @@ class _Scan {
 
   ItemCondition? _expressionAtom() {
     final start = i;
+    final seen = _seenAt.matchAsPrefix(s, i);
+    if (seen != null) {
+      i = seen.end;
+      final inner = parseOr();
+      skipBlanks();
+      if (!peek(')')) throw _ParseError('unbalanced parentheses');
+      i++;
+      return SeenCondition(inner);
+    }
     final delay = _delayAt.matchAsPrefix(s, i);
     if (delay != null) {
       i = delay.end;

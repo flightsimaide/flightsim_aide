@@ -171,7 +171,7 @@ void main() {
       setValues({'a/gear': 1, 'a/flaps': 1, 'a/light': 0});
       await tick(); // gear and flaps tick, auto waits at rpm
       cubit.reset();
-      await cubit.toggleAuto(); // reset switches to manual: turn auto back on
+      await tap(0); // reset holds gear: the pilot ticks it, auto goes on
       await pumpEventQueue();
       await tick();
       await tap(3); // the pilot jumps to the manual item: gear and flaps behind
@@ -208,55 +208,99 @@ void main() {
       );
     });
 
-    test(
-      'an untick in auto switches to manual and backs the pointer up',
-      () async {
-        cubit = open();
-        var notices = 0;
-        final sub = cubit.manualNotices.listen((_) => notices++);
-        addTearDown(sub.cancel);
-        setValues({'a/gear': 1, 'a/flaps': 1, 'a/rpm': 1000});
-        await tick();
-        expect(loaded().auto, isTrue);
-        await tap(1); // untick flaps while the sim still says it is set
-        expect(checked(1), isFalse);
-        await tick();
-        await tick();
-        expect(checked(1), isFalse, reason: 'manual: nothing ticks it again');
-        expect(loaded().auto, isFalse);
-        expect(progress.current.cursorOf('Start'), 1);
-        expect(loaded().pointer, 1);
-        expect(notices, 1);
-        await tap(2); // an untick in manual mode gives no notice
-        await tap(2);
-        expect(notices, 1);
-      },
-    );
-
-    test('Auto after an untick starts at the backed-up pointer', () async {
+    test('an untick holds the item and keeps auto (D-112)', () async {
       cubit = open();
       setValues({'a/gear': 1, 'a/flaps': 1, 'a/rpm': 1000});
       await tick();
-      await tap(1); // untick flaps: manual, pointer at flaps
-      await cubit.toggleAuto(); // Auto again
-      await pumpEventQueue();
+      await tap(1); // untick flaps while the sim still says it is set
+      expect(checked(1), isFalse);
       await tick();
-      expect(checked(1), isTrue, reason: 'auto resumes at the pointer');
+      await tick();
+      expect(checked(1), isFalse, reason: 'held: auto does not tick it again');
+      expect(loaded().auto, isTrue, reason: 'no switch to manual');
+      expect(progress.current.cursorOf('Start'), 1);
+      expect(loaded().pointer, 1);
     });
 
-    test('reset puts the pointer at the top again', () async {
+    test('ticking the held item by hand lets auto go on below it', () async {
+      cubit = open();
+      setValues({'a/gear': 1, 'a/flaps': 1, 'a/rpm': 1000});
+      await tick();
+      await tap(0); // hold gear
+      await tap(1); // below the hold: nothing changes
+      await tick();
+      expect([checked(0), checked(1)], [false, false]);
+      await tap(0); // the pilot ticks the held item
+      await tick();
+      expect([checked(0), checked(1)], [true, true]);
+    });
+
+    test('the hold goes to a higher item, not to a lower one', () async {
+      cubit = open();
+      setValues({'a/gear': 1, 'a/flaps': 1, 'a/rpm': 1000});
+      await tick();
+      await tap(1); // hold flaps
+      await tap(0); // gear is higher: the hold moves to it
+      await tap(0); // the pilot ticks gear: flaps must not be held any more
+      await tick();
+      expect(checked(1), isTrue, reason: 'the hold moved from flaps to gear');
+    });
+
+    test('a condition that goes false ends the hold (D-112)', () async {
+      cubit = open();
+      setValues({'a/gear': 1, 'a/flaps': 1, 'a/rpm': 1000});
+      await tick();
+      await tap(1); // hold flaps
+      setValues({'a/flaps': 0}); // the switch is moved back
+      await tick();
+      expect(checked(1), isFalse);
+      setValues({'a/flaps': 1}); // and set again: an ordinary auto item
+      await tick();
+      expect(checked(1), isTrue);
+    });
+
+    test('skipping the held item ends the hold', () async {
+      cubit = open();
+      setValues({'a/gear': 1, 'a/flaps': 1, 'a/rpm': 1000});
+      await tick();
+      await tap(0); // hold gear
+      await tap(1);
+      await tick();
+      expect(checked(1), isFalse);
+      cubit.skipNext(); // skips gear
+      await tick();
+      expect(checked(1), isTrue, reason: 'auto goes on below the skipped item');
+    });
+
+    test('an untick of an item with no condition holds nothing', () async {
+      cubit = open();
+      setValues({'a/gear': 1, 'a/flaps': 1, 'a/rpm': 1000});
+      await tick();
+      await tap(3); // the pilot ticks the manual item by hand
+      expect(checked(3), isTrue);
+      await tap(3); // and unticks it
+      expect(checked(3), isFalse);
+      expect(loaded().auto, isTrue);
+    });
+
+    test('reset holds the first item until the pilot ticks it', () async {
       cubit = open();
       setValues({'a/gear': 1, 'a/flaps': 1, 'a/rpm': 1000});
       await tick();
       expect(progress.current.cursorOf('Start'), 2);
-      setValues({'a/gear': 0});
-      await tick();
       cubit.reset();
       await pumpEventQueue();
       expect(progress.current.cursorOf('Start'), 0);
       expect(loaded().done, 0);
-      await cubit.toggleAuto(); // reset switched to manual
-      setValues({'a/gear': 1});
+      expect(
+        loaded().auto,
+        isTrue,
+        reason: 'reset no longer switches to manual',
+      );
+      await tick();
+      expect(checked(0), isFalse, reason: 'held at the first item');
+      expect(checked(1), isFalse);
+      await tap(0); // the pilot ticks it: auto runs down the list
       await tick();
       expect([checked(0), checked(1)], [true, true]);
     });
@@ -385,6 +429,7 @@ void main() {
       cubit = open();
       setValues({'a/gear': 1});
       await tick();
+      await cubit.toggleAuto();
       cubit.reset();
       await tick();
       expect(loaded().auto, isFalse);

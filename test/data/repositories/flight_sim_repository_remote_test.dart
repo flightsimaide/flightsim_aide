@@ -6,12 +6,15 @@ import 'package:flightsim_aide/data/services/flight_sim/model/raw_aircraft_info.
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_hello.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/signal_spec.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/sim_endpoint.dart';
+import 'package:flightsim_aide/data/services/flight_sim/model/write_result.dart';
 import 'package:flightsim_aide/data/services/flight_sim/plugin_state.dart';
 import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/connection_status.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/discovered_sim.dart';
+import 'package:flightsim_aide/domain/models/flight_sim/pairing_phase.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/simulator.dart';
 import 'package:flightsim_aide/domain/models/flight_sim/switch_offer.dart';
+import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
 import 'package:flightsim_aide/utils/app_exception.dart';
 import 'package:flightsim_aide/utils/result.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -160,6 +163,24 @@ void main() {
       flightSim.connects.clear();
       await repo.resumeConnecting();
       expect(flightSim.connects.single.host, '192.168.1.10');
+    });
+
+    test('a plugin that needs approval gives pairingNeeded, and pair() asks the link', () async {
+      await connectSim();
+      flightSim.setPluginState(
+        const PluginStatePairingNeeded(
+          installId: 'abc',
+          port: 18086,
+          phase: PairingPhase.waiting,
+        ),
+      );
+      await pumpEventQueue();
+      expect(
+        repo.current,
+        const ConnectionPairingNeeded(phase: PairingPhase.waiting),
+      );
+      expect(await repo.pair(), isA<Ok<void>>());
+      expect(flightSim.pairs, 1);
     });
 
     test('version 2 gives pluginVersionMismatch', () async {
@@ -334,6 +355,33 @@ void main() {
         expect(a.checklistModified, isNull);
         expect(a.checklistSize, isNull);
         expect(a.checklistPath, isNull);
+      },
+    );
+
+    test(
+      'category words become categories; unknown ones are dropped',
+      () async {
+        sessions.emit(
+          const PluginSession(
+            host: '192.168.1.10',
+            port: 18086,
+            aircraft: RawAircraftInfo(
+              protocolVersion: 1,
+              generation: 1,
+              icao: 'CL60',
+              description: 'jet',
+              aircraftPath: 'jet.acf',
+              manufacturer: 'Bombardier',
+              developer: 'Hot Start',
+              categories: ['general_aviation', 'airship'],
+            ),
+          ),
+        );
+        await pumpEventQueue();
+        final a = repo.currentAircraft!;
+        expect(a.manufacturer, 'Bombardier');
+        expect(a.developer, 'Hot Start');
+        expect(a.categories, {AircraftCategory.generalAviation});
       },
     );
 
@@ -1024,6 +1072,29 @@ void main() {
       await settle();
       expect(repo.currentSwitchOffer, isNull);
       expect(flightSim.connects.single.host, '192.168.1.117');
+    });
+  });
+
+  group('writes (D-113)', () {
+    test('a write the plugin ran is Ok and goes to the service', () async {
+      final result = await repo.setDataref('a/b', 1);
+      expect(result, isA<Ok<void>>());
+      expect(flightSim.sets, [('a/b', 1)]);
+    });
+
+    test('a refusal is an Error holding the plugin code', () async {
+      flightSim.writeResult = const WriteRefused('forbidden');
+      final result = await repo.setDataref('a/b', 1);
+      expect(result, isA<Error<void>>());
+      expect(
+        ((result as Error<void>).error as SimWriteRefused).code,
+        'forbidden',
+      );
+    });
+
+    test('writes are not allowed before the link is up', () {
+      flightSim.writesAllowed = true;
+      expect(repo.writesAllowed, isFalse);
     });
   });
 }

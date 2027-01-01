@@ -74,6 +74,16 @@ class PluginUnreachable extends AppException {
   String get message => 'The FlightSim Aide plugin could not be reached';
 }
 
+/// The plugin wants a paired device and this one is not (or no longer): it
+/// answered 401.
+class PairingRequired extends AppException {
+  /// Creates the failure.
+  PairingRequired();
+
+  @override
+  String get message => 'This device is not paired with the plugin';
+}
+
 /// The loaded aircraft has no checklist file.
 class NoChecklistForAircraft extends AppException {
   /// Creates the failure.
@@ -81,6 +91,31 @@ class NoChecklistForAircraft extends AppException {
 
   @override
   String get message => 'The loaded aircraft has no checklist';
+}
+
+/// A manufacturer's name is in a list already.
+class NameTaken extends AppException {
+  /// Creates the failure for [name], listed under [category].
+  NameTaken(this.name, this.category);
+
+  /// The name as it is listed.
+  final String name;
+
+  /// The label of the category that has it.
+  final String category;
+
+  @override
+  String get message => '$name is already listed under $category';
+}
+
+/// The plugin predates what was asked of it.
+class PluginTooOld extends AppException {
+  /// Creates the failure.
+  PluginTooOld();
+
+  @override
+  String get message =>
+      'Update the FlightSim Aide plugin in X-Plane to list its aircraft';
 }
 
 /// The plugin answered something the protocol does not allow.
@@ -115,4 +150,18 @@ class SpeechUnavailable extends AppException {
 
   @override
   String get message => 'Speech recognition is not available';
+}
+
+/// The plugin, or the link, refused a write to the simulator. [code] is the
+/// plugin's error code (`forbidden`, `unknown_name`, `unsupported`,
+/// `bad_request`, `limit`) or `not_connected` / `timeout` from the app.
+class SimWriteRefused extends AppException {
+  /// Creates the failure.
+  SimWriteRefused(this.code);
+
+  /// Why it was refused.
+  final String code;
+
+  @override
+  String get message => 'The simulator did not accept the write ($code)';
 }

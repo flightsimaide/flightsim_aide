@@ -135,6 +135,11 @@ std::string AircraftChecklists::resolve(const std::string& acfPath) {
   return resolveLocked(acfPath);
 }
 
+std::string AircraftChecklists::peek(const std::string& acfPath) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return resolveLocked(acfPath);
+}
+
 std::string AircraftChecklists::resolveLocked(const std::string& acfPath) {
   const std::string prefix = folderPrefix(acfPath);
   if (prefix.empty()) return {};

@@ -68,7 +68,7 @@ void main() {
           .widgetList<NavigationBar>(find.byType(NavigationBar))
           .last
           .selectedIndex,
-      3,
+      2,
     );
 
     await tester.tap(find.byKey(const Key('settings-appearance')));
@@ -79,7 +79,7 @@ void main() {
           .widgetList<NavigationBar>(find.byType(NavigationBar))
           .last
           .selectedIndex,
-      3,
+      2,
     );
 
     // Settings in the bar goes back to the Settings list.

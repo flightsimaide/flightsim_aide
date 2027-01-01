@@ -1,18 +1,26 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:math';
 
+import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/dataref.dart';
+import '../../../domain/models/flight_sim/pairing_phase.dart';
 import '../../../utils/app_exception.dart';
 import '../../../utils/clock.dart';
 import '../../../utils/result.dart';
+import '../local/device_identity_service.dart';
+import '../local/pairing_token_service.dart';
 import 'companion_plugin_service.dart';
 import 'flight_sim_service.dart';
 import 'model/plugin_endpoint.dart';
 import 'model/raw_frame.dart';
 import 'model/raw_hello.dart';
+import 'model/raw_pairing.dart';
 import 'model/raw_signal_message.dart';
 import 'model/signal_spec.dart';
 import 'model/sim_endpoint.dart';
+import 'model/write_result.dart';
 import 'plugin_state.dart';
 import 'plugin_state_tracker.dart';
 import 'stream_codec.dart';
@@ -30,18 +38,21 @@ const defaultPluginPorts = [
 ];
 
 /// Opens a WebSocket; injected so tests can count and fail attempts.
-typedef WebSocketConnector = Future<WebSocket> Function(Uri uri);
+typedef WebSocketConnector = Future<WebSocket> Function(
+  Uri uri, {
+  Map<String, String>? headers,
+});
 
-/// Wait before the 1st, 2nd and later reconnect attempts.
-const _backoff = [
-  Duration(seconds: 1),
-  Duration(seconds: 2),
-  Duration(seconds: 5),
-];
+/// How long after a connection is lost, or the search starts, the plugin is
+/// looked for every [_quickRetry]; after that every [_slowRetry], to spare the
+/// battery of a device used away from the sim.
+const _quickRetryFor = Duration(minutes: 2);
+const _quickRetry = Duration(seconds: 1);
+const _slowRetry = Duration(seconds: 5);
 
 /// [FlightSimService] over the companion plugin: probes `/v1/hello` on the
 /// port range, opens `/v1/stream`, subscribes the configured signals and
-/// reconnects with back-off when the connection closes or goes silent.
+/// looks for it again when the connection closes or goes silent.
 class FlightSimConnectionService implements FlightSimService {
   /// Creates the service.
   ///
@@ -53,9 +64,13 @@ class FlightSimConnectionService implements FlightSimService {
     this.ports = defaultPluginPorts,
     this.signalSpecs = defaultSignals,
     this.probeTimeout = const Duration(seconds: 1),
+    this.tokens,
+    this.identity,
     WebSocketConnector? connectWebSocket,
   }) : _connectWebSocket =
-           connectWebSocket ?? ((uri) => WebSocket.connect(uri.toString())),
+           connectWebSocket ??
+           ((uri, {headers}) =>
+               WebSocket.connect(uri.toString(), headers: headers)),
        _tracker = PluginStateTracker(clock: clock);
 
   /// The HTTP side, used for the hello probe.
@@ -66,6 +81,13 @@ class FlightSimConnectionService implements FlightSimService {
 
   /// The ports to probe.
   final List<int> ports;
+
+  /// Where the pairing tokens are kept. Null: this device never pairs.
+  final PairingTokenService? tokens;
+
+  /// What this device calls itself when it asks to be let in: its model and
+  /// system. Null: a plain name.
+  final DeviceIdentityService? identity;
 
   /// The signals to subscribe; the list index is the subscription id.
   final List<SignalSpec> signalSpecs;
@@ -107,22 +129,86 @@ class FlightSimConnectionService implements FlightSimService {
   bool _paused = false;
   bool _disposed = false;
   int _session = 0;
-  int _failures = 0;
+
+  /// When the current run of failed attempts began, or null while connected.
+  DateTime? _failingSince;
   WebSocket? _socket;
   StreamSubscription<Object?>? _socketSubscription;
   Timer? _staleTimer;
+
+  // The connection log (Details), and what the open stream has seen so far.
+  static const _maxEvents = 20;
+  final List<ConnectionEvent> _events = [];
+  DateTime? _openedAt;
+  DateTime? _downAt;
+  DateTime? _lastFrameAt;
+  DateTime? _lastTickAt;
+  Duration _longestGap = Duration.zero;
+  int _frames = 0;
   Timer? _retryTimer;
   Timer? _notDetectedTimer;
 
   @override
   Stream<RawSignalMessage> get signals => _signals.stream;
 
-  /// The plugin's limit per connection (`PROTOCOL.md` section 9). A range
-  /// subscription counts once.
-  static const pluginSubscriptionLimit = 128;
+  /// The plugin's limit per connection: what its hello advertised
+  /// (`PROTOCOL.md` sections 2 and 9), 128 until one answered or when it says
+  /// nothing. A range subscription counts once.
+  int _subscriptionLimit = RawHello.defaultMaxSubscriptions;
 
   @override
-  int get maxWatched => pluginSubscriptionLimit - signalSpecs.length;
+  bool? writesAllowed;
+
+  // Writes wait for their answer under ids far above the subscription ids, so
+  // an error for one is never taken for a subscription's.
+  static const _firstWriteId = 1000000;
+  static const _writeTimeout = Duration(seconds: 3);
+  int _nextWriteId = _firstWriteId;
+  final Map<int, Completer<WriteResult>> _pendingWrites = {};
+
+  @override
+  Future<WriteResult> setDataref(String name, num value) =>
+      _write((id) => encodeSet(id, name, value));
+
+  @override
+  Future<WriteResult> runCommand(
+    String name, {
+    CommandPhase phase = CommandPhase.once,
+  }) => _write((id) => encodeCommand(id, name, phase));
+
+  Future<WriteResult> _write(String Function(int id) frame) async {
+    final socket = _socket;
+    if (socket == null || !_streamUp) {
+      return const WriteRefused('not_connected');
+    }
+    final id = _nextWriteId++;
+    final String text;
+    try {
+      text = frame(id);
+    } on ArgumentError {
+      return const WriteRefused('bad_request');
+    }
+    final done = Completer<WriteResult>();
+    _pendingWrites[id] = done;
+    socket.add(text);
+    return done.future.timeout(
+      _writeTimeout,
+      onTimeout: () {
+        _pendingWrites.remove(id);
+        return const WriteRefused('timeout');
+      },
+    );
+  }
+
+  void _failWrites(String code) {
+    for (final c in _pendingWrites.values) {
+      if (!c.isCompleted) c.complete(WriteRefused(code));
+    }
+    _pendingWrites.clear();
+  }
+
+  @override
+  int get maxWatched => max(0, _subscriptionLimit - signalSpecs.length);
 
   @override
   List<String> fit(List<String> names) {
@@ -194,7 +280,9 @@ class FlightSimConnectionService implements FlightSimService {
     for (final e in watched.entries) {
       final dataref = _noRanges ? null : Dataref.tryParse(e.key);
       final index = dataref?.index;
-      if (dataref == null || index == null) {
+      // A bit of a byte is its own subscription; only plain elements join a
+      // range.
+      if (dataref == null || index == null || dataref.bit != null) {
         plan[e.key] = (hz: e.value, members: [e.key]);
         continue;
       }
@@ -309,6 +397,10 @@ class FlightSimConnectionService implements FlightSimService {
   Future<void> pause() async {
     if (_paused) return;
     _paused = true;
+    _record(
+      ConnectionEventKind.appPaused,
+      'the app went to the background; the link is closed on purpose',
+    );
     await _stop();
   }
 
@@ -316,6 +408,7 @@ class FlightSimConnectionService implements FlightSimService {
   Future<void> resume() async {
     if (_disposed || !_paused || _sim == null) return;
     _paused = false;
+    _record(ConnectionEventKind.appResumed, 'the app came back; reconnecting');
     await _begin();
   }
 
@@ -332,7 +425,7 @@ class FlightSimConnectionService implements FlightSimService {
 
   /// Starts from scratch against [_sim]: new window, new attempt count.
   Future<void> _begin() {
-    _failures = 0;
+    _failingSince = null;
     _tracker
       ..reset()
       ..simKnown();
@@ -359,6 +452,12 @@ class FlightSimConnectionService implements FlightSimService {
       }
     }
     if (found == null || host == null) {
+      _record(
+        ConnectionEventKind.probeFailed,
+        'no plugin answered /v1/hello within ${_seconds(probeTimeout)} '
+        '(${sim.hosts.length} address${sim.hosts.length == 1 ? '' : 'es'}, '
+        '${ports.length} ports)',
+      );
       if (_state is PluginStateReady) {
         _tracker.lostPlugin();
         _armNotDetected();
@@ -367,28 +466,81 @@ class FlightSimConnectionService implements FlightSimService {
       _scheduleRetry();
       return;
     }
-    final (port, hello) = found;
+    final (port, probed) = found;
+    var hello = probed;
     _notDetectedTimer?.cancel();
+    final installId = hello.installId;
+    final authToken = installId == null
+        ? null
+        : await tokens?.tokenFor(installId);
+    if (!_alive(token)) return;
+    if (hello.needsApproval && authToken == null) {
+      _needsPairing(host, port, hello, token);
+      return;
+    }
+    if (hello.needsApproval && authToken != null) {
+      // The probe carries no token: ask again with it, to learn what it may do.
+      final mine = await companion.getHello(host, port, token: authToken);
+      if (!_alive(token)) return;
+      if (mine case Ok(:final value)) hello = value;
+      if (hello.paired == false) {
+        // The user forgot this device on the sim's side.
+        if (installId != null) await tokens?.forget(installId);
+        if (_alive(token)) _needsPairing(host, port, hello, token);
+        return;
+      }
+    }
     _publishState();
     if (_state is PluginStateVersionMismatch) return;
     final WebSocket socket;
     try {
       socket = await _connectWebSocket(
         Uri(scheme: 'ws', host: host, port: port, path: hello.streamPath),
+        headers: authToken == null
+            ? null
+            : PluginEndpoint(
+                host: host,
+                port: port,
+                token: authToken,
+              ).authHeaders,
       );
-    } on Object {
-      if (_alive(token)) _scheduleRetry();
+    } on Object catch (error) {
+      if (_alive(token) &&
+          hello.needsApproval &&
+          installId != null &&
+          authToken != null &&
+          await _tokenRefused(host, port, authToken)) {
+        // The plugin forgot this device (or its list was cleared).
+        await tokens?.forget(installId);
+        if (_alive(token)) _needsPairing(host, port, hello, token);
+        return;
+      }
+      if (_alive(token)) {
+        _record(
+          ConnectionEventKind.connectFailed,
+          'the plugin answered on port $port but the stream did not open: '
+          '$error',
+        );
+        _scheduleRetry();
+      }
       return;
     }
     if (!_alive(token)) {
       unawaited(socket.close().then((_) {}, onError: (Object _) {}));
       return;
     }
-    _pluginEndpoint = PluginEndpoint(host: host, port: port);
+    _pluginEndpoint = PluginEndpoint(host: host, port: port, token: authToken);
     _runId = hello.runId;
     _simKind = hello.simKind;
+    _subscriptionLimit = hello.maxSubscriptions;
+    writesAllowed = hello.writes;
     _socket = socket;
     _tracker.onFrame();
+    _openedAt = clock.now();
+    _lastFrameAt = _openedAt;
+    _longestGap = Duration.zero;
+    _frames = 0;
+    _lastTickAt = _openedAt;
     _unavailableNames.clear();
     _watchedIds.clear();
     _idNames.clear();
@@ -403,16 +555,92 @@ class FlightSimConnectionService implements FlightSimService {
     _applyWatches(socket);
     _socketSubscription = socket.listen(
       (data) => _onData(token, data),
-      onDone: () => _onClosed(token),
-      onError: (Object _) => _onClosed(token),
+      onDone: () {
+        if (!_alive(token)) return;
+        final code = socket.closeCode;
+        final reason = socket.closeReason;
+        _record(
+          ConnectionEventKind.streamClosed,
+          'closed by the other side'
+          '${code == null ? '' : ' (code $code${reason == null || reason.isEmpty ? '' : ', $reason'})'}; '
+          '${_streamFacts()}',
+        );
+        _onClosed(token);
+      },
+      onError: (Object error) {
+        if (!_alive(token)) return;
+        _record(ConnectionEventKind.streamError, '$error; ${_streamFacts()}');
+        _onClosed(token);
+      },
     );
     _staleTimer = clock.periodic(const Duration(seconds: 1), (_) {
-      if (_tracker.isStale) _onClosed(token);
+      final now = clock.now();
+      final late = now.difference(_lastTickAt ?? now);
+      if (_tracker.isStale) {
+        if (late >= const Duration(seconds: 2)) {
+          // This tick came far later than a second: the app itself did not
+          // run (a busy screen), so frames may be waiting unread. That says
+          // nothing about the sim. Give the stream a fresh window.
+          _record(
+            ConnectionEventKind.appBusy,
+            'the app did not run for ${_seconds(late)}; the stream was not '
+            'blamed; ${_streamFacts()}',
+          );
+          _tracker.onFrame();
+        } else {
+          _record(
+            ConnectionEventKind.streamStale,
+            'no frame for ${_seconds(now.difference(_lastFrameAt ?? now))}; '
+            '${_streamFacts()}',
+          );
+          _onClosed(token);
+        }
+      }
+      _lastTickAt = now;
     });
   }
 
-  /// Probes every port in parallel. Returns the first valid answer with its
-  /// port, or null when none answered (also when all timed out).
+  /// How long the open stream has been up, how many frames it carried and
+  /// the longest silence between two of them.
+  String _streamFacts() {
+    final now = clock.now();
+    final opened = _openedAt;
+    final open = opened == null
+        ? 'not open'
+        : 'open ${_seconds(now.difference(opened))}';
+    return '$open, $_frames frames, longest gap ${_seconds(_longestGap)}';
+  }
+
+  static String _seconds(Duration d) =>
+      '${(d.inMilliseconds / 1000).toStringAsFixed(1)} s';
+
+  /// Adds an entry to the connection log. The same entry again in a row only
+  /// counts up, so a retry loop does not push everything else out.
+  void _record(ConnectionEventKind kind, String detail) {
+    final now = clock.now();
+    final last = _events.isEmpty ? null : _events.last;
+    if (last != null && last.kind == kind && last.detail == detail) {
+      _events[_events.length - 1] = last.repeated(now);
+    } else {
+      _events.add(ConnectionEvent(at: now, kind: kind, detail: detail));
+      if (_events.length > _maxEvents) _events.removeAt(0);
+    }
+    developer.log('${kind.name}: $detail', name: 'flightsim_aide.connection');
+    // In a debug build the line also goes to the `flutter run` console, which
+    // does not always show `developer.log`.
+    assert(() {
+      // ignore: avoid_print
+      print('flightsim_aide.connection ${kind.name}: $detail');
+      return true;
+    }());
+  }
+
+  @override
+  List<ConnectionEvent> get connectionEvents => List.unmodifiable(_events);
+
+  /// Probes every port in parallel. Returns the first valid answer of a
+  /// FlightSim Aide companion with its port, or null when none answered (also
+  /// when all timed out).
   Future<(int, RawHello)?> _probe(String host, {bool track = true}) {
     final probed = List.of(ports);
     if (probed.isEmpty) return Future.value();
@@ -424,7 +652,8 @@ class FlightSimConnectionService implements FlightSimService {
           .getHello(host, port)
           .timeout(probeTimeout, onTimeout: () => Error(PluginUnreachable()))
           .then((result) {
-            if (result case Ok(:final value) when !done.isCompleted) {
+            if (result case Ok(:final value)
+                when value.isFlightSimAide && !done.isCompleted) {
               if (track) _tracker.onHello(port, value);
               done.complete((port, value));
             }
@@ -449,8 +678,16 @@ class FlightSimConnectionService implements FlightSimService {
     final frame = decodeFrame(data);
     if (frame == null) return;
     _tracker.onFrame();
+    final arrived = clock.now();
+    final before = _lastFrameAt;
+    if (before != null) {
+      final gap = arrived.difference(before);
+      if (gap > _longestGap) _longestGap = gap;
+    }
+    _lastFrameAt = arrived;
+    _frames++;
     if (!_streamUp) {
-      _failures = 0;
+      _failingSince = null;
       _setStreamUp(true);
     }
     switch (frame) {
@@ -482,6 +719,11 @@ class FlightSimConnectionService implements FlightSimService {
             );
           }
         }
+      case WriteDoneFrame(:final id):
+        _pendingWrites.remove(id)?.complete(const WriteDone());
+      case StreamError(:final code, :final id)
+          when _pendingWrites.containsKey(id):
+        _pendingWrites.remove(id)?.complete(WriteRefused(code));
       case StreamError(:final code, :final id):
         final name = id == null ? null : _nameOf(id);
         if (name == null) break;
@@ -523,11 +765,154 @@ class FlightSimConnectionService implements FlightSimService {
     _scheduleRetry();
   }
 
+  PluginStatePairingNeeded? get _pairingTarget => switch (_state) {
+    final PluginStatePairingNeeded needed => needed,
+    _ => null,
+  };
+
+  String? _pairingHost;
+  Timer? _pairTimer;
+
+  /// How often the app asks whether the user of the sim has answered.
+  static const _pairPollEvery = Duration(seconds: 2);
+
+  void _needsPairing(String host, int port, RawHello hello, int session) {
+    _pairingHost = host;
+    _record(
+      ConnectionEventKind.pairingNeeded,
+      'the plugin on port $port only serves approved devices; asking the '
+      'user of the sim to let this device in',
+    );
+    _setPairingPhase(port, hello.installId ?? '', PairingPhase.waiting);
+    unawaited(_askToPair(session));
+  }
+
+  void _setPairingPhase(int port, String installId, PairingPhase phase) {
+    _tracker.pairingNeeded(port, installId, phase);
+    _publishState();
+  }
+
+  Future<void> _askToPair(int session) async {
+    final target = _pairingTarget;
+    final host = _pairingHost;
+    if (target == null || host == null) return;
+    final who =
+        await identity?.read() ??
+        DeviceIdentity(
+          name: 'FlightSim Aide on ${Platform.operatingSystem}',
+          details: '',
+        );
+    if (!_alive(session)) return;
+    final answer = await companion.askToPair(
+      host,
+      target.port,
+      name: who.name,
+      details: who.details,
+    );
+    if (!_alive(session)) return;
+    await _onPairAnswer(
+      session,
+      target,
+      answer,
+      () => unawaited(_askToPair(session)),
+    );
+  }
+
+  Future<void> _pollPairing(int session, String requestId) async {
+    final target = _pairingTarget;
+    final host = _pairingHost;
+    if (target == null || host == null || !_alive(session)) return;
+    final answer = await companion.pollPairing(host, target.port, requestId);
+    if (!_alive(session)) return;
+    await _onPairAnswer(
+      session,
+      target,
+      answer,
+      () => unawaited(_pollPairing(session, requestId)),
+    );
+  }
+
+  Future<void> _onPairAnswer(
+    int session,
+    PluginStatePairingNeeded target,
+    Result<RawPairAnswer> answer,
+    void Function() again,
+  ) async {
+    _pairTimer?.cancel();
+    _pairTimer = null;
+    switch (answer) {
+      case Error(:final error):
+        // Ask or poll the same step again; starting the whole attempt over
+        // would lose the request the user may be answering right now.
+        _record(
+          ConnectionEventKind.connectFailed,
+          'asking the user of the sim did not get through (${error.message}); trying again',
+        );
+        _pairTimer = clock.timer(_pairPollEvery, again);
+      case Ok(:final value):
+        switch (value) {
+          case RawPairPending(:final requestId):
+            _pairTimer = clock.timer(
+              _pairPollEvery,
+              () => unawaited(_pollPairing(session, requestId)),
+            );
+          case RawPairApproved(:final token):
+            await tokens?.save(target.installId, token);
+            if (!_alive(session)) return;
+            _record(
+              ConnectionEventKind.pairingNeeded,
+              'the user of the sim approved this device',
+            );
+            unawaited(_attempt());
+          case RawPairDenied():
+            _setPairingPhase(
+              target.port,
+              target.installId,
+              PairingPhase.denied,
+            );
+          case RawPairExpired():
+            _setPairingPhase(
+              target.port,
+              target.installId,
+              PairingPhase.expired,
+            );
+          case RawPairBusy():
+            // Other devices wait for an answer: try again shortly.
+            _pairTimer = clock.timer(
+              const Duration(seconds: 5),
+              () => unawaited(_askToPair(session)),
+            );
+        }
+    }
+  }
+
+  /// Whether the plugin answers 401 to this token on a plain request.
+  Future<bool> _tokenRefused(String host, int port, String token) async {
+    final result = await companion.checkAccess(
+      PluginEndpoint(host: host, port: port, token: token),
+    );
+    return result is Error<void> && result.error is PairingRequired;
+  }
+
+  @override
+  Future<Result<void>> pair() async {
+    final target = _pairingTarget;
+    if (target == null || _disposed || _paused) {
+      return Error(PluginUnreachable());
+    }
+    _pairTimer?.cancel();
+    _pairTimer = null;
+    _setPairingPhase(target.port, target.installId, PairingPhase.waiting);
+    unawaited(_askToPair(_session));
+    return const Ok(null);
+  }
+
   void _scheduleRetry() {
     _retryTimer?.cancel();
-    final delay =
-        _backoff[_failures < _backoff.length ? _failures : _backoff.length - 1];
-    _failures++;
+    final since = _failingSince ??= clock.now();
+    final delay = clock.now().difference(since) < _quickRetryFor
+        ? _quickRetry
+        : _slowRetry;
     _retryTimer = clock.timer(delay, () {
       _retryTimer = null;
       unawaited(_attempt());
@@ -550,6 +935,20 @@ class FlightSimConnectionService implements FlightSimService {
   void _setStreamUp(bool up) {
     if (_streamUp == up || _disposed) return;
     _streamUp = up;
+    final now = clock.now();
+    if (!up) {
+      _downAt = now;
+    } else {
+      final down = _downAt;
+      _downAt = null;
+      if (down != null) {
+        _record(
+          ConnectionEventKind.streamUp,
+          'frames again ${_seconds(now.difference(down))} after the stream '
+          'went down',
+        );
+      }
+    }
     _connected.add(up);
   }
 
@@ -558,6 +957,8 @@ class FlightSimConnectionService implements FlightSimService {
     _session++;
     _retryTimer?.cancel();
     _retryTimer = null;
+    _pairTimer?.cancel();
+    _pairTimer = null;
     _notDetectedTimer?.cancel();
     _notDetectedTimer = null;
     await _closeSocket();
@@ -565,6 +966,7 @@ class FlightSimConnectionService implements FlightSimService {
   }
 
   Future<void> _closeSocket() async {
+    _failWrites('not_connected');
     _staleTimer?.cancel();
     _staleTimer = null;
     _tracker.streamClosed();

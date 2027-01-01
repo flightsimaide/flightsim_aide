@@ -1,6 +1,7 @@
 import 'package:flightsim_aide/domain/models/checklist/checklist_item.dart';
 import 'package:flightsim_aide/ui/checklist_detail/widgets/checklist_item_tile.dart';
 import 'package:flightsim_aide/ui/core/themes/app_theme.dart';
+import 'package:flightsim_aide/ui/core/widgets/flight_mark_badge.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,6 +29,7 @@ ChecklistItem _heading(ChecklistJustify j) => ChecklistItem(
 );
 
 void main() {
+  flightMarkTests();
   group('heading', () {
     for (final (j, align) in [
       (ChecklistJustify.left, TextAlign.start),
@@ -89,6 +91,49 @@ void main() {
       );
       expect(details.dy, greaterThan(label.dy));
       expect(details.dx, label.dx);
+    });
+  });
+}
+
+void flightMarkTests() {
+  group('flight marks', () {
+    testWidgets('a first-flight item shows the badge, not the text', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const ChecklistItem(
+          ChecklistItemType.check,
+          '>*< FUEL SYSTEM',
+          'CHECK',
+        ),
+      );
+      expect(find.byType(FlightMarkBadge), findsOneWidget);
+      expect(find.text('FUEL SYSTEM'), findsOneWidget);
+      expect(find.textContaining('>*<'), findsNothing);
+    });
+
+    testWidgets('a last-flight item shows the badge, not the text', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const ChecklistItem(
+          ChecklistItemType.check,
+          '<*> FUEL CROSSFLOW VALVE',
+          'CHECK',
+        ),
+      );
+      expect(find.byType(FlightMarkBadge), findsOneWidget);
+      expect(find.textContaining('<*>'), findsNothing);
+    });
+
+    testWidgets('an item with no mark shows no badge', (tester) async {
+      await _pump(
+        tester,
+        const ChecklistItem(ChecklistItemType.check, 'NAV LIGHTS', 'ON'),
+      );
+      expect(find.byType(FlightMarkBadge), findsNothing);
     });
   });
 }

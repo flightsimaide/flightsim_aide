@@ -171,4 +171,48 @@ void main() {
       expect(result.errorOrNull, isA<PluginUnreachable>());
     });
   });
+  group('installed aircraft', () {
+    test('parses the list; unknown fields stay empty', () async {
+      final client = _Client(
+        200,
+        '{"aircraft":[{"aircraftPath":"X/Jet.acf","checklistModified":5,'
+        '"checklistSize":7,"name":"Jet","categories":["airliner"]}]}',
+      );
+      final result = await HttpCompanionPluginService(client: client)
+          .getInstalledAircraft(_endpoint);
+      final jet = result.valueOrNull!.single;
+      expect(jet.aircraftPath, 'X/Jet.acf');
+      expect(jet.checklistModified, 5);
+      expect(jet.checklistSize, 7);
+      expect(jet.name, 'Jet');
+      expect(jet.developer, isEmpty);
+      expect(jet.categories, ['airliner']);
+      expect(client.last?.url.path, '/v1/installed');
+    });
+
+    test('a plugin without the list is too old', () async {
+      final service = HttpCompanionPluginService(client: _Client(404, '{}'));
+      expect(
+        (await service.getInstalledAircraft(_endpoint)).errorOrNull,
+        isA<PluginTooOld>(),
+      );
+    });
+
+    test('one file is asked for by its path', () async {
+      final client = _Client(200, 'sw_checklist:A');
+      final result = await HttpCompanionPluginService(client: client)
+          .getInstalledChecklist(_endpoint, 'X/Jet.acf');
+      expect(utf8.decode(result.valueOrNull!), 'sw_checklist:A');
+      expect(client.last?.url.path, '/v1/installed-checklist');
+      expect(client.lastBody, '{"aircraftPath":"X/Jet.acf"}');
+    });
+
+    test('a refusal is an error', () async {
+      final service = HttpCompanionPluginService(
+        client: _Client(404, '{"error":"unknown_aircraft"}'),
+      );
+      final result = await service.getInstalledChecklist(_endpoint, 'x');
+      expect(result.errorOrNull?.message, contains('unknown_aircraft'));
+    });
+  });
 }

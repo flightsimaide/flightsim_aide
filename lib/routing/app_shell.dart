@@ -7,14 +7,22 @@ import 'package:go_router/go_router.dart';
 import '../data/repositories/checklist/checklist_progress_repository.dart';
 import '../data/repositories/checklist/checklist_repository.dart';
 import '../data/repositories/flight_sim/flight_sim_repository.dart';
+import '../data/repositories/library/checklist_library_repository.dart';
 import '../data/repositories/settings/settings_repository.dart';
 import '../ui/connection/cubit/connection_cubit.dart';
 import '../ui/connection/cubit/connection_dialog_cubit.dart';
+import '../ui/connection/cubit/connection_notice_cubit.dart';
+import '../ui/connection/cubit/sim_only_cubit.dart';
 import '../ui/connection/widgets/connection_dialog_host.dart';
+import '../ui/connection/widgets/connection_notices.dart';
 import '../ui/connection/widgets/save_manual_ip_prompt.dart';
+import '../ui/connection/widgets/sim_only_host.dart';
 import '../ui/core/widgets/app_navigation_bar.dart';
+import '../ui/home/cubit/hangar_cubit.dart';
 import '../ui/home/cubit/home_cubit.dart';
 import '../ui/home/cubit/home_state.dart';
+import '../ui/home/cubit/install_cubit.dart';
+import '../ui/home/widgets/install_host.dart';
 import '../utils/app_exception.dart';
 import 'routes.dart';
 
@@ -27,8 +35,8 @@ T? _optional<T>(BuildContext context) {
 }
 
 /// Wraps every routed screen: creates the app-wide cubits once and shows the
-/// notice banner above the screen. Without a [FlightSimRepository] (the file
-/// and sample sources) there is no connection cubit and no banner.
+/// connection notices around the screen. Without a [FlightSimRepository] (the
+/// file and sample sources) there is no connection cubit and no notice.
 class AppShell extends StatelessWidget {
   /// Creates the shell around the routed [child], which is at [location].
   const AppShell({required this.child, this.location = Routes.home, super.key});
@@ -44,6 +52,8 @@ class AppShell extends StatelessWidget {
     final sim = _optional<FlightSimRepository>(context);
     final settings = _optional<SettingsRepository>(context);
     final connected = sim != null && settings != null;
+    final library = _optional<ChecklistLibraryRepository>(context);
+    final installs = connected && library != null;
     return MultiBlocProvider(
       providers: [
         BlocProvider<HomeCubit>(
@@ -51,6 +61,36 @@ class AppShell extends StatelessWidget {
             checklistRepository: context.read<ChecklistRepository>(),
             progressRepository: context.read<ChecklistProgressRepository>(),
             flightSim: sim,
+            library: library,
+            onInstallNeeded: installs
+                ? () => context.read<InstallCubit>().start()
+                : null,
+          ),
+        ),
+        if (installs)
+          BlocProvider<InstallCubit>(
+            lazy: false,
+            create: (context) {
+              final home = context.read<HomeCubit>();
+              return InstallCubit(
+                library: library,
+                flightSim: sim,
+                onInstalled: (entry) => unawaited(home.openEntry(entry)),
+                // With another aircraft's checklist open, the aircraft
+                // changed dialog asks instead.
+                mayAsk: (aircraft) => switch (home.state) {
+                  HomeLoaded(followsSim: true, aircraft: final loaded?) =>
+                    loaded.aircraftPath == aircraft.aircraftPath,
+                  _ => true,
+                },
+              );
+            },
+          ),
+        BlocProvider<HangarCubit>(
+          create: (context) => HangarCubit(
+            checklists: context.read<ChecklistRepository>(),
+            progress: context.read<ChecklistProgressRepository>(),
+            library: library,
           ),
         ),
         if (connected)
@@ -62,7 +102,18 @@ class AppShell extends StatelessWidget {
             lazy: false,
             create: (context) => ConnectionDialogCubit(
               connection: context.read<ConnectionCubit>(),
-              runId: () => sim.runId,
+            ),
+          ),
+        if (connected)
+          BlocProvider<SimOnlyCubit>(
+            lazy: false,
+            create: (context) => SimOnlyCubit(flightSim: sim),
+          ),
+        if (connected)
+          BlocProvider<ConnectionNoticeCubit>(
+            lazy: false,
+            create: (context) => ConnectionNoticeCubit(
+              connection: context.read<ConnectionCubit>(),
             ),
           ),
       ],
@@ -76,15 +127,24 @@ class AppShell extends StatelessWidget {
                   listener: (context, state) {
                     context.read<ConnectionCubit>().setLoadedAircraft(
                       switch (state) {
+                        // A checklist opened by hand is not what the
+                        // simulator was followed to.
+                        HomeLoaded(followsSim: false) => null,
                         HomeLoaded(:final aircraft) => aircraft,
                         HomePromptRestore(:final aircraft) => aircraft,
                         _ => null,
                       },
                     );
                   },
-                  child: _ChecklistWatcher(
+                  child: ConnectionNotices(
                     child: ConnectionDialogHost(
-                      child: SaveManualIpPrompt(child: child),
+                      child: SimOnlyHost(
+                        child: installs
+                            ? InstallHost(
+                                child: SaveManualIpPrompt(child: child),
+                              )
+                            : SaveManualIpPrompt(child: child),
+                      ),
                     ),
                   ),
                 )
@@ -96,21 +156,40 @@ class AppShell extends StatelessWidget {
 }
 
 /// Puts the bottom navigation bar under every routed page.
-class _WithNavigationBar extends StatelessWidget {
+class _WithNavigationBar extends StatefulWidget {
   const _WithNavigationBar({required this.location, required this.child});
 
   final String location;
   final Widget child;
 
   @override
+  State<_WithNavigationBar> createState() => _WithNavigationBarState();
+}
+
+class _WithNavigationBarState extends State<_WithNavigationBar> {
+  @override
+  void didUpdateWidget(_WithNavigationBar old) {
+    super.didUpdateWidget(old);
+    // Opening a checklist announces nothing, so the home page asks again
+    // when it comes back into view.
+    if (old.location != widget.location && widget.location == Routes.home) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.read<HangarCubit>().refresh();
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final location = widget.location;
+    final child = widget.child;
     final onList = location.startsWith(Routes.list);
     final onSettings = location.startsWith(Routes.settings);
     return Scaffold(
       body: child,
       bottomNavigationBar: BlocBuilder<HomeCubit, HomeState>(
         builder: (context, _) => AppNavigationBar(
-          selectedIndex: onSettings ? 3 : (onList ? 2 : 0),
+          selectedIndex: onSettings ? 2 : (onList ? 1 : 0),
           checklistsEnabled:
               context.read<ChecklistRepository>().current != null,
           onHome: () => context.go(Routes.home),
@@ -140,30 +219,6 @@ class _WithNavigationBar extends StatelessWidget {
           },
         ),
       ),
-    );
-  }
-}
-
-/// Tells the [ConnectionDialogCubit] whether a checklist is loaded and whether
-/// the restore question is on screen.
-class _ChecklistWatcher extends StatelessWidget {
-  const _ChecklistWatcher({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    void tell(HomeState state) =>
-        context.read<ConnectionDialogCubit>().setChecklist(
-          hasChecklist:
-              state is HomeLoaded ||
-              state is HomePromptRestore ||
-              state is HomeReconnectPrompt,
-          prompting: state is HomePromptRestore || state is HomeReconnectPrompt,
-        );
-    return BlocListener<HomeCubit, HomeState>(
-      listener: (context, state) => tell(state),
-      child: child,
     );
   }
 }

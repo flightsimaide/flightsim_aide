@@ -21,6 +21,7 @@ import '../../../testing/fakes/repositories/fake_checklist_repository.dart';
 import '../../../testing/fakes/repositories/fake_flight_sim_repository.dart';
 import '../../../testing/fakes/repositories/fake_settings_repository.dart';
 import '../../../testing/fakes/services/manual_clock.dart';
+import '../../../testing/tick_area.dart';
 
 // Task 0.24: Skip button, "n skipped", and the Continue caution dialog
 
@@ -97,27 +98,15 @@ void main() {
         ),
       );
 
-  testWidgets('unticking in Auto switches to Manual and says so', (
-    tester,
-  ) async {
+  testWidgets('unticking an item keeps Auto', (tester) async {
     await pump(tester);
     await tester.tap(find.byKey(checkKey));
     await settle(tester);
     expect(find.text('Auto'), findsOneWidget);
-    await tester.tap(find.text('A'));
+    await tester.tap(tickAreaOf('A'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text(manualNoticeText), findsOneWidget);
-    expect(find.text('Manual'), findsOneWidget);
-    // In Manual mode a second untick says nothing.
-    ScaffoldMessenger.of(tester.element(find.byType(Scaffold).last))
-        .clearSnackBars();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text('A'));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('A'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text(manualNoticeText), findsNothing);
+    expect(find.text('Auto'), findsOneWidget);
   });
 
   testWidgets('Skip skips the next open item, then greys out', (tester) async {

@@ -20,6 +20,18 @@ class Subscribed extends RawFrame {
   List<Object?> get props => [id];
 }
 
+/// A `set` or `command` ran.
+class WriteDoneFrame extends RawFrame {
+  /// Creates the frame.
+  const WriteDoneFrame(this.id);
+
+  /// The id of the write.
+  final int id;
+
+  @override
+  List<Object?> get props => [id];
+}
+
 /// The plugin refused something. [id] is set when the frame named one.
 class StreamError extends RawFrame {
   /// Creates the frame.

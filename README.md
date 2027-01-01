@@ -2,9 +2,27 @@
 
 Checklists and live aircraft data for flight simulators.
 
-> **For flight simulation only.** FlightSim Aide needs a running simulator to work. Never use it for a real aircraft or for real-world navigation. It is not affiliated with any simulator or aircraft maker.
+> **For flight simulation only.** These checklists are not approved for real aviation. Never use them for a real aircraft or for real-world navigation. It is not affiliated with any simulator or aircraft maker.
 
-**Status: early release.** The app shows an aircraft's checklists, finds the simulator on the local network through a companion, and can check items from live simulator values. It works with X-Plane 12 (a plugin) and Microsoft Flight Simulator 2020 and 2024 (a companion program, tested so far only on 2024 with the Steam version). Windows is the main development platform, Android is set up, and iOS and macOS builds are still to be done on a Mac.
+**Status: early release.** The app keeps checklists on the device and shows them with or without a simulator. With a simulator running, it finds it on the local network through a companion and can check items from live values. It works with X-Plane 12 (a plugin) and Microsoft Flight Simulator 2020 and 2024 (a companion program, tested so far only on 2024 with the Steam version). Windows is the main development platform, Android is set up, the iOS app is compiled in CI but has not been tried on a device, and the macOS build is still to be done on a Mac.
+
+## Getting checklists
+
+Nothing is installed until you ask for it. Use **Add checklist** on the home page:
+
+| Source | What it does |
+|---|---|
+| **Get checklists** | Opens the XChecklist downloads of x-plane.org in the app (Android and iOS). You log in there yourself, and the download is taken straight into the app |
+| **Install from simulator** | Lists the aircraft in X-Plane that have a checklist, to tick the ones you want. In Microsoft Flight Simulator it installs the one for the loaded aircraft |
+| **Import file** | A `.txt` checklist, or a `.zip` of them, from the device |
+
+When you connect with an aircraft whose checklist is not installed, the app asks whether to install it. It files each checklist by category, manufacturer and name, filling in what the file says and leaving the rest to you.
+
+## Using them
+
+- The home page shows the **selected checklist** with a Continue button, and below it the **Hangar**: your checklists by favorites, name, category or manufacturer, with a search.
+- **Edit** in the Hangar shows them as folders. Press and hold to move a checklist or a manufacturer, tap a checklist to rename it, and use the bin to remove it. The contents of a checklist are not edited in the app.
+- Without a simulator you tick by hand. Live values, automatic checking and the first officer need a connection.
 
 ## Microsoft Flight Simulator
 

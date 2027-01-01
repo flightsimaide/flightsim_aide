@@ -392,6 +392,15 @@ void main() {
 }
 
 class _StubChecklistRepository implements ChecklistRepository {
+  @override
+  Future<Result<ChecklistDocument>> open({
+    required String name,
+    required String text,
+  }) => throw UnimplementedError();
+
+  @override
+  void close() {}
+
   _StubChecklistRepository(this.current);
 
   final controller = StreamController<ChecklistDocument?>.broadcast();

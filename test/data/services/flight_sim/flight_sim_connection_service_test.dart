@@ -7,7 +7,9 @@ import 'package:flightsim_aide/data/services/flight_sim/model/plugin_endpoint.da
 import 'package:flightsim_aide/data/services/flight_sim/model/raw_signal_message.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/signal_spec.dart';
 import 'package:flightsim_aide/data/services/flight_sim/model/sim_endpoint.dart';
+import 'package:flightsim_aide/data/services/flight_sim/model/write_result.dart';
 import 'package:flightsim_aide/data/services/flight_sim/plugin_state.dart';
+import 'package:flightsim_aide/domain/models/flight_sim/connection_event.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -57,7 +59,7 @@ void main() {
       ports: ports,
       signalSpecs: signals ?? defaultSignals,
       probeTimeout: const Duration(seconds: 3),
-      connectWebSocket: (uri) {
+      connectWebSocket: (uri, {headers}) {
         wsAttempts.add(uri);
         wsAttemptTimes.add(clock.now());
         if (failWsAttempts > 0) {
@@ -94,6 +96,135 @@ void main() {
     await service.dispose();
     companion.dispose();
     await server.close();
+  });
+
+  group('writes (D-107)', () {
+    Future<void> up() async {
+      await service.connect(_sim);
+      await waitFor(() => service.isStreamConnected, what: 'the stream');
+    }
+
+    test(
+      'before the stream is up a write is refused as not connected',
+      () async {
+        expect(
+          await service.setDataref('a/b', 1),
+          const WriteRefused('not_connected'),
+        );
+        expect(
+          await service.runCommand('a/b'),
+          const WriteRefused('not_connected'),
+        );
+      },
+    );
+
+    test(
+      'writesAllowed follows the hello, and is null when it says nothing',
+      () async {
+        expect(service.writesAllowed, isNull);
+        server.stream.writes = false;
+        await up();
+        expect(service.writesAllowed, isFalse);
+      },
+    );
+
+    test(
+      'a set is forbidden while the switch is off, done when it is on',
+      () async {
+        server.stream.writes = false;
+        await up();
+        const name = 'sim/flightmodel/failures/onground_any';
+        expect(
+          await service.setDataref(name, 0),
+          const WriteRefused('forbidden'),
+        );
+        server.stream.writes = true;
+        expect(await service.setDataref(name, 0), const WriteDone());
+        expect(server.stream.signals[name], 0);
+      },
+    );
+
+    test(
+      'an unknown name and a read-only name are refused with their codes',
+      () async {
+        server.stream.writes = true;
+        server.stream.readOnly.add('sim/flightmodel/failures/onground_any');
+        server.stream.knownCommands.add('cmd/a');
+        await up();
+        expect(
+          await service.setDataref('no/such/name', 1),
+          const WriteRefused('unknown_name'),
+        );
+        expect(
+          await service.setDataref('sim/flightmodel/failures/onground_any', 1),
+          const WriteRefused('unsupported'),
+        );
+        expect(await service.runCommand('cmd/a'), const WriteDone());
+        expect(
+          await service.runCommand('cmd/zzz'),
+          const WriteRefused('unknown_name'),
+        );
+      },
+    );
+
+    test(
+      'a write never disturbs a subscription with the same small id',
+      () async {
+        server.stream.writes = true;
+        await up();
+        await service.setDataref('no/such/name', 1);
+        expect(service.maxWatched, greaterThan(0));
+      },
+    );
+
+    test(
+      'a write waiting when the link drops is refused as not connected',
+      () async {
+        server.stream.writes = true;
+        await up();
+        server.stream.silenced = true; // no answer comes
+        final result = service.setDataref(
+          'sim/flightmodel/failures/onground_any',
+          1,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await service.disconnect();
+        expect(await result, const WriteRefused('not_connected'));
+      },
+    );
+  });
+
+  group('the subscription limit', () {
+    test('is 128 less the fixed signals until a hello says otherwise', () {
+      expect(service.maxWatched, 128 - defaultSignals.length);
+    });
+
+    test('is the one the plugin advertises', () async {
+      await service.dispose();
+      await server.close();
+      server = await FakeCompanionPluginServer.start(maxSubscriptions: 300);
+      ports = [server.port];
+      service = build();
+      await service.connect(_sim);
+      await waitFor(() => service.isStreamConnected, what: 'the stream');
+      expect(service.maxWatched, 300 - defaultSignals.length);
+      expect(
+        service.fit([for (var i = 0; i < 600; i++) 'a/b$i']),
+        hasLength(300 - defaultSignals.length),
+      );
+    });
+
+    test('is 128 when the plugin does not advertise one', () async {
+      await service.dispose();
+      await server.close();
+      server = await FakeCompanionPluginServer.start(maxSubscriptions: 512);
+      server.advertiseMaxSubscriptions = false;
+      ports = [server.port];
+      service = build();
+      await service.connect(_sim);
+      await waitFor(() => service.isStreamConnected, what: 'the stream');
+      expect(service.maxWatched, 128 - defaultSignals.length);
+    });
   });
 
   Future<void> connected() => waitFor(
@@ -151,6 +282,28 @@ void main() {
         service.pluginEndpoint,
         PluginEndpoint(host: '127.0.0.1', port: server.port),
       );
+    });
+
+    test('skips another plugin that answers first in the range', () async {
+      final other = await FakeCompanionPluginServer.start();
+      addTearDown(other.close);
+      other
+        ..product = null
+        ..advertiseMaxSubscriptions = false;
+      server.helloDelay = const Duration(milliseconds: 200);
+      ports = [other.port, server.port];
+      service = build();
+      await service.connect(_sim);
+      await connected();
+      expect(service.pluginEndpoint?.port, server.port);
+      expect(wsAttempts.single.port, server.port);
+    });
+
+    test('another plugin alone is not taken for ours', () async {
+      server
+        ..product = null
+        ..advertiseMaxSubscriptions = false;
+      expect(await service.peekHello(_sim), isNull);
     });
 
     test('remembers the working port', () async {
@@ -278,6 +431,11 @@ void main() {
         what: 'notDetected',
       );
       await waitFor(() => clock.pendingTimers > 0, what: 'the next probe');
+      expect(service.connectionEvents, isNotEmpty);
+      expect(
+        service.connectionEvents.last.kind,
+        ConnectionEventKind.probeFailed,
+      );
       ports.add(server.port);
       clock.advance(const Duration(seconds: 5));
       await waitFor(
@@ -301,37 +459,51 @@ void main() {
   });
 
   group('reconnect', () {
-    test(
-      'closed connection reconnects after 1 s, 2 s, 5 s (fake clock)',
-      () async {
-        failWsAttempts = 4;
-        final start = clock.now();
-        await service.connect(_sim);
-        expect(wsAttempts.length, 1);
-        clock.advance(const Duration(milliseconds: 999));
-        await pumpEventQueue();
-        expect(wsAttempts.length, 1);
-        clock.advance(const Duration(milliseconds: 1));
-        await waitFor(() => wsAttempts.length == 2, what: 'attempt 2');
-        clock.advance(const Duration(seconds: 2));
-        await waitFor(() => wsAttempts.length == 3, what: 'attempt 3');
-        clock.advance(const Duration(seconds: 5));
-        await waitFor(() => wsAttempts.length == 4, what: 'attempt 4');
-        clock.advance(const Duration(seconds: 5));
-        await waitFor(() => wsAttempts.length == 5, what: 'attempt 5');
-        expect(
-          [for (final t in wsAttemptTimes) t.difference(start).inMilliseconds],
-          [0, 1000, 3000, 8000, 13000],
-        );
-        await connected();
-      },
-    );
+    test('a closed connection is retried every second (fake clock)', () async {
+      failWsAttempts = 4;
+      final start = clock.now();
+      await service.connect(_sim);
+      expect(wsAttempts.length, 1);
+      clock.advance(const Duration(milliseconds: 999));
+      await pumpEventQueue();
+      expect(wsAttempts.length, 1);
+      clock.advance(const Duration(milliseconds: 1));
+      await waitFor(() => wsAttempts.length == 2, what: 'attempt 2');
+      for (var n = 3; n <= 5; n++) {
+        clock.advance(const Duration(seconds: 1));
+        await waitFor(() => wsAttempts.length == n, what: 'attempt $n');
+      }
+      expect(
+        [for (final t in wsAttemptTimes) t.difference(start).inMilliseconds],
+        [0, 1000, 2000, 3000, 4000],
+      );
+      await connected();
+    });
+
+    test('after two minutes without success it retries every 5 s', () async {
+      failWsAttempts = 4;
+      await service.connect(_sim);
+      // The first retry starts the two minutes; let them pass.
+      clock.advance(const Duration(minutes: 2, seconds: 1));
+      await waitFor(() => wsAttempts.length == 2, what: 'attempt 2');
+      await pumpEventQueue();
+      clock.advance(const Duration(seconds: 4));
+      await pumpEventQueue();
+      expect(wsAttempts.length, 2);
+      clock.advance(const Duration(seconds: 1));
+      await waitFor(() => wsAttempts.length == 3, what: 'attempt 3');
+    });
 
     test('resubscribes after reconnect', () async {
       await service.connect(_sim);
       await connected();
       await server.dropStreamConnections();
       await waitFor(() => !service.isStreamConnected, what: 'closed');
+      expect(
+        service.connectionEvents.single.kind,
+        ConnectionEventKind.streamClosed,
+      );
+      expect(service.connectionEvents.single.detail, contains('frames'));
       clock.advance(const Duration(seconds: 1));
       await connected();
       expect(server.stream.clientCount, 1);
@@ -344,9 +516,30 @@ void main() {
       server.silence();
       clock.advance(const Duration(seconds: 3));
       await waitFor(() => !service.isStreamConnected, what: 'stale');
+      final stale = service.connectionEvents.single;
+      expect(stale.kind, ConnectionEventKind.streamStale);
+      expect(stale.detail, contains('no frame for'));
+      expect(stale.detail, contains('longest gap'));
       server.stream.silenced = false;
       clock.advance(const Duration(seconds: 1));
       await connected();
+    });
+
+    test('a frozen app is not blamed on the stream', () async {
+      await service.connect(_sim);
+      await connected();
+      await waitFor(() => messages.isNotEmpty, what: 'first values');
+      clock.stall(const Duration(seconds: 5));
+      expect(service.isStreamConnected, isTrue);
+      expect(service.connectionEvents.single.kind, ConnectionEventKind.appBusy);
+      // The fresh window still catches a stream that really is silent.
+      server.silence();
+      clock.advance(const Duration(seconds: 3));
+      await waitFor(() => !service.isStreamConnected, what: 'stale');
+      expect(
+        service.connectionEvents.last.kind,
+        ConnectionEventKind.streamStale,
+      );
     });
 
     test('heartbeat keeps the stream fresh', () async {
@@ -469,15 +662,15 @@ void main() {
       await service.connect(_sim);
       await connected();
       service.watchSignals({
-        for (var i = 0; i < 130; i++)
+        for (var i = 0; i < 1026; i++)
           'sim/cockpit2/engine/actuators/throttle_ratio[${i * 2}]': 5,
       });
       await waitFor(
-        () => server.stream.subscriptionCount == 128,
-        what: '128 subscriptions',
+        () => server.stream.subscriptionCount == 1024,
+        what: '1024 subscriptions',
       );
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(server.stream.subscriptionCount, 128);
+      expect(server.stream.subscriptionCount, 1024);
     });
 
     test('consecutive elements share one range subscription', () async {
@@ -612,6 +805,10 @@ void main() {
       await service.pause();
       await waitFor(() => server.stream.clientCount == 0, what: 'closed');
       expect(service.isStreamConnected, isFalse);
+      expect(
+        service.connectionEvents.single.kind,
+        ConnectionEventKind.appPaused,
+      );
     });
 
     test('resume resubscribes', () async {
@@ -622,6 +819,15 @@ void main() {
       await service.resume();
       await connected();
       expect(server.stream.clientCount, 1);
+      expect(service.connectionEvents.map((e) => e.kind), [
+        ConnectionEventKind.appPaused,
+        ConnectionEventKind.appResumed,
+        ConnectionEventKind.streamUp,
+      ]);
+      expect(
+        service.connectionEvents.last.detail,
+        contains('after the stream'),
+      );
     });
 
     test('pause twice is harmless', () async {

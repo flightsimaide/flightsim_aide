@@ -49,6 +49,21 @@ class FakeChecklistRepository implements ChecklistRepository {
     return result;
   }
 
+  /// `(name, text)` of every [open] call.
+  final opened = <(String, String)>[];
+
+  @override
+  Future<Result<ChecklistDocument>> open({
+    required String name,
+    required String text,
+  }) async {
+    opened.add((name, text));
+    return load();
+  }
+
+  @override
+  void close() => emit(null);
+
   /// Closes [changes].
   Future<void> dispose() => _controller.close();
 }

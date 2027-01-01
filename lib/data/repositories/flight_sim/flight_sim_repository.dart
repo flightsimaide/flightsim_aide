@@ -1,4 +1,5 @@
 import '../../../domain/models/aircraft/aircraft_identity.dart';
+import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/connection_status.dart';
 import '../../../domain/models/flight_sim/dataref.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
@@ -28,6 +29,10 @@ abstract class FlightSimRepository {
 
   /// Whether the aircraft is on the ground, or null when not known.
   bool? get onGround;
+
+  /// What cost the link its plugin lately, newest last (see the Details
+  /// section of the connection panel). Empty when nothing happened.
+  List<ConnectionEvent> get connectionEvents;
 
   /// The plugin's run id (it changes when X-Plane is restarted), or null when
   /// not known.
@@ -68,6 +73,22 @@ abstract class FlightSimRepository {
   /// value is unknown while the link is down. Call [DatarefWatch.release] when
   /// done.
   DatarefWatch watch(Iterable<Dataref> datarefs);
+
+  /// Whether the plugin lets this device write to the sim right now (the user
+  /// of X-Plane gave it Read and modify in Plugins > FlightSim Aide > Devices).
+  /// False when it does not, when the link is down, and before the first
+  /// connection.
+  bool get writesAllowed;
+
+  /// Sets the dataref [name] to [value]. Never throws: a refusal, a dropped
+  /// link or no answer is an [Error] holding a [SimWriteRefused].
+  Future<Result<void>> setDataref(String name, num value);
+
+  /// Asks the user of the sim again to let this device in (`PROTOCOL.md`
+  /// section 14), after a denial or a request that lapsed. The answer arrives
+  /// as the link state. Never throws: an [Error] holds [PluginUnreachable]
+  /// when there is no plugin to ask.
+  Future<Result<void>> pair();
 
   /// Starts looking for the simulator (or connects to the stored manual IP).
   Future<void> start();

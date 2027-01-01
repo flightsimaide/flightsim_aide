@@ -3,6 +3,8 @@ import 'package:equatable/equatable.dart';
 import '../flight_sim/item_condition.dart';
 import 'calculate_line.dart';
 import 'colour_run.dart';
+import 'first_officer_action.dart';
+import 'flight_mark.dart';
 import 'switch_gate.dart';
 
 /// Kind of line in a checklist.
@@ -60,6 +62,8 @@ class ChecklistItem extends Equatable {
     this.switchDef,
     this.calculations = const [],
     this.challenge = false,
+    this.actions = const [],
+    this.needsConfirm = false,
   ]);
 
   /// Whether this is a check item or a note.
@@ -107,6 +111,15 @@ class ChecklistItem extends Equatable {
   /// flow row otherwise. Set by the parser; not part of the file syntax.
   final bool challenge;
 
+  /// What the first officer does for this item, in file order
+  /// (`sw_item_action`, `GRAMMAR.md` section 5e); empty for most items. Only
+  /// check items carry them.
+  final List<FirstOfficerAction> actions;
+
+  /// Whether the first officer runs [actions] only after the pilot's okay
+  /// (`sw_item_confirm`).
+  final bool needsConfirm;
+
   /// Whether the pilot can tick or skip this line and it is counted: a check
   /// item or a switch row.
   bool get isCheckable =>
@@ -117,6 +130,22 @@ class ChecklistItem extends Equatable {
 
   /// [resultRuns], or one default-colour run holding [result] if there are none.
   List<ColourRun> get resultParts => _parts(result, resultRuns);
+
+  /// The first-flight or last-flight mark in the label or the result, or null.
+  FlightMark? get flightMark =>
+      FlightMark.find(label) ?? FlightMark.find(result);
+
+  /// [labelParts] without the flight marks (the app shows them as a badge).
+  List<ColourRun> get displayLabelParts => _withoutMarks(labelParts);
+
+  /// [resultParts] without the flight marks.
+  List<ColourRun> get displayResultParts => _withoutMarks(resultParts);
+
+  static List<ColourRun> _withoutMarks(List<ColourRun> parts) => [
+    for (final part in parts)
+      if (FlightMark.strip(part.text).isNotEmpty || part.text.trim().isEmpty)
+        ColourRun(FlightMark.strip(part.text), part.colour),
+  ];
 
   static List<ColourRun> _parts(String text, List<ColourRun> runs) {
     if (runs.isNotEmpty) return runs;
@@ -136,5 +165,7 @@ class ChecklistItem extends Equatable {
     switchDef,
     calculations,
     challenge,
+    actions,
+    needsConfirm,
   ];
 }

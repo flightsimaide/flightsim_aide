@@ -3,9 +3,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../data/repositories/checklist/checklist_choice_repository.dart';
 import '../data/repositories/checklist/checklist_progress_repository_impl.dart';
 import '../data/repositories/flight_sim/flight_sim_repository.dart';
+import '../data/repositories/library/checklist_library_repository.dart';
+import '../data/repositories/library/checklist_library_repository_impl.dart';
 import '../data/repositories/settings/settings_repository.dart';
 import '../data/repositories/voice/voice_repository.dart';
 import '../data/repositories/voice/voice_repository_impl.dart';
+import '../data/services/checklist/checklist_download_service.dart';
+import '../data/services/local/checklist_file_service.dart';
+import '../data/services/local/library_storage_service.dart';
 import '../data/services/local/progress_storage_service.dart';
 import '../data/services/voice/flutter_tts_speech_output_service.dart';
 import '../data/services/voice/speech_to_text_input_service.dart';
@@ -40,6 +45,15 @@ List<RepositoryProvider<dynamic>> productionProviders({
     RepositoryProvider<SettingsRepository>.value(value: link.settings),
     RepositoryProvider<ChecklistChoiceRepository>.value(
       value: link.checklistChoices,
+    ),
+    RepositoryProvider<ChecklistLibraryRepository>(
+      create: (_) => ChecklistLibraryRepositoryImpl(
+        storage: FileLibraryStorageService.inApplicationSupport(),
+        simulator: link.source,
+        catalog: link.catalog,
+        picker: DeviceChecklistFileService(),
+        downloader: HttpChecklistDownloadService(),
+      ),
     ),
     RepositoryProvider<VoiceRepository>(
       create: (_) => VoiceRepositoryImpl(

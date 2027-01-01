@@ -33,6 +33,9 @@ class AircraftChecklists : public ChecklistChoice {
   /// pick that was not remembered.
   std::string resolve(const std::string& acfPath);
 
+  /// The same answer for an aircraft that was not loaded: nothing is forgotten.
+  std::string peek(const std::string& acfPath);
+
   /// The file names in the loaded aircraft's folder that can be picked
   /// (`*_clist.txt` and `clist.txt`), sorted without case; the aircraft's
   /// description; and the folder.

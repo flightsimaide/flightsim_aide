@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../data/repositories/flight_sim/flight_sim_repository.dart';
 import '../../../data/repositories/settings/settings_repository.dart';
 import '../../../domain/models/aircraft/aircraft_identity.dart';
+import '../../../domain/models/flight_sim/connection_event.dart';
 import '../../../domain/models/flight_sim/connection_status.dart';
 import '../../../domain/models/flight_sim/discovered_sim.dart';
 import '../../../domain/models/flight_sim/switch_offer.dart';
@@ -53,6 +54,10 @@ class ConnectionCubit extends Cubit<ConnectionViewState> {
     _loaded = aircraft;
     _recompute();
   }
+
+  /// What cost the link its plugin lately, newest last (the Details section
+  /// of the "not responding" panel).
+  List<ConnectionEvent> get connectionEvents => _flightSim.connectionEvents;
 
   /// The question to switch to another computer, or null (task 0.16).
   SwitchOffer? get currentSwitchOffer => _flightSim.currentSwitchOffer;
@@ -187,6 +192,9 @@ class ConnectionCubit extends Cubit<ConnectionViewState> {
   /// Starts the search and connection over.
   Future<void> retry() => _flightSim.retry();
 
+  /// Asks the user of the sim again to let this device in.
+  Future<Result<void>> pair() => _flightSim.pair();
+
   /// Closes the connection while the app is in the background.
   Future<void> pauseLink() => _flightSim.pause();
 
@@ -248,6 +256,8 @@ class ConnectionCubit extends Cubit<ConnectionViewState> {
         );
       case ConnectionPluginVersionMismatch(:final found, :final required):
         return LinkVersionMismatch(found: found, required: required);
+      case ConnectionPairingNeeded(:final phase):
+        return LinkPairingNeeded(phase: phase);
       case ConnectionConnected():
         final live = _flightSim.currentAircraft;
         if (live == null) {

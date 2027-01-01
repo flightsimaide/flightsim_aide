@@ -63,7 +63,24 @@ TEST_CASE("hello equals hello.json byte for byte") {
   h.pluginVersion = "0.1.0";
   h.runId = "a1b2c3d4e5f60718";
   h.port = 18086;
+  h.maxSubscriptions = 1024;
   CHECK(helloJson(h) == readFixture("hello.json"));
+}
+
+TEST_CASE("hello reports writes when the companion can write, and leaves it out otherwise") {
+  HelloInfo h;
+  h.port = 18086;
+  CHECK(helloJson(h).find("\"writes\"") == std::string::npos);
+  h.writes = 0;
+  CHECK(helloJson(h).find(",\"writes\":false}") != std::string::npos);
+  h.writes = 1;
+  CHECK(helloJson(h).find(",\"writes\":true}") != std::string::npos);
+}
+
+TEST_CASE("hello leaves maxSubscriptions out when it is 0") {
+  HelloInfo h;
+  h.port = 18086;
+  CHECK(helloJson(h).find("maxSubscriptions") == std::string::npos);
 }
 
 TEST_CASE("hello leaves os out when it is empty") {
@@ -79,4 +96,16 @@ TEST_CASE("error body has code and message") {
         "{\"error\":\"not_found\",\"message\":\"No such path.\"}");
   CHECK(errorJson("no_checklist", "The loaded aircraft has no checklist file.") ==
         readFixture("error_404.json"));
+}
+
+TEST_CASE("the .acf facts are written only when known") {
+  auto a = cessna();
+  a.name = "Cessna 172 SP";
+  a.manufacturer = "Textron";
+  a.developer = "Laminar Research";
+  a.categories = {"general_aviation", "experimental"};
+  const std::string j = aircraftJson(a);
+  CHECK(j.find(",\"name\":\"Cessna 172 SP\",\"manufacturer\":\"Textron\","
+               "\"developer\":\"Laminar Research\","
+               "\"categories\":[\"general_aviation\",\"experimental\"]}") != std::string::npos);
 }

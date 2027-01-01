@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// The bottom bar of every page: Home, Procedures, Checklists and Settings.
-///
-/// Home, Checklists and Settings are wired. Procedures is shown disabled
-/// until its page exists. The app shell shows it under every routed page.
+/// The bottom bar of every page: Home, Checklists and Settings. The app shell
+/// shows it under every routed page.
 class AppNavigationBar extends StatelessWidget {
   /// Creates the bar.
   const AppNavigationBar({
@@ -15,7 +13,7 @@ class AppNavigationBar extends StatelessWidget {
     super.key,
   });
 
-  /// The entry of the page on screen: 0 Home, 2 Checklists, 3 Settings.
+  /// The entry of the page on screen: 0 Home, 1 Checklists, 2 Settings.
   final int selectedIndex;
 
   /// Whether a checklist is loaded, so the Checklists page has something to
@@ -39,9 +37,9 @@ class AppNavigationBar extends StatelessWidget {
         switch (index) {
           case 0:
             onHome();
-          case 2:
+          case 1:
             onChecklists();
-          case 3:
+          case 2:
             onSettings();
         }
       },
@@ -50,11 +48,6 @@ class AppNavigationBar extends StatelessWidget {
           icon: Icon(Icons.home_outlined),
           selectedIcon: Icon(Icons.home),
           label: 'Home',
-        ),
-        const NavigationDestination(
-          enabled: false,
-          icon: Icon(Icons.menu_book_outlined),
-          label: 'Procedures',
         ),
         NavigationDestination(
           enabled: checklistsEnabled,

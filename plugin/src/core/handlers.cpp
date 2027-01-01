@@ -2,9 +2,12 @@
 
 #include <cstdio>
 
+#include "diagnostics.h"
 #include "etag.h"
 #include "json_parser.h"
 #include "json_writer.h"
+#include "pairing.h"
+#include "subscriptions.h"
 #include "version.h"
 
 namespace flightsim_aide {
@@ -37,7 +40,69 @@ Response handleHello(const Request& request, const ServerInfo& info) {
   h.pluginVersion = info.pluginVersion;
   h.runId = info.runId;
   h.port = info.port;
+  h.writes = info.writes == nullptr ? -1 : (info.writes->load() ? 1 : 0);
+  h.maxSubscriptions = static_cast<int>(SubscriptionTable::kMaxSubscriptionsPerClient);
+  if (info.pairing != nullptr) {
+    const std::string token = bearerToken(request.header("Authorization"));
+    const std::optional<Access> access = info.pairing->accessOf(token);
+    h.paired = access ? 1 : 0;
+    h.access = access == Access::write ? "write" : "read";
+    h.installId = info.pairing->installId();
+    // What this device may do, rather than a switch for everyone (D-118).
+    if (info.writes != nullptr) h.writes = access == Access::write ? 1 : 0;
+    if (access) info.pairing->touch(token, request.peer);
+  }
   return jsonResponse(request, 200, helloJson(h));
+}
+
+Response handlePair(const Request& request, const ServerInfo& info) {
+  if (info.pairing == nullptr) return jsonResponse(request, 404, errorJson("not_found", "No such path."));
+  if (request.body.size() > kMaxRequestBody) {
+    return jsonResponse(request, 413, errorJson("too_large", "The request body is larger than 1 KB."));
+  }
+  JsonValue json;
+  std::string error;
+  if (!parseJson(request.body, json, error) || json.kind != JsonValue::Kind::object) {
+    return jsonResponse(request, 400, errorJson("bad_request", "The body must be a JSON object."));
+  }
+  const auto text = [&](const char* key, std::string& out) {
+    if (const JsonValue* v = json.find(key)) {
+      if (v->kind != JsonValue::Kind::string) return false;
+      out = v->text;
+    }
+    return true;
+  };
+  std::string requestId, name, details;
+  if (!text("requestId", requestId) || !text("name", name) || !text("details", details)) {
+    return jsonResponse(request, 400, errorJson("bad_request", "\"name\", \"details\" and \"requestId\" must be texts."));
+  }
+  const PairOutcome outcome = requestId.empty() ? info.pairing->request(name, details, request.peer)
+                                                : info.pairing->poll(requestId);
+  switch (outcome.state) {
+    case PairOutcome::State::pending:
+      return jsonResponse(request, 202, "{\"status\":\"pending\",\"requestId\":" + jsonString(outcome.requestId) + "}");
+    case PairOutcome::State::approved:
+      return jsonResponse(request, 200,
+                          "{\"status\":\"approved\",\"token\":" + jsonString(outcome.token) +
+                              ",\"id\":" + jsonString(outcome.id) + ",\"name\":" + jsonString(outcome.name) +
+                              ",\"access\":" + jsonString(outcome.access == Access::write ? "write" : "read") + "}");
+    case PairOutcome::State::denied:
+      return jsonResponse(request, 403, errorJson("denied", "The user of X-Plane said no to this device."));
+    case PairOutcome::State::busy:
+      return jsonResponse(request, 429, errorJson("too_many", "Other devices are waiting for an answer in X-Plane."));
+    case PairOutcome::State::expired:
+      break;
+  }
+  return jsonResponse(request, 410, errorJson("expired", "Nobody answered in X-Plane in time. Ask again."));
+}
+
+Response handleDiag(const Request& request, const ServerInfo& info) {
+  if (info.diagnostics == nullptr) {
+    const std::string body = errorJson("not_found", "No such path.");
+    Response r = jsonResponse(request, 404, body);
+    return r;
+  }
+  return jsonResponse(request, 200, info.diagnostics->statusJson());
 }
 
 Response handleAircraft(const Request& request, const CacheData& cache) {
@@ -51,6 +116,10 @@ Response handleAircraft(const Request& request, const CacheData& cache) {
   a.checklistModified = cache.checklistModified;
   a.checklistSize = cache.checklistSize;
   a.choiceNeeded = cache.choiceNeeded;
+  a.name = cache.name;
+  a.manufacturer = cache.manufacturer;
+  a.developer = cache.developer;
+  a.categories = cache.categories;
   return jsonResponse(request, 200, aircraftJson(a));
 }
 
@@ -94,6 +163,44 @@ Response handleChecklistChoice(const Request& request, ChecklistChoice& choice) 
       return jsonResponse(request, 409, errorJson("no_aircraft", "No aircraft is loaded."));
   }
   return jsonResponse(request, 400, errorJson("bad_request", "Not understood."));
+}
+
+Response handleInstalled(const Request& request, AircraftCatalog& catalog) {
+  return jsonResponse(request, 200, installedJson(catalog.list()));
+}
+
+Response handleInstalledChecklist(const Request& request, AircraftCatalog& catalog) {
+  if (request.body.size() > kMaxRequestBody) {
+    return jsonResponse(request, 413, errorJson("too_large", "The request body is larger than 1 KB."));
+  }
+  JsonValue json;
+  std::string error;
+  if (!parseJson(request.body, json, error) || json.kind != JsonValue::Kind::object) {
+    return jsonResponse(request, 400, errorJson("bad_request", "The body must be a JSON object."));
+  }
+  const JsonValue* path = json.find("aircraftPath");
+  if (path == nullptr || path->kind != JsonValue::Kind::string) {
+    return jsonResponse(request, 400, errorJson("bad_request", "\"aircraftPath\" must be a text."));
+  }
+  CatalogChecklist found = catalog.checklist(path->text);
+  switch (found.status) {
+    case CatalogChecklist::Status::ok:
+      break;
+    case CatalogChecklist::Status::tooLarge:
+      return jsonResponse(request, 413, errorJson("too_large", "The checklist file is larger than 2 MB."));
+    case CatalogChecklist::Status::unreadable:
+      return jsonResponse(request, 500, errorJson("unreadable", "The checklist file could not be read."));
+    case CatalogChecklist::Status::unknownAircraft:
+      return jsonResponse(request, 404, errorJson("unknown_aircraft", "No listed aircraft has that path."));
+  }
+  Response r;
+  r.status = 200;
+  r.headers = {{"Content-Type", "text/plain"},
+               {"ETag", makeEtag(found.modifiedMs, found.size)},
+               {"Cache-Control", "no-store"},
+               {"Content-Length", std::to_string(found.text.size())}};
+  r.body = std::move(found.text);
+  return r;
 }
 
 Response handleChecklist(const Request& request, const CacheData& cache) {

@@ -409,7 +409,7 @@ Result: PASS | 2026-11-05 | Windows 11 desktop | X-Plane 12.4.4, plugin 0.2.0 | 
 ## AC-54
 
 **Steps (switch).** Aircraft with a checklist that has a switch, for example the Thranda PC-12 with `sw_switch:Using GPU|gpu|OFF` followed by `sw_if|gpu|ON` in Before start, and another `sw_if|gpu|ON` block in a later checklist.
-1. Open the checklist with Auto on. The `Using GPU` row has a check circle at the left, a `manual item` pill and a switch that is off; auto-check stops there and does not tick it or pass it. The ON branch is not shown at all (no grey rows) and the count (`n/N`) includes the row and the OFF branch but not the ON branch.
+1. Open the checklist with Auto on. The `Using GPU` row has a check circle at the left, a vivid cyan row fill with a small centred `Manual item` and a switch that is off; auto-check stops there and does not tick it or pass it. The ON branch is not shown at all (no grey rows) and the count (`n/N`) includes the row and the OFF branch but not the ON branch.
 2. Press Check until the hidden items would be next: it passes over them. Tapping the row ticks it; the switch does not move.
 3. Turn the switch on: the OFF branch disappears, the ON branch appears and the total changes. Tick one of the ON items (or let auto tick it).
 4. Turn the switch off: the tick of the ON items is gone and the total changes back.
@@ -610,3 +610,73 @@ Device: iPhone 16, release build, PC 192.168.1.10, X-Plane 12 with the real plug
 Pass line: all seven hold.
 
 Result: NOT RUN
+
+## Undo on untick (D-113)
+
+**Steps.** X-Plane with plugin 0.17.0 or later, an aircraft whose checklist has items with simple dataref conditions on writable datarefs (not the CL650 `_value` ones), the app connected.
+1. Settings > Checklists: Undo on untick is off. In X-Plane, Plugins > FlightSim Aide > Devices shows this device as read only (its button says Allow modify).
+2. Open a checklist with Auto on and move a switch for item 1, then item 2, so both tick. Untick item 2: nothing moves in the sim (the option is off).
+3. Tick item 2 again, turn Undo on untick on, then untick item 2: the switch for item 2 goes back to where it was; item 1's did not move. A snackbar says this device may only read.
+4. In the Devices window click Allow modify for this device, set item 2 again so it ticks, and untick it: its switch goes back. Untick item 1: its switch goes back too.
+5. Untick an item with no condition: nothing moves.
+
+Pass line: all five hold.
+
+Result: NOT RUN
+
+## Device approval (D-118)
+
+**Steps.** X-Plane with plugin 0.20.0 and the app on a phone or tablet on the same network, the plugin's `flightsim_aide_pairs.txt` deleted (X-Plane stopped) so no device is known.
+1. Start X-Plane and the app. The app says Waiting for approval in X-Plane. In X-Plane a window opens with the device's model and system (for example "Samsung SM-T380 (Android 11)"), its address and "on your local network", and the buttons Read only, Read and modify and Deny. `Log.txt` has a line saying a device asks to connect.
+2. Press Deny: the app says X-Plane did not let this device in, with an Ask again button. Press it at once: it is denied again (5 minutes between asks).
+3. Plugins > FlightSim Aide > Devices... shows no device. Wait 5 minutes, press Ask again, and choose Read only: the app connects and shows the aircraft. Settings > Undo on untick says (on use) that this device may only read.
+4. Open Devices..., press Allow modify for the device: its line says Can read and modify, and Undo on untick now moves switches (also on an already open stream).
+5. Press Forget: the app drops to Waiting for approval within a few seconds and asks again.
+6. Ask again and let it lapse (answer nothing for 2 minutes): the app says Nobody answered in X-Plane, and Ask again works.
+7. Restart X-Plane and the app: the approved device connects with no window.
+
+Pass line: all seven hold.
+
+Result: NOT RUN
+
+## Connection notices (D-121)
+
+1. Start the app with the simulator off. Expected: Home opens with the status icon amber; after about 2 s "Looking for the simulator…" shows with Details; after about 5 s the simulation-only popup asks, and its Continue works only with the box ticked. The icon then opens the Connection page.
+2. Start the simulator. Expected: the icon turns to a green check, "Connected", with no popup or snackbar.
+3. With a checklist open, quit the simulator. Expected: an amber snackbar that goes away by itself, the status icon flashing.
+4. Start the simulator again. Expected: icon steady and green.
+
+Result: NOT RUN.
+
+## Installing from the simulator (D-123)
+
+Needs plugin 0.23.0.
+
+1. Connect with an aircraft whose checklist is not installed. Expected: "Connected to X-Plane <developer> <name>" and "Do you want to install the checklist for this aircraft?"; nothing is open behind it. An aircraft without a checklist file brings no question.
+2. Yes. Expected: category, manufacturer and name are pre-selected from the aircraft (CL650: General Aviation, Bombardier, Challenger 650). Continue, Continue, Install.
+3. Expected: the checklist is open, selected on Home and listed under its category.
+4. Quit the simulator and restart the app. Expected: after the simulation-only popup the checklist is still selected and opens.
+5. Edit the aircraft's checklist file and connect. Expected: "Different checklist available"; nothing changes until Update.
+
+Result: NOT RUN.
+
+## Get checklists (D-129)
+
+Android or iOS, with an x-plane.org account.
+
+1. Home, Add checklist, Get checklists. Expected: the XChecklist downloads of x-plane.org, after the site's own check.
+2. Log in and download a checklist. Expected: the browser closes and the category step comes up, pre-filled where the file or the page names the aircraft. Continue to the end. Expected: the checklist is open.
+3. Restart the app and open Get checklists. Expected: still logged in.
+4. Back button. Expected: a page back, and out of the browser from the first page.
+5. Download something that is not a checklist. Expected: a message that says why.
+
+Result: NOT RUN.
+
+## Editing the checklists (D-131)
+
+1. Home, Edit. Expected: the categories as folders, with manufacturers and checklists in them.
+2. Press and hold a checklist's name, then drag it to another category, near the bottom of a long list too. Expected: the list scrolls, and the checklist moves.
+3. Tap a checklist and change its name. Expected: the new name here and, if it is the selected one, on Home; its ticks are kept.
+4. Remove one with the bin. Expected: a confirmation first.
+
+Result: NOT RUN.

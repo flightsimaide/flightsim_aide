@@ -41,12 +41,18 @@ void main() {
   void sub(int id, String name, int hz) =>
       send({'op': 'subscribe', 'id': id, 'name': name, 'hz': hz});
 
-  /// Advances the fake clock in [step] ticks for [total].
-  void run(Duration total, {Duration step = const Duration(milliseconds: 10)}) {
+  /// Advances the fake clock in [step] ticks for [total]. With [bump] that
+  /// signal changes after every tick (only changed values are sent).
+  void run(
+    Duration total, {
+    Duration step = const Duration(milliseconds: 10),
+    String? bump,
+  }) {
     var left = total;
     while (left > Duration.zero) {
       clock.advance(step);
       engine.tick();
+      if (bump != null) engine.setSignal(bump, engine.signals[bump]! + 1);
       left -= step;
     }
   }
@@ -148,24 +154,186 @@ void main() {
       expect(out.single, containsPair('code', 'bad_request'));
     });
 
-    test('set is unsupported', () {
+    test('set is unsupported when this companion cannot write', () {
       send({'op': 'set', 'id': 7, 'name': _onGround, 'value': 0});
       expect(out.single, containsPair('code', 'unsupported'));
       expect(out.single['id'], 7);
     });
   });
 
+  group('writes (section 12)', () {
+    void set(int id, String name, Object? value) =>
+        send({'op': 'set', 'id': id, 'name': name, 'value': value});
+    void command(int id, String name, [String? phase]) =>
+        send({'op': 'command', 'id': id, 'name': name, 'phase': ?phase});
+
+    test('the switch off makes both forbidden at once', () {
+      engine.writes = false;
+      set(1, _onGround, 0);
+      command(2, 'cmd/a');
+      expect(out.map((f) => f['code']), ['forbidden', 'forbidden']);
+      expect(out.map((f) => f['id']), [1, 2]);
+    });
+
+    test('a denied name is forbidden even with the switch on', () {
+      engine.writes = true;
+      set(1, 'sim/operation/quit', 1);
+      command(2, 'sim/system/reload');
+      expect(out.map((f) => f['code']), ['forbidden', 'forbidden']);
+    });
+
+    test('a CL650 _value dataref is forbidden, its switch is not', () {
+      engine.writes = true;
+      set(1, 'CL650/overhead/ext_lts/wing_insp_value', 1);
+      set(2, 'CL650/x/array_value[3]', 1);
+      expect(out.map((f) => f['code']), ['forbidden', 'forbidden']);
+    });
+
+    test('a set runs at the next tick and is answered done', () {
+      engine.writes = true;
+      set(1, _onGround, 0);
+      set(2, 'arr/float[1]', 0.75);
+      expect(out, isEmpty);
+      run(const Duration(milliseconds: 10));
+      expect(ops('done').map((f) => f['id']), [1, 2]);
+      expect(engine.signals[_onGround], 0);
+      expect(engine.arrays['arr/float']![1], 0.75);
+    });
+
+    test('unknown names and read-only names are refused after the tick', () {
+      engine.writes = true;
+      engine.readOnly.add(_onGround);
+      set(1, 'no/such', 1);
+      set(2, _onGround, 1);
+      command(3, 'no/such/command');
+      run(const Duration(milliseconds: 10));
+      expect(out.map((f) => f['code']), [
+        'unknown_name',
+        'unsupported',
+        'unknown_name',
+      ]);
+    });
+
+    test('a bad write is a bad request that names its id', () {
+      engine.writes = true;
+      send({'op': 'set', 'id': 4, 'name': _onGround});
+      send({'op': 'set', 'id': 5, 'name': 'a[0..2]', 'value': 1});
+      send({'op': 'command', 'id': 6, 'name': 'a', 'phase': 'hold'});
+      send({'op': 'set', 'name': 'a', 'value': 1});
+      expect(out.map((f) => f['code']), List.filled(4, 'bad_request'));
+      expect(out.map((f) => f['id']), [4, 5, 6, null]);
+    });
+
+    test(
+      'the 21st write in a second is limited, and it lifts after a second',
+      () {
+        engine.writes = true;
+        for (var i = 0; i < 21; i++) {
+          set(i, _onGround, 0);
+        }
+        expect(out.single, containsPair('code', 'limit'));
+        expect(out.single['id'], 20);
+        out.clear();
+        clock.advance(const Duration(milliseconds: 1001));
+        set(30, _onGround, 0);
+        run(const Duration(milliseconds: 10));
+        expect(ops('done').map((f) => f['id']), contains(30));
+      },
+    );
+
+    test('a command runs once, or begins and ends', () {
+      engine.writes = true;
+      engine.knownCommands.addAll(['cmd/a', 'cmd/b']);
+      command(1, 'cmd/a');
+      command(2, 'cmd/b', 'begin');
+      command(3, 'cmd/b', 'end');
+      run(const Duration(milliseconds: 10));
+      expect(engine.commandLog, [
+        ('cmd/a', 'once'),
+        ('cmd/b', 'begin'),
+        ('cmd/b', 'end'),
+      ]);
+      expect(ops('done'), hasLength(3));
+    });
+
+    test('a held command is ended when the client leaves or after 10 s', () {
+      engine.writes = true;
+      engine.knownCommands.add('cmd/b');
+      command(1, 'cmd/b', 'begin');
+      run(const Duration(milliseconds: 10));
+      engine.removeClient(client);
+      expect(engine.commandLog.last, ('cmd/b', 'end'));
+
+      engine.commandLog.clear();
+      final other = engine.addClient(
+        (s) => out.add(jsonDecode(s) as Map<String, Object?>),
+      );
+      engine.receive(
+        other,
+        jsonEncode({
+          'op': 'command',
+          'id': 1,
+          'name': 'cmd/b',
+          'phase': 'begin',
+        }),
+      );
+      run(const Duration(seconds: 9));
+      expect(engine.commandLog, [('cmd/b', 'begin')]);
+      run(const Duration(seconds: 2));
+      expect(engine.commandLog.last, ('cmd/b', 'end'));
+    });
+  });
+
   group('values', () {
     test('arrive at the requested rate', () {
       sub(1, _onGround, 2);
-      run(const Duration(seconds: 2));
+      run(const Duration(seconds: 2), bump: _onGround);
       expect(ops('values').length, inInclusiveRange(4, 5));
       expect(ops('values').first['v'], {'1': 1});
     });
 
+    test('an unchanged value is sent once, and the heartbeat stays', () {
+      sub(1, _onGround, 10);
+      run(const Duration(milliseconds: 3500));
+      expect(ops('values'), hasLength(1));
+      expect(ops('hb'), hasLength(3));
+    });
+
+    test(
+      'a changed value goes out at the next period, an unchanged one not',
+      () {
+        sub(1, _onGround, 10);
+        sub(2, 'arr/float[0]', 10);
+        run(const Duration(milliseconds: 500));
+        expect(ops('values'), hasLength(1)); // both first values, in one frame
+        out.clear();
+        engine.setSignal(_onGround, 0);
+        run(const Duration(milliseconds: 500));
+        expect(ops('values').single['v'], {'1': 0});
+      },
+    );
+
+    test('a range is sent whole when one element changes', () {
+      sub(1, 'arr/float[0..1]', 10);
+      run(const Duration(milliseconds: 300));
+      expect(ops('values'), hasLength(1));
+      out.clear();
+      run(const Duration(milliseconds: 300));
+      expect(ops('values'), isEmpty);
+      engine.arrays['arr/float']![1] = 0.75;
+      run(const Duration(milliseconds: 300));
+      expect(ops('values').single['v'], {
+        '1': [0.25, 0.75],
+      });
+    });
+
     test('never faster than hz', () {
       sub(1, _onGround, 60);
-      run(const Duration(seconds: 1), step: const Duration(milliseconds: 1));
+      run(
+        const Duration(seconds: 1),
+        step: const Duration(milliseconds: 1),
+        bump: _onGround,
+      );
       expect(ops('values').length, lessThanOrEqualTo(61));
       expect(ops('values').length, greaterThan(55));
     });
@@ -249,7 +417,7 @@ void main() {
 
     test('values frames count as activity for the heartbeat', () {
       sub(1, _onGround, 5);
-      run(const Duration(seconds: 3));
+      run(const Duration(seconds: 3), bump: _onGround);
       expect(ops('hb'), isEmpty);
     });
 
@@ -262,14 +430,38 @@ void main() {
       expect(ops('values').single['v'], {'1': 13}, reason: 'at once, no tick');
     });
 
-    test('129th subscription is over the limit, a replaced id is not', () {
-      for (var i = 1; i <= 128; i++) {
+    test('generation keeps its period, changed or not', () {
+      sub(1, 'flightsim_aide/aircraft_generation', 2);
+      run(const Duration(seconds: 2));
+      expect(ops('values'), hasLength(4));
+    });
+
+    test('values that do not fit 4 KB go out as several frames', () {
+      for (var i = 0; i < 6; i++) {
+        engine.arrays['big/$i'] = [
+          for (var k = 0; k < 128; k++) 0.12345678901234567 + k,
+        ];
+        sub(i + 1, 'big/$i[0..127]', 10);
+      }
+      engine.tick();
+      final frames = ops('values').toList();
+      expect(frames.length, greaterThanOrEqualTo(3));
+      final ids = <String>[];
+      for (final f in frames) {
+        expect(jsonEncode(f).length, lessThanOrEqualTo(4096));
+        ids.addAll((f['v']! as Map<String, Object?>).keys);
+      }
+      expect(ids, ['1', '2', '3', '4', '5', '6']);
+    });
+
+    test('1025th subscription is over the limit, a replaced id is not', () {
+      for (var i = 1; i <= 1024; i++) {
         sub(i, _onGround, 1);
       }
       expect(out, isEmpty);
-      sub(129, _onGround, 1);
+      sub(1025, _onGround, 1);
       expect(out.single['code'], 'limit');
-      expect(out.single['id'], 129);
+      expect(out.single['id'], 1025);
       out.clear();
       sub(1, _onGround, 2);
       expect(out, isEmpty);

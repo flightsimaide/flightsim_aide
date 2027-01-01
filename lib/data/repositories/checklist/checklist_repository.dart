@@ -13,4 +13,14 @@ abstract class ChecklistRepository {
   ///
   /// Never throws; failures come back as [Error].
   Future<Result<ChecklistDocument>> load();
+
+  /// Parses and publishes a checklist already in hand, such as an installed
+  /// one. Never throws.
+  Future<Result<ChecklistDocument>> open({
+    required String name,
+    required String text,
+  });
+
+  /// Forgets the current document.
+  void close();
 }

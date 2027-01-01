@@ -1,8 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart'
-    show RenderAbstractViewport, ScrollCacheExtent;
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -10,6 +9,8 @@ import '../../../data/repositories/checklist/checklist_progress_repository.dart'
 import '../../../data/repositories/checklist/checklist_repository.dart';
 import '../../../data/repositories/flight_sim/flight_sim_repository.dart';
 import '../../../data/repositories/settings/settings_repository.dart';
+import '../../../domain/models/checklist/checklist_item.dart';
+import '../../../domain/models/settings/user_options.dart';
 import '../../../routing/routes.dart';
 import '../../connection/widgets/connection_status_indicator.dart';
 import '../../core/themes/status_colors.dart';
@@ -34,13 +35,22 @@ class ChecklistDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider<ChecklistDetailCubit>(
-      create: (context) => ChecklistDetailCubit(
-        checklistName: checklistName,
-        checklistRepository: context.read<ChecklistRepository>(),
-        progressRepository: context.read<ChecklistProgressRepository>(),
-        flightSim: _optional<FlightSimRepository>(context),
-        settings: _optional<SettingsRepository>(context),
-      )..load(),
+      create: (context) {
+        final cubit = ChecklistDetailCubit(
+          checklistName: checklistName,
+          checklistRepository: context.read<ChecklistRepository>(),
+          progressRepository: context.read<ChecklistProgressRepository>(),
+          flightSim: _optional<FlightSimRepository>(context),
+          settings: _optional<SettingsRepository>(context),
+        );
+        // Let the page draw its spinner first. Loading builds the rows and
+        // subscribes to the sim, which takes seconds on a slow tablet, and a
+        // page that is still the old screen looks stalled.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!cubit.isClosed) cubit.load();
+        });
+        return cubit;
+      },
       child: VoiceScope(
         checklistName: checklistName,
         child: const _ContinueListener(child: _ChecklistDetailView()),
@@ -59,10 +69,6 @@ class ChecklistDetailScreen extends StatelessWidget {
 
 /// The snackbar text shown when the last item is checked and all are green.
 const completeNoticeText = 'Checklist is complete.';
-
-/// The snackbar text shown when an untick in Auto mode switches to Manual.
-const manualNoticeText =
-    'Unticking an item in Auto mode switches this checklist to Manual mode.';
 
 /// Finds the red dialog for a tick against the aircraft, for tests.
 const tickWarningDialogKey = ValueKey<String>('tick-warning-dialog');
@@ -89,22 +95,25 @@ class _ContinueListener extends StatefulWidget {
 
 class _ContinueListenerState extends State<_ContinueListener> {
   StreamSubscription<TickWarning>? _warnings;
-  StreamSubscription<void>? _notices;
+  StreamSubscription<String>? _undoNotices;
 
   @override
   void initState() {
     super.initState();
     final cubit = context.read<ChecklistDetailCubit>();
+    _undoNotices = cubit.undoNotices.listen((text) {
+      if (mounted) unawaited(_showUndoNotice(text));
+    });
     _warnings = cubit.tickWarnings.listen((warning) {
       if (!mounted) return;
       unawaited(_showWarning(warning));
     });
-    _notices = cubit.manualNotices.listen((_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text(manualNoticeText)));
-    });
+  }
+
+  Future<void> _showUndoNotice(String text) async {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _showWarning(TickWarning warning) async {
@@ -143,7 +152,7 @@ class _ContinueListenerState extends State<_ContinueListener> {
   @override
   void dispose() {
     unawaited(_warnings?.cancel());
-    unawaited(_notices?.cancel());
+    unawaited(_undoNotices?.cancel());
     super.dispose();
   }
 
@@ -396,10 +405,24 @@ class _LoadedBody extends StatefulWidget {
 }
 
 class _LoadedBodyState extends State<_LoadedBody> {
-  /// One key per row, so the next item can be scrolled into view. The list is
-  /// built ahead (`cacheExtent`), so every row has a context.
+  /// One key per row, so the next item can be scrolled into view. The list
+  /// builds only the rows near the screen, so a row far away has no context
+  /// until the list has been moved close to it.
   final Map<int, GlobalKey> _keys = {};
   final _scroll = ScrollController();
+
+  /// Whether the checklist opened with the training text shown, as the user's
+  /// setting was then. Kept for the life of the page.
+  late final bool _showTraining;
+
+  /// The user's options, kept up to date while the page is open: the
+  /// expanded-details switch and the look of the mark apply at once.
+  late UserOptions _options;
+  StreamSubscription<UserOptions>? _optionsSub;
+
+  /// The items whose training text the pilot flipped since the page opened:
+  /// shown when the setting says hidden, hidden when it says shown.
+  final Set<int> _flipped = {};
 
   /// The row the pilot last acted on (a tap, Check or Skip). When auto-check
   /// then ticks several items in a row, the list never scrolls past it, so the
@@ -419,6 +442,7 @@ class _LoadedBodyState extends State<_LoadedBody> {
 
   @override
   void dispose() {
+    unawaited(_optionsSub?.cancel());
     _scroll.dispose();
     super.dispose();
   }
@@ -426,7 +450,49 @@ class _LoadedBodyState extends State<_LoadedBody> {
   @override
   void initState() {
     super.initState();
+    SettingsRepository? settings;
+    try {
+      settings = context.read<SettingsRepository>();
+    } on ProviderNotFoundException {
+      settings = null;
+    }
+    _options = settings?.options ?? UserOptions.defaults;
+    _showTraining = _options.showTrainingText;
+    _optionsSub = settings?.optionsChanges.listen((o) {
+      if (mounted) setState(() => _options = o);
+    });
     _scrollToNext();
+  }
+
+  /// Shown from the start and not allowed to be hidden: no tap in the middle,
+  /// no click spot.
+  bool get _locked => _showTraining && !_options.expandedAllowToggle;
+
+  bool _isOpen(int owner) =>
+      _locked || _showTraining != _flipped.contains(owner);
+
+  void _flip(int owner) => setState(() {
+    if (!_flipped.remove(owner)) _flipped.add(owner);
+  });
+
+  /// For each details line of a check or switch item, the item it belongs to:
+  /// the nearest item above it with nothing else between.
+  static Map<int, int> _owners(ChecklistDetailLoaded state) {
+    final owners = <int, int>{};
+    int? owner;
+    for (var i = 0; i < state.rows.length; i++) {
+      final row = state.rows[i];
+      if (!row.enabled) continue;
+      switch (row.item.type) {
+        case ChecklistItemType.check || ChecklistItemType.option:
+          owner = i;
+        case ChecklistItemType.details:
+          if (owner != null) owners[i] = owner;
+        case ChecklistItemType.note || ChecklistItemType.heading:
+          owner = null;
+      }
+    }
+    return owners;
   }
 
   @override
@@ -503,13 +569,31 @@ class _LoadedBodyState extends State<_LoadedBody> {
 
   /// Does nothing while the next item is fully visible. Otherwise scrolls so
   /// that the item sits a third of the way down the viewport.
-  void _scrollToNext() {
+  ///
+  /// A row that is not built yet (far from the screen) is reached by jumping
+  /// to where it should be, then trying again on the next frame, up to four
+  /// times.
+  void _scrollToNext([int tries = 0]) {
     final next = _nextIndex(widget.state);
     if (next == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
       final target = _keys[next]?.currentContext;
-      if (!mounted || target == null || !target.mounted) return;
-      if (!_scroll.hasClients) return;
+      if (target == null || !target.mounted) {
+        if (tries >= 4) return;
+        final shown = _shownRows(widget.state);
+        final at = shown.indexOf(next);
+        if (at < 0) return;
+        final position = _scroll.position;
+        _scroll.jumpTo(
+          (position.maxScrollExtent * at / shown.length).clamp(
+            position.minScrollExtent,
+            position.maxScrollExtent,
+          ),
+        );
+        _scrollToNext(tries + 1);
+        return;
+      }
       final object = target.findRenderObject();
       if (object == null) return;
       final viewport = RenderAbstractViewport.maybeOf(object);
@@ -549,10 +633,35 @@ class _LoadedBodyState extends State<_LoadedBody> {
     });
   }
 
+  /// The rows the list shows: those the switches have not hidden (D-82), and
+  /// not the training text of an item whose text is hidden.
+  List<int> _shownRows(ChecklistDetailLoaded state) {
+    final owners = _owners(state);
+    return [
+      for (var i = 0; i < state.rows.length; i++)
+        if (state.rows[i].enabled &&
+            (state.rows[i].item.type != ChecklistItemType.details ||
+                (_options.expandedDetails &&
+                    (owners[i] == null || _isOpen(owners[i]!)))))
+          i,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
     final cubit = context.read<ChecklistDetailCubit>();
+    final shown = _shownRows(state);
+    final owners = _owners(state);
+    final withDetails = _options.expandedDetails
+        ? owners.values.toSet()
+        : <int>{};
+    final locked = _locked;
+    final mark = _options.expandedMarkHidden || locked
+        ? ExpandedMark.none
+        : _options.expandedMarkCaret
+        ? ExpandedMark.caret
+        : ExpandedMark.full;
     return Column(
       children: [
         Semantics(
@@ -567,15 +676,22 @@ class _LoadedBodyState extends State<_LoadedBody> {
         _StatusRow(state: state),
         if (state.stayManual > 0) ManualItemsNotice(count: state.stayManual),
         Expanded(
-          child: ListView(
+          // Built as the pilot scrolls: a checklist has a few dozen rows, and
+          // building them all at once froze a slow tablet for seconds.
+          child: ListView.builder(
             controller: _scroll,
-            // A checklist has a few dozen rows. Building them all gives every
-            // row a context, so the pointer item far below can be scrolled to.
-            scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
-            children: [
-              // A row of the branch a switch hides is not built at all (D-82).
-              for (var i = 0; i < state.rows.length; i++)
-                if (state.rows[i].enabled) ...[
+            itemCount: shown.length + (state.checklists.length > 1 ? 1 : 0),
+            itemBuilder: (context, position) {
+              if (position == shown.length) {
+                return _ChecklistButtons(
+                  state: state,
+                  onOpen: (target) =>
+                      unawaited(_continue(context, state, target, warn: false)),
+                );
+              }
+              final i = shown[position];
+              return Column(
+                children: [
                   ChecklistItemTile(
                     key: _keys.putIfAbsent(i, GlobalKey.new),
                     item: state.rows[i].item,
@@ -585,6 +701,16 @@ class _LoadedBodyState extends State<_LoadedBody> {
                     skipped: state.rows[i].skipped,
                     autoOn: state.auto,
                     optionOn: state.rows[i].optionOn,
+                    hasDetails: !locked && withDetails.contains(i),
+                    mark: mark,
+                    detailsOpen: _isOpen(i),
+                    onDetails: locked
+                        ? null
+                        : switch (owners[i]) {
+                            final owner? => () => _flip(owner),
+                            null =>
+                              withDetails.contains(i) ? () => _flip(i) : null,
+                          },
                     colours: state.colours,
                     onTap: () {
                       _anchor = i;
@@ -605,13 +731,8 @@ class _LoadedBodyState extends State<_LoadedBody> {
                       values: state.rows[i].calculated,
                     ),
                 ],
-              if (state.checklists.length > 1)
-                _ChecklistButtons(
-                  state: state,
-                  onOpen: (target) =>
-                      unawaited(_continue(context, state, target, warn: false)),
-                ),
-            ],
+              );
+            },
           ),
         ),
         if (state.continueTo case final target? when state.showContinue)

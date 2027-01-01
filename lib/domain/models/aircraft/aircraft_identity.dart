@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../library/aircraft_category.dart';
+
 /// Which aircraft the simulator has loaded, and what is known about its
 /// checklist file. Built by the repository from the plugin's raw answer.
 class AircraftIdentity extends Equatable {
@@ -14,6 +16,10 @@ class AircraftIdentity extends Equatable {
     this.checklistPath,
     this.generation,
     this.choiceNeeded = false,
+    this.name = '',
+    this.manufacturer = '',
+    this.developer = '',
+    this.categories = const {},
   });
 
   /// ICAO type code; may be empty.
@@ -41,6 +47,25 @@ class AircraftIdentity extends Equatable {
   /// person can pick one from the checklists that exist.
   final bool choiceNeeded;
 
+  /// The name in the aircraft's own file; may be empty.
+  final String name;
+
+  /// Who makes it; may be empty.
+  final String manufacturer;
+
+  /// Who made this model of it for the simulator; may be empty.
+  final String developer;
+
+  /// The categories the simulator puts it in; may be empty.
+  final Set<AircraftCategory> categories;
+
+  /// The developer and the aircraft's own name, such as `Hot Start
+  /// Challenger 650`; the description stands in for a missing name.
+  String get developerName => [
+    developer,
+    name.isEmpty ? description : name,
+  ].where((part) => part.isNotEmpty).join(' ');
+
   @override
   List<Object?> get props => [
     icao,
@@ -51,5 +76,9 @@ class AircraftIdentity extends Equatable {
     checklistPath,
     generation,
     choiceNeeded,
+    name,
+    manufacturer,
+    developer,
+    categories,
   ];
 }

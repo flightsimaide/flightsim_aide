@@ -5,7 +5,6 @@ import '../../../utils/app_exception.dart';
 import '../../../utils/result.dart';
 import '../../../utils/text_decoding.dart';
 import '../flight_sim/companion_plugin_service.dart';
-import '../flight_sim/model/plugin_endpoint.dart';
 import '../flight_sim/model/plugin_session.dart';
 import '../flight_sim/model/raw_aircraft_info.dart';
 import '../flight_sim/model/raw_checklist_response.dart';
@@ -69,7 +68,7 @@ class NetworkChecklistSourceService implements ChecklistSourceService {
       }
 
       final fetched = await companion.getChecklist(
-        PluginEndpoint(host: session.host, port: session.port),
+        session.endpoint,
         ifNoneMatch: cached == null ? null : '"${cached.mtime}-${cached.size}"',
       );
       switch (fetched) {

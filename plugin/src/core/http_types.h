@@ -1,12 +1,16 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace flightsim_aide {
+
+class Diagnostics;
+class Pairing;
 
 /// The longest request body the server reads (only `POST /v1/checklist-choice`
 /// has one); a longer one is refused with 413.
@@ -17,6 +21,7 @@ constexpr size_t kMaxRequestBody = 1024;
 struct Request {
   std::string method;  // "GET", "HEAD", ...
   std::string path;    // the URI path; a query string, if present, is ignored
+  std::string peer;    // the network address the request came from, as text
   std::string body;    // a POST body, at most kMaxRequestBody bytes; empty otherwise
   std::vector<std::pair<std::string, std::string>> headers;
 
@@ -70,6 +75,12 @@ struct ServerInfo {
   std::string os;
   std::string pluginVersion;
   std::string runId;
+  /// The write switch; null when this companion cannot write.
+  const std::atomic<bool>* writes = nullptr;
+  /// What the server saw on the network (`GET /v1/diag`); null leaves the path out.
+  const Diagnostics* diagnostics = nullptr;
+  /// Which devices may use the plugin (`POST /v1/pair`, D-117); null: every device may and `/v1/pair` is 404.
+  Pairing* pairing = nullptr;
 };
 
 }  // namespace flightsim_aide

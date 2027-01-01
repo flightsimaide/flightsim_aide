@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../domain/models/flight_sim/pairing_phase.dart';
+
 /// What the handshake has shown about the companion plugin so far.
 sealed class PluginState extends Equatable {
   const PluginState();
@@ -55,4 +57,27 @@ class PluginStateReady extends PluginState {
 
   @override
   List<Object?> get props => [port];
+}
+
+/// The plugin answered, but it only serves devices the user of the sim has
+/// approved and this one is not (`PROTOCOL.md` section 14).
+class PluginStatePairingNeeded extends PluginState {
+  /// Creates the state.
+  const PluginStatePairingNeeded({
+    required this.installId,
+    required this.port,
+    required this.phase,
+  });
+
+  /// The plugin install, which the token is filed under.
+  final String installId;
+
+  /// The plugin's port.
+  final int port;
+
+  /// How asking the user for access is going.
+  final PairingPhase phase;
+
+  @override
+  List<Object?> get props => [installId, port, phase];
 }

@@ -23,6 +23,7 @@ import '../../../testing/fakes/repositories/fake_checklist_repository.dart';
 import '../../../testing/fakes/repositories/fake_flight_sim_repository.dart';
 import '../../../testing/fakes/repositories/fake_settings_repository.dart';
 import '../../../testing/fakes/services/manual_clock.dart';
+import '../../../testing/tick_area.dart';
 
 // AC-33: the screen shows an auto-checked marker, no async work in build
 // AC-38: the Continue button opens the target; absent when nothing matched; auto-continue opens it by itself
@@ -100,7 +101,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.byType(ChecklistItemTile));
+      await tester.tap(find.byKey(tickAreaKey));
       expect(taps, 1);
     });
   });
@@ -167,7 +168,7 @@ void main() {
       await advance(tester);
       expect(find.byIcon(Icons.check), findsOneWidget);
       // A manual uncheck is not undone.
-      await tester.tap(find.text('Gear'));
+      await tester.tap(tickAreaOf('Gear'));
       await tester.pump();
       expect(find.byIcon(Icons.check), findsNothing);
       await advance(tester);

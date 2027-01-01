@@ -31,7 +31,7 @@ void main() {
 
     await openChecklist(tester);
     await tester.pumpAndSettle();
-    await tapChecklistsCard(tester);
+    await tapChecklistsTab(tester);
 
     // AC-1: every title from the oracle is on the list.
     final titles = oracleTitles();
@@ -71,9 +71,13 @@ void main() {
     final checkRows = find.byWidgetPredicate(
       (w) => w is ChecklistItemTile && w.item.type != ChecklistItemType.note,
     );
-    await tester.tap(checkRows.at(0));
+    await tester.tap(
+      find.descendant(of: checkRows.at(0), matching: find.byKey(tickAreaKey)),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(checkRows.at(1));
+    await tester.tap(
+      find.descendant(of: checkRows.at(1), matching: find.byKey(tickAreaKey)),
+    );
     await tester.pumpAndSettle();
     expect(find.text('2/$total'), findsOneWidget);
 

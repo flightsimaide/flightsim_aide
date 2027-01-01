@@ -20,7 +20,7 @@
     ]
   },
   {
-    "name": "values arrive at the requested rate",
+    "name": "an unchanged value is sent once, not at every period",
     "steps": [
       {
         "send": {
@@ -46,8 +46,8 @@
             }
           },
           "forMs": 2000,
-          "min": 3,
-          "max": 6
+          "min": 1,
+          "max": 1
         }
       }
     ]
@@ -190,7 +190,7 @@
     ]
   },
   {
-    "name": "set is unsupported",
+    "name": "a set of a read-only dataref is refused, whatever the write switch says",
     "steps": [
       {
         "send": {
@@ -203,28 +203,68 @@
       {
         "expect": {
           "op": "error",
-          "id": 7,
-          "code": "unsupported"
+          "id": 7
+        },
+        "withinMs": 1500
+      }
+    ]
+  },
+  {
+    "name": "a set without a value is a bad request",
+    "steps": [
+      {
+        "send": {
+          "op": "set",
+          "id": 8,
+          "name": "sim/flightmodel/failures/onground_any"
+        }
+      },
+      {
+        "expect": {
+          "op": "error",
+          "id": 8,
+          "code": "bad_request"
         },
         "withinMs": 500
       }
     ]
   },
   {
-    "name": "the 129th subscription is over the limit",
+    "name": "a command with a phase that is not once, begin or end is a bad request",
+    "steps": [
+      {
+        "send": {
+          "op": "command",
+          "id": 9,
+          "name": "sim/operation/nothing",
+          "phase": "hold"
+        }
+      },
+      {
+        "expect": {
+          "op": "error",
+          "id": 9,
+          "code": "bad_request"
+        },
+        "withinMs": 500
+      }
+    ]
+  },
+  {
+    "name": "the 1025th subscription is over the limit",
     "steps": [
       {
         "subscribeMany": {
           "name": "sim/flightmodel/failures/onground_any",
           "hz": 1,
           "firstId": 1,
-          "count": 129
+          "count": 1025
         }
       },
       {
         "expect": {
           "op": "error",
-          "id": 129,
+          "id": 1025,
           "code": "limit"
         },
         "withinMs": 1500
@@ -235,8 +275,8 @@
             "op": "subscribed"
           },
           "forMs": 1500,
-          "min": 128,
-          "max": 128
+          "min": 1024,
+          "max": 1024
         }
       }
     ]
@@ -249,7 +289,7 @@
           "name": "sim/flightmodel/failures/onground_any",
           "hz": 1,
           "firstId": 1,
-          "count": 128
+          "count": 1024
         }
       },
       {
@@ -814,6 +854,241 @@
           "expect": {
             "op": "error",
             "id": 26,
+            "code": "bad_request"
+          },
+          "withinMs": 500
+        }
+      ]
+    },
+    {
+      "name": "one byte of a byte dataref",
+      "steps": [
+        {
+          "send": {
+            "op": "subscribe",
+            "id": 30,
+            "name": "sim/test/bytes[2]",
+            "hz": 5
+          }
+        },
+        {
+          "expect": {
+            "op": "subscribed",
+            "id": 30
+          },
+          "withinMs": 1500
+        },
+        {
+          "expect": {
+            "op": "values",
+            "v": {
+              "30": 160
+            }
+          },
+          "withinMs": 1500
+        }
+      ]
+    },
+    {
+      "name": "a range of bytes is one list of values",
+      "steps": [
+        {
+          "send": {
+            "op": "subscribe",
+            "id": 31,
+            "name": "sim/test/bytes[0..3]",
+            "hz": 5
+          }
+        },
+        {
+          "expect": {
+            "op": "subscribed",
+            "id": 31
+          },
+          "withinMs": 1500
+        },
+        {
+          "expect": {
+            "op": "values",
+            "v": {
+              "31": [
+                4,
+                2,
+                160,
+                2
+              ]
+            }
+          },
+          "withinMs": 1500
+        }
+      ]
+    },
+    {
+      "name": "one bit of a byte is 0 or 1",
+      "steps": [
+        {
+          "send": {
+            "op": "subscribe",
+            "id": 32,
+            "name": "sim/test/bytes[3].1",
+            "hz": 5
+          }
+        },
+        {
+          "expect": {
+            "op": "subscribed",
+            "id": 32
+          },
+          "withinMs": 1500
+        },
+        {
+          "expect": {
+            "op": "values",
+            "v": {
+              "32": 1
+            }
+          },
+          "withinMs": 1500
+        },
+        {
+          "send": {
+            "op": "subscribe",
+            "id": 33,
+            "name": "sim/test/bytes[3].0",
+            "hz": 5
+          }
+        },
+        {
+          "expect": {
+            "op": "subscribed",
+            "id": 33
+          },
+          "withinMs": 1500
+        },
+        {
+          "expect": {
+            "op": "values",
+            "v": {
+              "33": 0
+            }
+          },
+          "withinMs": 1500
+        }
+      ]
+    },
+    {
+      "name": "a byte or a bit past the end of the buffer is null",
+      "steps": [
+        {
+          "send": {
+            "op": "subscribe",
+            "id": 34,
+            "name": "sim/test/bytes[9].0",
+            "hz": 5
+          }
+        },
+        {
+          "expect": {
+            "op": "subscribed",
+            "id": 34
+          },
+          "withinMs": 1500
+        },
+        {
+          "expect": {
+            "op": "values",
+            "v": {
+              "34": null
+            }
+          },
+          "withinMs": 1500
+        }
+      ]
+    },
+    {
+      "name": "a bit of a name that is not a byte dataref",
+      "steps": [
+        {
+          "send": {
+            "op": "subscribe",
+            "id": 35,
+            "name": "sim/cockpit2/engine/actuators/throttle_ratio[0].1",
+            "hz": 5
+          }
+        },
+        {
+          "expect": {
+            "op": "error",
+            "id": 35,
+            "code": "unknown_name"
+          },
+          "withinMs": 500
+        },
+        {
+          "send": {
+            "op": "subscribe",
+            "id": 36,
+            "name": "sim/flightmodel/failures/onground_any[0].1",
+            "hz": 5
+          }
+        },
+        {
+          "expect": {
+            "op": "error",
+            "id": 36,
+            "code": "unknown_name"
+          },
+          "withinMs": 500
+        }
+      ]
+    },
+    {
+      "name": "a malformed bit is a bad request",
+      "steps": [
+        {
+          "send": {
+            "op": "subscribe",
+            "id": 37,
+            "name": "sim/test/bytes[3].8",
+            "hz": 5
+          }
+        },
+        {
+          "expect": {
+            "op": "error",
+            "id": 37,
+            "code": "bad_request"
+          },
+          "withinMs": 500
+        },
+        {
+          "send": {
+            "op": "subscribe",
+            "id": 38,
+            "name": "sim/test/bytes[0..1].1",
+            "hz": 5
+          }
+        },
+        {
+          "expect": {
+            "op": "error",
+            "id": 38,
+            "code": "bad_request"
+          },
+          "withinMs": 500
+        },
+        {
+          "send": {
+            "op": "subscribe",
+            "id": 39,
+            "name": "sim/test/bytes[3].",
+            "hz": 5
+          }
+        },
+        {
+          "expect": {
+            "op": "error",
+            "id": 39,
             "code": "bad_request"
           },
           "withinMs": 500

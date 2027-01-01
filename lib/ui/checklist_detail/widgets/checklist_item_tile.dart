@@ -3,15 +3,40 @@ import 'package:flutter/material.dart';
 import '../../../domain/models/checklist/checklist_colour.dart';
 import '../../../domain/models/checklist/checklist_item.dart';
 import '../../../domain/models/checklist/colour_run.dart';
+import '../../../domain/models/checklist/flight_mark.dart';
 import '../../core/themes/status_colors.dart';
-import '../../core/widgets/status_pill.dart';
+import '../../core/widgets/flight_mark_badge.dart';
 import 'run_colours.dart';
 
 /// Finds the switch of a switch row, for tests.
 const optionSwitchKey = ValueKey<String>('option-switch');
 
+/// Finds the tick area of a check row (the circle and the room around it), for
+/// tests.
+const tickAreaKey = ValueKey<String>('tick-area');
+
+/// Finds the middle area of a check row that shows or hides its training
+/// text, for tests.
+const detailsAreaKey = ValueKey<String>('details-area');
+
+/// Finds the small "Expanded details" mark of a row that has training text,
+/// for tests.
+const expandedDetailsKey = ValueKey<String>('expanded-details-mark');
+
 /// Finds the red marker of a row ticked against the aircraft, for tests.
 const disagreedMarkerKey = ValueKey<String>('disagreed-marker');
+
+/// How a row with training text shows that it has some (D-116).
+enum ExpandedMark {
+  /// The small outlined button with the words "Expanded details" and an arrow.
+  full,
+
+  /// Only the arrow.
+  caret,
+
+  /// Nothing. The middle of the row still shows and hides the text.
+  none,
+}
 
 /// One checklist line: a tappable check row, or a note shown as a header.
 class ChecklistItemTile extends StatelessWidget {
@@ -30,6 +55,10 @@ class ChecklistItemTile extends StatelessWidget {
     this.autoOn = false,
     this.optionOn = false,
     this.onSwitch,
+    this.hasDetails = false,
+    this.mark = ExpandedMark.full,
+    this.detailsOpen = false,
+    this.onDetails,
     super.key,
   });
 
@@ -39,8 +68,25 @@ class ChecklistItemTile extends StatelessWidget {
   /// Whether a check row is checked.
   final bool checked;
 
-  /// Called when a check row or a switch row is tapped to tick it.
+  /// Called when the circle of a check row or a switch row is tapped to tick
+  /// it. Nothing else on the row ticks it.
   final VoidCallback onTap;
+
+  /// Whether a check row has training text under it (the details lines that
+  /// follow it). Only then the row shows "Expanded details" and its middle
+  /// area reacts to a tap.
+  final bool hasDetails;
+
+  /// How the row shows that it has training text.
+  final ExpandedMark mark;
+
+  /// Whether that training text is shown now. Only the mark changes.
+  final bool detailsOpen;
+
+  /// Shows or hides the training text. For a check row it is called by a tap
+  /// in the middle; for a details line it is called by a tap anywhere on it
+  /// (it hides the text).
+  final VoidCallback? onDetails;
 
   /// The document's colour palette, keyed by name.
   final Map<String, ChecklistColour> colours;
@@ -59,8 +105,8 @@ class ChecklistItemTile extends StatelessWidget {
   final bool disagreed;
 
   /// Whether auto-check is on for the checklist. Only then is an open item
-  /// with no condition flagged "manual item" (a darker fill and a cyan pill):
-  /// it is the one the pilot must do by hand while auto runs.
+  /// with no condition is flagged "Manual item" (a cyan tint and a small
+  /// centred word): it is the one the pilot must do by hand while auto runs.
   final bool autoOn;
 
   /// For a switch row: whether the switch is on.
@@ -90,7 +136,7 @@ class ChecklistItemTile extends StatelessWidget {
     Color? force,
   }) {
     final base = background ?? Theme.of(context).colorScheme.surface;
-    var parts = isLabel ? item.labelParts : item.resultParts;
+    var parts = isLabel ? item.displayLabelParts : item.displayResultParts;
     if (capitals) {
       parts = [
         for (final part in parts)
@@ -144,20 +190,28 @@ class ChecklistItemTile extends StatelessWidget {
     );
     return Semantics(
       container: true,
-      child: Container(
-        width: double.infinity,
+      onTap: onDetails,
+      child: Material(
         color: band,
-        padding: const EdgeInsets.fromLTRB(
-          18 + ChecklistMarker.size + 10,
-          8,
-          16,
-          10,
-        ),
-        child: _text(
-          context,
-          theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-          true,
-          background: band,
+        child: InkWell(
+          onTap: onDetails,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(
+              18 + ChecklistMarker.size + 10,
+              8,
+              16,
+              10,
+            ),
+            child: _text(
+              context,
+              theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+              true,
+              background: band,
+            ),
+          ),
         ),
       ),
     );
@@ -203,8 +257,7 @@ class ChecklistItemTile extends StatelessWidget {
               ? (status?.cautionBackground ?? scheme.error)
               : null);
     // While auto is on, an open check row with no condition can never be
-    // ticked by auto: a "manual item" pill marks it. The row keeps the normal
-    // fill so it still reads as one block with the details line under it.
+    // ticked by auto: a vivid cyan fill and a small "Manual item" mark it.
     final isOption = item.type == ChecklistItemType.option;
     final manual =
         autoOn &&
@@ -212,29 +265,33 @@ class ChecklistItemTile extends StatelessWidget {
         !checked &&
         !skipped &&
         statusBackground == null;
-    final tint =
+    // The fill that replaces the normal colours of the text: a status colour,
+    // or the manual-item cyan.
+    final fill =
         statusBackground ??
-        (checked ? scheme.primaryContainer : rowColour(scheme));
+        (manual ? (status?.manualItem ?? scheme.secondary) : null);
+    final tint =
+        fill ?? (checked ? scheme.primaryContainer : rowColour(scheme));
     final normal = scheme.onSurface;
-    final foreground = statusBackground == null
+    final foreground = fill == null
         ? normal
-        : contrastRatio(normal, statusBackground) >= minRunContrast
+        : contrastRatio(normal, fill) >= minRunContrast
         ? normal
-        : (contrastRatio(Colors.black, statusBackground) >=
-                  contrastRatio(Colors.white, statusBackground)
+        : (contrastRatio(Colors.black, fill) >=
+                  contrastRatio(Colors.white, fill)
               ? Colors.black
               : Colors.white);
     final style = theme.textTheme.bodyLarge?.copyWith(
-      color: statusBackground == null ? null : foreground,
+      color: fill == null ? null : foreground,
       fontWeight: isOption ? FontWeight.bold : null,
     );
     final resultStyle = style?.copyWith(
-      color: statusBackground == null ? scheme.onSurfaceVariant : foreground,
+      color: fill == null ? scheme.onSurfaceVariant : foreground,
     );
     final side = BorderSide(color: scheme.outlineVariant);
     final spoken = [
-      item.label,
-      if (item.result.isNotEmpty) item.result,
+      FlightMark.strip(item.label),
+      if (item.result.isNotEmpty) FlightMark.strip(item.result),
       checked
           ? (showRed
                 ? 'checked, but the aircraft says it is not set'
@@ -244,9 +301,38 @@ class ChecklistItemTile extends StatelessWidget {
           : skipped
           ? 'skipped'
           : 'unchecked',
+      if (item.flightMark == FlightMark.first) 'first flight of the day only',
+      if (item.flightMark == FlightMark.last) 'last flight of the day only',
       if (manual) 'manual item',
       if (isOption) 'switch ${optionOn ? 'on' : 'off'}',
+      if (hasDetails) 'expanded details ${detailsOpen ? 'shown' : 'hidden'}',
     ].join(', ');
+    final padTop = manual ? 14.0 : 8.0;
+    // Room for the "Expanded details" mark at the bottom.
+    final showMark = hasDetails && mark != ExpandedMark.none;
+    final padBottom = showMark
+        ? (mark == ExpandedMark.full ? 18.0 : 16.0)
+        : 8.0;
+    final marker = showRed
+        ? Icon(
+            Icons.error,
+            key: disagreedMarkerKey,
+            size: ChecklistMarker.size,
+            color: foreground,
+          )
+        : ChecklistMarker(
+            checked: checked,
+            skipped: skipped,
+            checkedColour: status?.success ?? scheme.primary,
+            skippedColour: foreground,
+            openColour: fill == null ? scheme.outline : foreground,
+            checkColour: scheme.surface,
+          );
+    final smallMark = theme.textTheme.labelSmall?.copyWith(
+      fontSize: 9,
+      fontWeight: FontWeight.bold,
+      color: foreground,
+    );
     return Semantics(
       container: true,
       excludeSemantics: true,
@@ -254,95 +340,189 @@ class ChecklistItemTile extends StatelessWidget {
       onTap: onTap,
       child: Material(
         color: tint,
-        child: InkWell(
-          onTap: onTap,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _hairline(side),
-              ConstrainedBox(
-                // A flagged row is taller already (the pill), so it drops the minimum:
-                // the space above the pill then equals the space below it.
-                constraints: BoxConstraints(minHeight: manual ? 0 : 58),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 16, 8),
-                  child: LayoutBuilder(
-                    builder: (context, box) => Row(
-                      children: [
-                        if (showRed)
-                          Icon(
-                            Icons.error,
-                            key: disagreedMarkerKey,
-                            size: ChecklistMarker.size,
-                            color: foreground,
-                          )
-                        else
-                          ChecklistMarker(
-                            checked: checked,
-                            skipped: skipped,
-                            checkedColour: status?.success ?? scheme.primary,
-                            skippedColour: foreground,
-                            openColour: scheme.outline,
-                            checkColour: scheme.surface,
-                          ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _text(context, style, true, background: tint),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _hairline(side),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 58),
+              child: LayoutBuilder(
+                builder: (context, box) => Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 58),
+                      child: IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // The tick area: the circle, with room around it
+                            // for a finger. Nothing else on the row ticks.
+                            InkWell(
+                              key: tickAreaKey,
+                              onTap: onTap,
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  18,
+                                  padTop,
+                                  10,
+                                  padBottom,
+                                ),
+                                child: Center(child: marker),
+                              ),
+                            ),
+                            // The middle: shows or hides the training text, when
+                            // the item has any.
+                            Expanded(
+                              child: InkWell(
+                                key: detailsAreaKey,
+                                onTap: hasDetails ? onDetails : null,
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    0,
+                                    padTop,
+                                    0,
+                                    padBottom,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(
+                                      children: [
+                                        if (item.flightMark
+                                            case final mark?) ...[
+                                          FlightMarkBadge(mark: mark),
+                                          const SizedBox(width: 8),
+                                        ],
+                                        Expanded(
+                                          child: _text(
+                                            context,
+                                            style,
+                                            true,
+                                            background: tint,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (isOption)
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  12,
+                                  padTop,
+                                  16,
+                                  padBottom,
+                                ),
+                                child: Center(
+                                  child: Switch(
+                                    key: optionSwitchKey,
+                                    value: optionOn,
+                                    onChanged: (_) => onSwitch?.call(),
+                                  ),
+                                ),
+                              )
+                            else if (item.result.isNotEmpty)
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  12,
+                                  padTop,
+                                  16,
+                                  padBottom,
+                                ),
+                                child: Center(
+                                  // At most 45% of the row, so a long label
+                                  // still wraps.
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: box.maxWidth * 0.45,
+                                    ),
+                                    child: _text(
+                                      context,
+                                      resultStyle,
+                                      false,
+                                      background: tint,
+                                      capitals: true,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              const SizedBox(width: 16),
+                          ],
                         ),
-                        if (isOption) ...[
-                          const SizedBox(width: 12),
-                          Switch(
-                            key: optionSwitchKey,
-                            value: optionOn,
-                            onChanged: (_) => onSwitch?.call(),
-                          ),
-                        ] else if (item.result.isNotEmpty) ...[
-                          const SizedBox(width: 12),
-                          // At most 45% of the row, so a long label still wraps.
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: box.maxWidth * 0.45,
-                            ),
-                            child: _text(
-                              context,
-                              resultStyle,
-                              false,
-                              background: tint,
-                              capitals: true,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (manual)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    18 + ChecklistMarker.size + 10,
-                    0,
-                    16,
-                    8,
-                  ),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: StatusPill(
-                      status: PillStatus.info,
-                      text: 'manual item',
-                      showIcon: false,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                  ),
+                    if (manual)
+                      Positioned(
+                        top: 2,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          child: Text(
+                            'Manual item',
+                            textAlign: TextAlign.center,
+                            style: smallMark,
+                          ),
+                        ),
+                      ),
+                    if (showMark)
+                      Positioned(
+                        bottom: mark == ExpandedMark.full ? 3 : 1,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          child: Center(
+                            key: expandedDetailsKey,
+                            child: mark == ExpandedMark.full
+                                ? Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(8),
+                                      color: foreground.withValues(alpha: 0.08),
+                                      border: Border.all(
+                                        color: foreground.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          'Expanded details',
+                                          style: smallMark,
+                                        ),
+                                        const SizedBox(width: 2),
+                                        _caret(foreground, 12),
+                                      ],
+                                    ),
+                                  )
+                                : _caret(foreground, 16),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-            ],
-          ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  /// The arrow of the "Expanded details" mark: down when the text is hidden.
+  Widget _caret(Color colour, double size) => Icon(
+    detailsOpen ? Icons.expand_less : Icons.expand_more,
+    size: size,
+    color: colour,
+  );
 
   /// The background of an open row: a shade lighter than the page.
   static Color rowColour(ColorScheme scheme) => Color.alphaBlend(

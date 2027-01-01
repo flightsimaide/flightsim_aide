@@ -2,7 +2,12 @@
 //
 //   dart run tools/protocol_contract.dart <baseUrl> [--scenario name]
 //       [--no-plugin-only] [--http-only | --stream-only] [--fixtures dir]
-//       [--live [--sim-api url] [--no-setup]]
+//       [--token t | --pair] [--live [--sim-api url] [--no-setup]]
+//
+// A plugin from 0.20.0 answers only devices the user approved in X-Plane
+// (D-118). --pair asks to be approved as "protocol_contract" and waits up to
+// two minutes for the answer in X-Plane's window (choose Read and modify: the
+// write cases need it); --token reuses a token from an earlier approval.
 //
 // --live is for a real sim: the aircraft path, generation and checklist
 // modification time are the sim's own, so they are read from the server and
@@ -103,6 +108,76 @@ Future<List<CaseResult>> runContract(
   return results;
 }
 
+/// Asks the plugin at [base] to approve this tool (`POST /v1/pair`) and waits
+/// for the user of the sim to answer; returns the token, or null (after
+/// saying why through [write]) when it was denied, lapsed or unreachable.
+/// [every] is how often it asks again whether the user has answered.
+Future<String?> pairForToken(
+  Uri base, {
+  required void Function(String) write,
+  Duration every = const Duration(seconds: 2),
+  Duration limit = const Duration(minutes: 2),
+}) async {
+  final client = HttpClient();
+  Future<(int, Map<String, Object?>)> post(Map<String, Object?> body) async {
+    final req = await client.postUrl(base.replace(path: '/v1/pair'));
+    req.headers.contentType = ContentType.json;
+    req.write(jsonEncode(body));
+    final res = await req.close();
+    final text = await utf8.decodeStream(res);
+    final json = jsonDecode(text);
+    return (
+      res.statusCode,
+      json is Map<String, Object?> ? json : <String, Object?>{},
+    );
+  }
+
+  try {
+    var (status, json) = await post({
+      'name': 'protocol_contract',
+      'details': 'debug tool',
+    });
+    if (status == 404) {
+      write('this server does not ask devices for approval; no token needed');
+      return '';
+    }
+    write(
+      'asked X-Plane to approve "protocol_contract": choose Read and modify '
+      'in the window (the write cases need it)',
+    );
+    final end = DateTime.now().add(limit);
+    while (true) {
+      if (status == 200 && json['token'] is String) {
+        write('approved');
+        return json['token']! as String;
+      }
+      if (status == 403) {
+        write('X-Plane said no to this tool');
+        return null;
+      }
+      if (status == 410 || status == 429 || DateTime.now().isAfter(end)) {
+        write('nobody answered in X-Plane in time; run it again');
+        return null;
+      }
+      await Future<void>.delayed(every);
+      final id = json['requestId'];
+      if (id is! String) {
+        write('unexpected answer from the plugin: $status');
+        return null;
+      }
+      (status, json) = await post({'requestId': id});
+      if (status == 202 && json['requestId'] is! String) {
+        json = {'requestId': id};
+      }
+    }
+  } on Object catch (e) {
+    write('could not ask for approval: $e');
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
 /// The command-line entry point; returns the exit code.
 Future<int> contractMain(
   List<String> args, {
@@ -118,6 +193,8 @@ Future<int> contractMain(
   var live = false;
   var setup = true;
   var requireFixture = false;
+  _bearer = null;
+  var pair = false;
   var simApi = 'http://127.0.0.1:8086';
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
@@ -134,6 +211,11 @@ Future<int> contractMain(
         simApi = args[i];
       case '--no-setup':
         setup = false;
+      case '--token':
+        if (++i >= args.length) return _usage(write);
+        _bearer = args[i];
+      case '--pair':
+        pair = true;
       case '--require-fixture-aircraft':
         requireFixture = true;
       case '--no-plugin-only':
@@ -148,6 +230,11 @@ Future<int> contractMain(
     }
   }
   if (url == null) return _usage(write);
+  if (pair && _bearer == null) {
+    final token = await pairForToken(Uri.parse(url), write: write);
+    if (token == null) return 1;
+    if (token.isNotEmpty) _bearer = token;
+  }
   SimSetup? sim;
   if (live && stream && setup) {
     sim = await applySimState(Uri.parse(simApi));
@@ -208,6 +295,7 @@ int _usage(void Function(String) write) {
   write(
     'usage: protocol_contract.dart <baseUrl> [--scenario name] '
     '[--no-plugin-only] [--http-only | --stream-only] [--fixtures dir] '
+    '[--token t | --pair] '
     '[--live [--sim-api url] [--no-setup] [--require-fixture-aircraft]]',
   );
   return 2;
@@ -244,8 +332,19 @@ Future<String?> _notFixtureAircraft(Uri base, String fixtureDir) async {
   }
 }
 
+/// The token of a device the user approved in X-Plane (`--token`), sent on
+/// every request when the plugin asks devices for approval (PROTOCOL.md
+/// section 14).
+String? _bearer;
+
+void _authorize(HttpClientRequest req) {
+  if (_bearer != null) req.headers.set('authorization', 'Bearer $_bearer');
+}
+
 Future<List<int>> _getBody(HttpClient client, Uri url) async {
-  final res = await (await client.getUrl(url)).close();
+  final request = await client.getUrl(url);
+  _authorize(request);
+  final res = await request.close();
   final bytes = <int>[];
   await for (final chunk in res) {
     bytes.addAll(chunk);
@@ -300,6 +399,7 @@ Future<List<_Sub>> _liveSubstitutions(Uri base, Uri? simApi) async {
   final client = HttpClient();
   try {
     final req = await client.getUrl(base.replace(path: '/v1/aircraft'));
+    _authorize(req);
     final res = await req.close();
     final body = await utf8.decodeStream(res);
     final a = jsonDecode(body) as Map<String, Object?>;
@@ -387,6 +487,7 @@ Future<void> _httpCase(
     query: path.contains('?') ? path.substring(path.indexOf('?') + 1) : null,
   );
   final req = await client.openUrl(method, uri);
+  _authorize(req);
   ((c['headers'] as Map<String, Object?>?) ?? {}).forEach(
     (k, v) => req.headers.set(k, v! as String),
   );
@@ -650,6 +751,7 @@ Future<void> _step(
     final client = HttpClient();
     try {
       final req = await client.getUrl(base.replace(path: '/v1/stream'));
+      _authorize(req);
       req.headers
         ..set('connection', 'Upgrade')
         ..set('upgrade', 'websocket')
@@ -679,7 +781,10 @@ Future<WebSocket> _connectWithRetry(Uri base) async {
   final deadline = DateTime.now().add(const Duration(seconds: 2));
   while (true) {
     try {
-      return await WebSocket.connect(_wsUri(base).toString());
+      return await WebSocket.connect(
+        _wsUri(base).toString(),
+        headers: _bearer == null ? null : {'authorization': 'Bearer $_bearer'},
+      );
     } on WebSocketException {
       if (DateTime.now().isAfter(deadline)) rethrow;
       await Future<void>.delayed(const Duration(milliseconds: 100));
