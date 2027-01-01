@@ -1,3 +1,4 @@
+import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
 import 'package:flightsim_aide/domain/models/library/imported_checklist.dart';
 import 'package:flightsim_aide/domain/use_cases/library/imported_candidate.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,8 +17,9 @@ void main() {
     );
     expect(c.manufacturer, 'Pilatus');
     expect(c.name, 'PC-12');
-    expect(c.category, isNull);
-    expect(c.isComplete, isFalse);
+    // Only General Aviation lists Pilatus.
+    expect(c.category, AircraftCategory.generalAviation);
+    expect(c.isComplete, isTrue);
   });
 
   test('a bare clist.txt has no name to offer', () {

@@ -38,6 +38,9 @@ abstract final class Routes {
   /// Voice screen, under Settings.
   static const voice = '/settings/voice';
 
+  /// The manufacturers of each category.
+  static const manufacturers = '/settings/manufacturers';
+
   /// Checklists screen (undo on untick), under Settings.
   static const checklistSettings = '/settings/checklists';
 

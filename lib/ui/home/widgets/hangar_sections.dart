@@ -367,7 +367,7 @@ class _FolderTab extends StatelessWidget {
   }
 }
 
-/// One installed aircraft: a tap opens it, the star marks it, a long press
+/// One installed aircraft: a tap opens it, the star marks it, a swipe to the left
 /// removes it.
 class AircraftRow extends StatelessWidget {
   /// Creates the row.
@@ -379,26 +379,53 @@ class AircraftRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surface,
+    return ClipRRect(
       borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        key: Key('aircraft-${entry.id}'),
-        leading: const Icon(Icons.flight),
-        title: Text(entry.title),
-        subtitle: Text(entry.category.label),
-        onTap: () => openInstalled(context, entry),
-        onLongPress: () => _remove(context, entry),
-        trailing: IconButton(
-          tooltip: entry.favorite
-              ? 'Remove ${entry.title} from favorites'
-              : 'Add ${entry.title} to favorites',
-          isSelected: entry.favorite,
-          color: entry.favorite ? theme.colorScheme.primary : null,
-          onPressed: () => context.read<HangarCubit>().toggleFavorite(entry),
-          icon: const Icon(Icons.star_border),
-          selectedIcon: const Icon(Icons.star),
+      child: Dismissible(
+        key: Key('swipe-${entry.id}'),
+        direction: DismissDirection.endToStart,
+        confirmDismiss: (_) => _confirmRemove(context, entry),
+        onDismissed: (_) => _remove(context, entry),
+        background: ColoredBox(
+          color: theme.colorScheme.errorContainer,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              spacing: 8,
+              children: [
+                Text(
+                  'Remove',
+                  style: TextStyle(color: theme.colorScheme.onErrorContainer),
+                ),
+                Icon(
+                  Icons.delete_outline,
+                  color: theme.colorScheme.onErrorContainer,
+                ),
+              ],
+            ),
+          ),
+        ),
+        child: Material(
+          color: theme.colorScheme.surface,
+          child: ListTile(
+            key: Key('aircraft-${entry.id}'),
+            leading: const Icon(Icons.flight),
+            title: Text(entry.title),
+            subtitle: Text(entry.category.label),
+            onTap: () => openInstalled(context, entry),
+            trailing: IconButton(
+              tooltip: entry.favorite
+                  ? 'Remove ${entry.title} from favorites'
+                  : 'Add ${entry.title} to favorites',
+              isSelected: entry.favorite,
+              color: entry.favorite ? theme.colorScheme.primary : null,
+              onPressed: () =>
+                  context.read<HangarCubit>().toggleFavorite(entry),
+              icon: const Icon(Icons.star_border),
+              selectedIcon: const Icon(Icons.star),
+            ),
+          ),
         ),
       ),
     );
@@ -818,28 +845,32 @@ Future<void> openInstalled(BuildContext context, LibraryEntry entry) async {
 }
 
 /// Asks, then removes [entry] from the device.
+/// Asks before a swiped row goes.
+Future<bool> _confirmRemove(BuildContext context, LibraryEntry entry) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${entry.title}?'),
+        content: const Text('The checklist is removed from this device.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('remove-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
 Future<void> _remove(BuildContext context, LibraryEntry entry) async {
-  final hangar = context.read<HangarCubit>();
   final home = context.read<HomeCubit>();
   final wasOpen = home.openId == entry.id;
-  final remove = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text('Remove ${entry.title}?'),
-      content: const Text('The checklist is removed from this device.'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Remove'),
-        ),
-      ],
-    ),
-  );
-  if (remove != true) return;
-  await hangar.remove(entry.id);
+  final removing = context.read<HangarCubit>().remove(entry.id);
   if (wasOpen) home.closed();
+  await removing;
 }

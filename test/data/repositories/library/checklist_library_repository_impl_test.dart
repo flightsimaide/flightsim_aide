@@ -171,4 +171,33 @@ void main() {
     );
     expect((await repository.text(fakeKit.id)).valueOrNull, _file);
   });
+  test('the user\'s manufacturers are kept, renamed and guarded', () async {
+    final first = create();
+    const glider = AircraftCategory.glider;
+    expect((await first.addManufacturer(glider, ' Schleicher ')).isOk, isTrue);
+    for (final taken in ['schleicher', 'CESSNA', 'Boeing']) {
+      final refused = await first.addManufacturer(glider, taken);
+      expect(refused.errorOrNull, isA<NameTaken>(), reason: taken);
+    }
+    expect(
+      (await first.renameManufacturer('Schleicher', 'Airbus')).errorOrNull,
+      isA<NameTaken>(),
+    );
+    // A built-in name stays.
+    await first.renameManufacturer('Cessna', 'Other maker');
+    // A new maker on an install joins its category.
+    await first.install(fakeKit.withManufacturer('Sonex'));
+    expect((await first.renameManufacturer('Sonex', 'SONEX')).isOk, isTrue);
+
+    final second = create();
+    final lists = (await second.manufacturers()).valueOrNull!;
+    expect(lists.of(glider), ['Schleicher']);
+    expect(lists.of(AircraftCategory.experimental), contains('SONEX'));
+    expect(lists.listed('Cessna'), 'Cessna');
+    expect((await second.entries()).valueOrNull!.single.manufacturer, 'SONEX');
+
+    await second.removeManufacturer('SONEX');
+    expect((await second.manufacturers()).valueOrNull!.listed('SONEX'), isNull);
+    expect((await second.entries()).valueOrNull!.single.manufacturer, 'SONEX');
+  });
 }

@@ -93,6 +93,21 @@ class NoChecklistForAircraft extends AppException {
   String get message => 'The loaded aircraft has no checklist';
 }
 
+/// A manufacturer's name is in a list already.
+class NameTaken extends AppException {
+  /// Creates the failure for [name], listed under [category].
+  NameTaken(this.name, this.category);
+
+  /// The name as it is listed.
+  final String name;
+
+  /// The label of the category that has it.
+  final String category;
+
+  @override
+  String get message => '$name is already listed under $category';
+}
+
 /// The plugin predates what was asked of it.
 class PluginTooOld extends AppException {
   /// Creates the failure.

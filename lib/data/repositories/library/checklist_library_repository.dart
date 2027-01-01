@@ -1,6 +1,8 @@
 import '../../../domain/models/aircraft/aircraft_identity.dart';
+import '../../../domain/models/library/aircraft_category.dart';
 import '../../../domain/models/library/imported_checklist.dart';
 import '../../../domain/models/library/library_entry.dart';
+import '../../../domain/models/library/manufacturer_lists.dart';
 import '../../../utils/app_exception.dart';
 import '../../../utils/result.dart';
 
@@ -31,6 +33,19 @@ abstract class ChecklistLibraryRepository {
 
   /// As [install], with the text of a picked file.
   Future<Result<LibraryEntry>> installImported(LibraryEntry entry, String text);
+
+  /// The manufacturers to choose from.
+  Future<Result<ManufacturerLists>> manufacturers();
+
+  /// Adds [name] to [category]; [NameTaken] when a list has it already.
+  Future<Result<void>> addManufacturer(AircraftCategory category, String name);
+
+  /// Renames a manufacturer the user added, also on the installed checklists;
+  /// [NameTaken] when another has that name. A built-in one stays.
+  Future<Result<void>> renameManufacturer(String from, String to);
+
+  /// Removes a manufacturer the user added. Installed checklists keep it.
+  Future<Result<void>> removeManufacturer(String name);
 
   /// Marks the entry called [id] as a favorite or not.
   Future<Result<void>> setFavorite(String id, bool favorite);

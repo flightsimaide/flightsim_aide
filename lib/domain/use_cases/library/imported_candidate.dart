@@ -1,5 +1,7 @@
 import '../../models/aircraft/aircraft_identity.dart';
 import '../../models/library/imported_checklist.dart';
+import '../../models/library/manufacturer_lists.dart';
+import 'checklist_header.dart';
 import 'guess_aircraft.dart';
 import 'install_candidates.dart';
 
@@ -18,21 +20,31 @@ String nameFromFile(String fileName) {
   return clean(parts[parts.length - 2]);
 }
 
-/// [file] as something to file in the library. It belongs to no simulator
-/// aircraft; [InstallCandidate.path] only tells the picks apart.
-InstallCandidate importedCandidate(ImportedChecklist file) {
+/// [file] as something to file in the library, from the comments at its top
+/// and then from its name. What neither says is left for the user. It belongs
+/// to no simulator aircraft; [InstallCandidate.path] only tells the picks
+/// apart.
+InstallCandidate importedCandidate(
+  ImportedChecklist file, [
+  ManufacturerLists lists = const ManufacturerLists(),
+]) {
   final aircraft = AircraftIdentity(
     icao: '',
     description: file.fileName,
     aircraftPath: file.fileName,
     name: nameFromFile(file.fileName),
   );
-  final guess = guessAircraft(aircraft);
+  final guess = guessAircraft(aircraft, lists);
+  final header = readChecklistHeader(file.text, lists);
+  final manufacturer = header.manufacturer.isNotEmpty
+      ? header.manufacturer
+      : guess.manufacturer;
+  // With no name in the file's name, nothing is guessed from it.
+  final fromName = aircraft.name.isEmpty ? '' : guess.name;
   return InstallCandidate(
     aircraft: aircraft,
-    category: guess.category,
-    manufacturer: guess.manufacturer,
-    // With no name in the file's name, nothing is guessed.
-    name: aircraft.name.isEmpty ? '' : guess.name,
+    category: lists.onlyCategoryOf(manufacturer),
+    manufacturer: manufacturer,
+    name: header.name.isNotEmpty ? header.name : fromName,
   );
 }

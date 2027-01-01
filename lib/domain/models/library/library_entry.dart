@@ -59,6 +59,20 @@ class LibraryEntry extends Equatable {
   /// Whether the user marked it as a favorite.
   final bool favorite;
 
+  /// A copy made by [manufacturer].
+  LibraryEntry withManufacturer(String manufacturer) => LibraryEntry(
+    id: id,
+    aircraft: aircraft,
+    manufacturer: manufacturer,
+    category: category,
+    source: source,
+    code: code,
+    aircraftPath: aircraftPath,
+    checklistModified: checklistModified,
+    checklistSize: checklistSize,
+    favorite: favorite,
+  );
+
   /// A copy marked as a favorite or not.
   LibraryEntry withFavorite(bool favorite) => LibraryEntry(
     id: id,

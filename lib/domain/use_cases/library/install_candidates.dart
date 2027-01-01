@@ -3,6 +3,7 @@ import 'package:equatable/equatable.dart';
 import '../../models/aircraft/aircraft_identity.dart';
 import '../../models/library/aircraft_category.dart';
 import '../../models/library/library_entry.dart';
+import '../../models/library/manufacturer_lists.dart';
 import 'guess_aircraft.dart';
 
 /// An aircraft that can be installed from the simulator, with what it would be
@@ -61,14 +62,15 @@ class InstallCandidate extends Equatable {
 /// same file is left out. Sorted by developer and name.
 List<InstallCandidate> installCandidates(
   List<AircraftIdentity> catalog,
-  List<LibraryEntry> installed,
-) {
+  List<LibraryEntry> installed, [
+  ManufacturerLists lists = const ManufacturerLists(),
+]) {
   final byPath = {for (final e in installed) e.aircraftPath: e};
   final result = <InstallCandidate>[];
   for (final aircraft in catalog) {
     final entry = byPath[aircraft.aircraftPath];
     if (entry == null) {
-      final guess = guessAircraft(aircraft);
+      final guess = guessAircraft(aircraft, lists);
       result.add(
         InstallCandidate(
           aircraft: aircraft,

@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../../domain/models/library/aircraft_category.dart';
 import '../../../domain/models/library/library_entry.dart';
+import '../../../domain/models/library/manufacturer_lists.dart';
 
 /// Which installed checklists the search looks at.
 enum LibraryFilter {
@@ -87,7 +88,11 @@ class HangarState extends Equatable {
     this.query = '',
     this.tab,
     this.current,
+    this.lists = const ManufacturerLists(),
   });
+
+  /// The manufacturers there are.
+  final ManufacturerLists lists;
 
   /// The installed checklists.
   final List<LibraryEntry> entries;
@@ -160,7 +165,7 @@ class HangarState extends Equatable {
   /// The manufacturers to show in [category]: the listed ones, then any other
   /// an entry names.
   List<String> manufacturersOf(AircraftCategory category) => {
-    ...category.manufacturers,
+    ...lists.of(category),
     for (final e in inCategory(category)) e.manufacturer,
   }.toList();
 
@@ -173,7 +178,9 @@ class HangarState extends Equatable {
     HangarTab? tab,
     CurrentChecklist? current,
     bool setCurrent = false,
+    ManufacturerLists? lists,
   }) => HangarState(
+    lists: lists ?? this.lists,
     entries: entries ?? this.entries,
     filter: filter ?? this.filter,
     query: query ?? this.query,
@@ -182,5 +189,5 @@ class HangarState extends Equatable {
   );
 
   @override
-  List<Object?> get props => [entries, filter, query, tab, current];
+  List<Object?> get props => [lists, entries, filter, query, tab, current];
 }

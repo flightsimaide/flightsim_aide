@@ -8,6 +8,7 @@ import '../ui/home/widgets/hangar_browse_screen.dart';
 import '../ui/home/widgets/home_screen.dart';
 import '../ui/settings/widgets/appearance_screen.dart';
 import '../ui/settings/widgets/checklist_settings_screen.dart';
+import '../ui/settings/widgets/manufacturers_screen.dart';
 import '../ui/settings/widgets/settings_screen.dart';
 import '../ui/settings/widgets/voice_settings_screen.dart';
 import 'app_shell.dart';
@@ -69,6 +70,10 @@ GoRouter createRouter({String initialLocation = Routes.home}) {
           GoRoute(
             path: Routes.checklistSettings,
             builder: (context, state) => const ChecklistSettingsScreen(),
+          ),
+          GoRoute(
+            path: Routes.manufacturers,
+            builder: (context, state) => const ManufacturersScreen(),
           ),
           GoRoute(
             path: Routes.voice,

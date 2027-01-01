@@ -5,6 +5,7 @@ import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/library/aircraft_category.dart';
 import '../../../domain/models/library/imported_checklist.dart';
 import '../../../domain/models/library/library_entry.dart';
+import '../../../domain/models/library/manufacturer_lists.dart';
 import '../../../utils/app_exception.dart';
 import '../../../utils/result.dart';
 import '../../parsers/aircraft_workflow_parser.dart';
@@ -39,6 +40,7 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
   final _changes = StreamController<void>.broadcast();
   Map<String, _Stored>? _entries;
   String? _selected;
+  var _lists = const ManufacturerLists();
   Future<void> _writing = Future.value();
 
   @override
@@ -130,9 +132,16 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
             return Error(ParseFailure('No checklists found in the file'));
           }
           final stored = await _load();
-          final kept = entry.withFavorite(
-            stored[entry.id]?.entry.favorite ?? entry.favorite,
-          );
+          // A listed maker keeps the list's spelling; a new one joins the
+          // category it was filed under.
+          final maker = entry.manufacturer.trim();
+          final listed = _lists.listed(maker);
+          if (maker.isNotEmpty && listed == null) {
+            _lists = _lists.adding(entry.category, maker);
+          }
+          final kept = entry
+              .withManufacturer(listed ?? maker)
+              .withFavorite(stored[entry.id]?.entry.favorite ?? entry.favorite);
           stored[entry.id] = (entry: kept, text: value);
           await _save();
           _changes.add(null);
@@ -140,6 +149,74 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
       }
     } on Object catch (e) {
       return Error(SourceReadFailure('Could not install the checklist: $e'));
+    }
+  }
+
+  @override
+  Future<Result<ManufacturerLists>> manufacturers() async {
+    try {
+      await _load();
+      return Ok(_lists);
+    } on Object catch (e) {
+      return Error(SourceReadFailure('Could not read the library: $e'));
+    }
+  }
+
+  @override
+  Future<Result<void>> addManufacturer(
+    AircraftCategory category,
+    String name,
+  ) => _changeLists((stored) {
+    final wanted = name.trim();
+    if (wanted.isEmpty) return null;
+    final taken = _lists.listed(wanted);
+    if (taken != null) {
+      return NameTaken(taken, _lists.categoriesOf(taken).first.label);
+    }
+    _lists = _lists.adding(category, wanted);
+    return null;
+  });
+
+  @override
+  Future<Result<void>> renameManufacturer(String from, String to) =>
+      _changeLists((stored) {
+        final wanted = to.trim();
+        if (wanted.isEmpty || !_lists.isAdded(from)) return null;
+        final taken = _lists.listed(wanted);
+        // Only its capitals may change.
+        if (taken != null && taken != from) {
+          return NameTaken(taken, _lists.categoriesOf(taken).first.label);
+        }
+        _lists = _lists.renaming(from, wanted);
+        for (final MapEntry(:key, :value) in stored.entries.toList()) {
+          if (value.entry.manufacturer == from) {
+            stored[key] = (
+              entry: value.entry.withManufacturer(wanted),
+              text: value.text,
+            );
+          }
+        }
+        return null;
+      });
+
+  @override
+  Future<Result<void>> removeManufacturer(String name) => _changeLists((_) {
+    _lists = _lists.removing(name);
+    return null;
+  });
+
+  /// Runs [change] and saves, unless it answers with a refusal.
+  Future<Result<void>> _changeLists(
+    AppException? Function(Map<String, _Stored>) change,
+  ) async {
+    try {
+      final refused = change(await _load());
+      if (refused != null) return Error(refused);
+      await _save();
+      _changes.add(null);
+      return const Ok(null);
+    } on Object catch (e) {
+      return Error(SourceReadFailure('Could not save the manufacturers: $e'));
     }
   }
 
@@ -223,6 +300,12 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
         throw const FormatException('unknown library format');
       }
       _selected = json['selected'] as String?;
+      final makers = json['manufacturers'] as Map<String, Object?>? ?? {};
+      _lists = ManufacturerLists({
+        for (final c in AircraftCategory.values)
+          if (makers[c.name] case final List<Object?> names)
+            c: names.whereType<String>().toList(),
+      });
       for (final item in json['entries']! as List<Object?>) {
         final map = item! as Map<String, Object?>;
         final entry = LibraryEntry(
@@ -252,6 +335,10 @@ class ChecklistLibraryRepositoryImpl implements ChecklistLibraryRepository {
     final document = jsonEncode({
       'version': _version,
       'selected': _selected,
+      'manufacturers': {
+        for (final MapEntry(:key, :value) in _lists.added.entries)
+          key.name: value,
+      },
       'entries': [
         for (final s in _entries!.values)
           {

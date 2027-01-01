@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../../domain/models/aircraft/aircraft_identity.dart';
 import '../../../domain/models/library/aircraft_category.dart';
+import '../../../domain/models/library/manufacturer_lists.dart';
 import '../../../domain/use_cases/library/install_candidates.dart';
 
 /// The step of an install the user is on.
@@ -59,6 +60,7 @@ class InstallState extends Equatable {
     this.editing,
     this.files = const {},
     this.clashes = const [],
+    this.lists = const ManufacturerLists(),
   });
 
   /// The step shown.
@@ -106,6 +108,9 @@ class InstallState extends Equatable {
   /// Whether the picks are files of the device.
   bool get fromFile => files.isNotEmpty;
 
+  /// The manufacturers there are to choose from.
+  final ManufacturerLists lists;
+
   /// The titles a replacement would overwrite.
   final List<String> clashes;
 
@@ -132,8 +137,10 @@ class InstallState extends Equatable {
   ];
 
   /// The manufacturers to choose from, without "Other".
-  List<String> get manufacturers =>
-      {...?category?.manufacturers, if (guessed.isNotEmpty) guessed}.toList();
+  List<String> get manufacturers => {
+    if (category case final chosen?) ...lists.of(chosen),
+    if (guessed.isNotEmpty) guessed,
+  }.toList();
 
   /// The manufacturer that would be stored.
   String get chosenManufacturer {
@@ -190,6 +197,27 @@ class InstallState extends Equatable {
     editing: editing,
     files: files,
     clashes: clashes,
+    lists: lists,
+  );
+
+  /// A copy choosing from [lists].
+  InstallState withLists(ManufacturerLists lists) => InstallState(
+    step: step,
+    aircraft: aircraft,
+    simulator: simulator,
+    category: category,
+    manufacturer: manufacturer,
+    otherManufacturer: otherManufacturer,
+    guessed: guessed,
+    name: name,
+    error: error,
+    fromList: fromList,
+    candidates: candidates,
+    picked: picked,
+    editing: editing,
+    files: files,
+    clashes: clashes,
+    lists: lists,
   );
 
   @override
@@ -209,5 +237,6 @@ class InstallState extends Equatable {
     editing,
     files,
     clashes,
+    lists,
   ];
 }

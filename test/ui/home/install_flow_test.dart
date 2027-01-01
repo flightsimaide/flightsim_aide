@@ -209,11 +209,23 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, 'hangar-tab-name');
     await tester.ensureVisible(find.byKey(const Key('aircraft-jet.acf')));
-    await tester.longPress(find.byKey(const Key('aircraft-jet.acf')));
+    await tester.drag(
+      find.byKey(const Key('aircraft-jet.acf')),
+      const Offset(-500, 0),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Remove'));
+    expect(library.installed, [fakeJet], reason: 'asked first');
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('aircraft-jet.acf')), findsOneWidget);
+    await tester.drag(
+      find.byKey(const Key('aircraft-jet.acf')),
+      const Offset(-500, 0),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'remove-confirm');
     expect(library.installed, isEmpty);
+    expect(find.byKey(const Key('aircraft-jet.acf')), findsNothing);
     expect(find.text('No Checklist Selected'), findsOneWidget);
     expect(checklists.current, isNull);
     await finish(tester);

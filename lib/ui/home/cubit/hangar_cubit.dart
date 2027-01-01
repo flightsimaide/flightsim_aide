@@ -38,7 +38,11 @@ class HangarCubit extends Cubit<HangarState> {
     final result = await _library?.entries();
     if (result == null) return;
     if (isClosed) return;
-    if (result case Ok(:final value)) emit(state.copyWith(entries: value));
+    final lists = (await _library?.manufacturers())?.valueOrNull;
+    if (isClosed) return;
+    if (result case Ok(:final value)) {
+      emit(state.copyWith(entries: value, lists: lists));
+    }
   }
 
   /// Reads the selected checklist again: the one opened last, else the first
@@ -74,6 +78,15 @@ class HangarCubit extends Cubit<HangarState> {
 
   /// Removes the installed checklist called [id].
   Future<void> remove(String id) async {
+    // At once: a swiped row may not be built again.
+    emit(
+      state.copyWith(
+        entries: [
+          for (final e in state.entries)
+            if (e.id != id) e,
+        ],
+      ),
+    );
     await _library?.remove(id);
   }
 

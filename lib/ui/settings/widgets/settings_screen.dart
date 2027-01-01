@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../data/repositories/library/checklist_library_repository.dart';
 import '../../../routing/routes.dart';
 import '../../connection/widgets/connection_status_indicator.dart';
 
@@ -8,6 +10,15 @@ import '../../connection/widgets/connection_status_indicator.dart';
 class SettingsScreen extends StatelessWidget {
   /// Creates the page.
   const SettingsScreen({super.key});
+
+  bool _hasLibrary(BuildContext context) {
+    try {
+      context.read<ChecklistLibraryRepository>();
+      return true;
+    } on ProviderNotFoundException {
+      return false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +50,15 @@ class SettingsScreen extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(Routes.voice),
           ),
+          // Only where checklists can be installed.
+          if (_hasLibrary(context))
+            ListTile(
+              key: const Key('settings-manufacturers'),
+              leading: const Icon(Icons.factory_outlined),
+              title: const Text('Manufacturers'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push(Routes.manufacturers),
+            ),
         ],
       ),
     );

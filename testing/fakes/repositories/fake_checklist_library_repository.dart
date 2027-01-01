@@ -5,6 +5,7 @@ import 'package:flightsim_aide/domain/models/aircraft/aircraft_identity.dart';
 import 'package:flightsim_aide/domain/models/library/aircraft_category.dart';
 import 'package:flightsim_aide/domain/models/library/imported_checklist.dart';
 import 'package:flightsim_aide/domain/models/library/library_entry.dart';
+import 'package:flightsim_aide/domain/models/library/manufacturer_lists.dart';
 import 'package:flightsim_aide/utils/app_exception.dart';
 import 'package:flightsim_aide/utils/result.dart';
 
@@ -44,6 +45,36 @@ class FakeChecklistLibraryRepository implements ChecklistLibraryRepository {
 
   /// What [simulatorAircraft] answers.
   Result<List<AircraftIdentity>> catalog = const Ok([]);
+
+  /// The manufacturers.
+  ManufacturerLists lists = const ManufacturerLists();
+
+  @override
+  Future<Result<ManufacturerLists>> manufacturers() async => Ok(lists);
+
+  @override
+  Future<Result<void>> addManufacturer(
+    AircraftCategory category,
+    String name,
+  ) async {
+    lists = lists.adding(category, name);
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<void>> renameManufacturer(String from, String to) async {
+    lists = lists.renaming(from, to);
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<void>> removeManufacturer(String name) async {
+    lists = lists.removing(name);
+    _changes.add(null);
+    return const Ok(null);
+  }
 
   /// What [pickImport] answers.
   Result<List<ImportedChecklist>> picked = Error(SourceCancelled());

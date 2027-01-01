@@ -9,6 +9,7 @@ import '../../../domain/models/flight_sim/connection_status.dart';
 import '../../../domain/models/flight_sim/simulator.dart';
 import '../../../domain/models/library/aircraft_category.dart';
 import '../../../domain/models/library/library_entry.dart';
+import '../../../domain/models/library/manufacturer_lists.dart';
 import '../../../domain/use_cases/library/guess_aircraft.dart';
 import '../../../domain/use_cases/library/imported_candidate.dart';
 import '../../../domain/use_cases/library/install_candidates.dart';
@@ -30,9 +31,24 @@ class InstallCubit extends Cubit<InstallState> {
        super(const InstallState()) {
     _subscriptions
       ..add(_flightSim.liveAircraft.listen((_) => _onSim()))
-      ..add(_flightSim.connectionStatus.listen((_) => _onSim()));
+      ..add(_flightSim.connectionStatus.listen((_) => _onSim()))
+      ..add(_library.changes.listen((_) => _loadLists()));
+    unawaited(_loadLists());
     _onSim();
   }
+
+  var _lists = const ManufacturerLists();
+
+  Future<void> _loadLists() async {
+    final read = (await _library.manufacturers()).valueOrNull;
+    if (read == null || isClosed) return;
+    _lists = read;
+    emit(state);
+  }
+
+  /// Every state chooses from the manufacturers as they are now.
+  @override
+  void emit(InstallState state) => super.emit(state.withLists(_lists));
 
   final ChecklistLibraryRepository _library;
   final FlightSimRepository _flightSim;
@@ -102,7 +118,7 @@ class InstallCubit extends Cubit<InstallState> {
   }
 
   void _choose(AircraftIdentity aircraft) {
-    final guess = guessAircraft(aircraft);
+    final guess = guessAircraft(aircraft, _lists);
     emit(
       InstallState(
         step: InstallStep.category,
@@ -126,6 +142,7 @@ class InstallCubit extends Cubit<InstallState> {
     emit(const InstallState(step: InstallStep.loading, fromList: true));
     final listed = await _library.simulatorAircraft();
     final entries = await _library.entries();
+    await _loadLists();
     if (isClosed || listing != _listing) return;
     final (catalog, installed) = (listed.valueOrNull, entries.valueOrNull);
     if (catalog == null || installed == null) {
@@ -142,7 +159,7 @@ class InstallCubit extends Cubit<InstallState> {
       InstallState(
         step: InstallStep.pick,
         fromList: true,
-        candidates: installCandidates(catalog, installed),
+        candidates: installCandidates(catalog, installed, _lists),
       ),
     );
   }
@@ -153,6 +170,7 @@ class InstallCubit extends Cubit<InstallState> {
     final listing = ++_listing;
     emit(const InstallState(step: InstallStep.loading, fromList: true));
     final picked = await _library.pickImport();
+    await _loadLists();
     if (isClosed || listing != _listing) return;
     switch (picked) {
       case Error(error: SourceCancelled()):
@@ -166,7 +184,9 @@ class InstallCubit extends Cubit<InstallState> {
           ),
         );
       case Ok(:final value):
-        final candidates = [for (final f in value) importedCandidate(f)];
+        final candidates = [
+          for (final f in value) importedCandidate(f, _lists),
+        ];
         final state = InstallState(
           step: InstallStep.pick,
           fromList: true,

@@ -56,6 +56,7 @@ void main() {
       SimWriteRefused() => 'write',
       PairingRequired() => 'pairingRequired',
       PluginTooOld() => 'tooOld',
+      NameTaken() => 'taken',
     };
     expect(name(PluginUnreachable()), 'unreachable');
   });
