@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
 
-import '../voice/voice_settings.dart';
+import '../voice/fo_level.dart';
 
 /// One user option: a key, a default and the rule that turns any value into a
 /// valid one. Adding an option needs only an [OptionDef] (decision D-51,
@@ -81,12 +81,10 @@ class UserOptions extends Equatable {
   /// The user's own choice, kept until the user changes it.
   static const autoModeOption = BoolOption('auto_mode', true);
 
-  /// Whether the voice speaks for flow rows (D-84). Off until the user turns
-  /// it on: speech that starts by itself in a cockpit would surprise people.
-  static const voiceFlowsOption = BoolOption('voice_flows', false);
-
-  /// Whether the voice speaks for challenge rows (D-84). Off by default.
-  static const voiceChallengesOption = BoolOption('voice_challenges', false);
+  /// How much the first officer does (D-132), as the index of a [FoLevel].
+  /// Off until the user chooses: speech that starts by itself in a cockpit
+  /// would surprise people.
+  static const firstOfficerOption = IntOption('first_officer_level', 0, 0, 4);
 
   /// Whether unticking an item puts back the datarefs that made its condition
   /// true (D-113). Off by default: it writes to the sim, which also needs Read
@@ -129,8 +127,7 @@ class UserOptions extends Equatable {
   static const List<OptionDef<Object>> definitions = [
     streamRateHzOption,
     autoModeOption,
-    voiceFlowsOption,
-    voiceChallengesOption,
+    firstOfficerOption,
     undoOnUntickOption,
     showTrainingTextOption,
     expandedDetailsOption,
@@ -182,11 +179,8 @@ class UserOptions extends Equatable {
   /// Whether a checklist opens with the training text shown.
   bool get showTrainingText => get(showTrainingTextOption);
 
-  /// Which kinds of row the voice speaks for.
-  VoiceSettings get voice => VoiceSettings(
-    flows: get(voiceFlowsOption),
-    challenges: get(voiceChallengesOption),
-  );
+  /// How much the first officer does.
+  FoLevel get firstOfficer => FoLevel.values[get(firstOfficerOption)];
 
   @override
   List<Object?> get props => [

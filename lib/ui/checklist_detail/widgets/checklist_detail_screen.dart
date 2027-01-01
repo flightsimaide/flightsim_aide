@@ -275,6 +275,7 @@ Future<void> _continue(
     );
     if (go != true || !context.mounted) return;
   }
+  leaveVoice(context);
   unawaited(router.pushReplacement(Routes.detailPath(target.name)));
 }
 
@@ -749,7 +750,9 @@ class _LoadedBodyState extends State<_LoadedBody> {
           ),
         _ButtonRow(
           auto: state.auto,
-          onToggleAuto: () => unawaited(cubit.toggleAuto()),
+          onToggleAuto: state.autoByLevel
+              ? null
+              : () => unawaited(cubit.toggleAuto()),
           onReset: state.done + state.skipped == 0
               ? null
               : () => _confirmReset(context),
@@ -791,8 +794,9 @@ class _ButtonRow extends StatelessWidget {
   /// Whether auto-check is on; the second button shows the mode.
   final bool auto;
 
-  /// Switches between auto and manual mode.
-  final VoidCallback onToggleAuto;
+  /// Switches between auto and manual mode; null when the first officer's
+  /// level decides.
+  final VoidCallback? onToggleAuto;
 
   /// Null when there is nothing to clear.
   final VoidCallback? onReset;

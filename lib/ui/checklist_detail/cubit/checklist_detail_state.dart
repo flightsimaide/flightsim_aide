@@ -147,6 +147,7 @@ final class ChecklistDetailLoaded extends ChecklistDetailState {
     this.continueTo,
     this.stayManual = 0,
     this.auto = true,
+    this.autoByLevel = false,
     this.resets = 0,
     this.pointer,
     this.skipped = 0,
@@ -220,6 +221,9 @@ final class ChecklistDetailLoaded extends ChecklistDetailState {
   /// Whether auto-check is on for this checklist. Reset turns it off.
   final bool auto;
 
+  /// Whether the first officer's level decides [auto], so the button is off.
+  final bool autoByLevel;
+
   /// How many times the checklist was reset while open; the screen scrolls to
   /// the top when it changes.
   final int resets;
@@ -240,6 +244,7 @@ final class ChecklistDetailLoaded extends ChecklistDetailState {
     continueTo,
     stayManual,
     auto,
+    autoByLevel,
     resets,
     pointer,
     skipped,

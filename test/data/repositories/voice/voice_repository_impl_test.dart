@@ -67,6 +67,30 @@ void main() {
     expect(repo.isSpeaking, isFalse);
   });
 
+  test('a later prompt does not cut off an announcement', () async {
+    output.hold = true;
+    final first = repo.announce(say(['Flaps missed']));
+    await Future<void>.delayed(Duration.zero);
+    final second = repo.say(say(['Beacon']));
+    await Future<void>.delayed(Duration.zero);
+    output.hold = false;
+    output.finishCurrent();
+    await Future.wait([first, second]);
+    expect(output.spoken, ['Flaps missed', 'Flaps missed', 'Beacon']);
+  });
+
+  test('stopSpeaking drops an announcement', () async {
+    output.hold = true;
+    final first = repo.announce(say(['Flaps missed']));
+    await Future<void>.delayed(Duration.zero);
+    await repo.stopSpeaking();
+    await first;
+    output.hold = false;
+    await repo.say(say(['Beacon']));
+    expect(output.spoken.last, 'Beacon');
+    expect(output.spoken.length, 2);
+  });
+
   group('the microphone', () {
     test('phrases pass through', () async {
       final heard = <String>[];

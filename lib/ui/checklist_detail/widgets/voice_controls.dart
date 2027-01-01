@@ -67,6 +67,11 @@ class VoiceScope extends StatelessWidget {
   }
 }
 
+/// Tells the voice the pilot is moving on to another checklist. [context] must
+/// be below the screen's [VoiceScope]; without a voice it does nothing.
+void leaveVoice(BuildContext context) =>
+    _optional<VoiceSessionCubit>(context)?.leave();
+
 /// The Pause button and the flashing PAUSED chip, for the app bar. Shows
 /// nothing while the voice is off or when the screen has no voice.
 class VoiceControls extends StatelessWidget {
